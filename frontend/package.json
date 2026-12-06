@@ -23,7 +23,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@supabase/supabase-js": "^2.100.0",
     "@tailwindcss/vite": "^4.2.2",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "exceljs": "^4.4.0",
     "katex": "^0.18.11",
     "marked": "^15.0.12",
