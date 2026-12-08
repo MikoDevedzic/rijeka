@@ -26,7 +26,7 @@
 import { withFees } from './fees'
 import { toRateSchedule, toNotionalSchedule, toSpreadSchedule } from './schedule_translator'
 import { getSessionMaybe } from '../../lib/session'
-import { SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, swaptionExpiry, swaptionUnderlying, swaptionVol, capStrike, capVol } from './product-defaults'
+import { scheduleTerms, scheduleLegTerms, scheduleTradeTerms, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, swaptionExpiry, swaptionUnderlying, swaptionVol, capStrike, capVol } from './product-defaults'
 
 // Unified-window product key → the instrument_type the backend stores and the
 // engines match on (ccr/options.py, pnl/valuation.py, pricing/ir_swap.py).
@@ -143,6 +143,8 @@ function buildSwapLegs(state, direction, notional) {
   const floatDir  = dir === 'PAY' ? 'RECEIVE' : 'PAY'
 
   const byLegRef = state.customCashflowsByLegRef || {}
+  // the schedule's terms (0.68.0): the stub on the leg's own column, the roll day and the accrual convention in its terms
+  const sched = scheduleTerms(state), legTerms = scheduleLegTerms(state)
 
   if (isBASIS) {
     const index2      = state.index2 || 'EFFR'
@@ -157,11 +159,11 @@ function buildSwapLegs(state, direction, notional) {
         reset_frequency:   state.floatResetFreq || 'DAILY',
         bdc:               state.floatBdc       || 'MOD_FOLLOWING',
         payment_calendar:  state.floatCal       || null,
-        stub_type: 'SHORT_FRONT', payment_lag: payLag,
+        stub_type: sched.stub_type, payment_lag: payLag,
         fixed_rate: 0, spread: 0, leverage: 1.0,
         discount_curve_id: curveId, forecast_curve_id: forecastId,
         ois_compounding: null,
-        terms: { custom_cashflows: byLegRef['FLOAT-1'] || [] },
+        terms: { custom_cashflows: byLegRef['FLOAT-1'] || [], ...legTerms },
       },
       {
         leg_ref: 'FLOAT-2', leg_seq: 2, leg_type: 'FLOAT',
@@ -173,11 +175,11 @@ function buildSwapLegs(state, direction, notional) {
         reset_frequency:   state.floatResetFreq2 || 'DAILY',
         bdc:               state.floatBdc        || 'MOD_FOLLOWING',
         payment_calendar:  state.floatCal        || null,
-        stub_type: 'SHORT_FRONT', payment_lag: payLag,
+        stub_type: sched.stub_type, payment_lag: payLag,
         fixed_rate: 0, spread, leverage: 1.0,
         discount_curve_id: curveId, forecast_curve_id: forecastId2,
         ois_compounding: null,
-        terms: { custom_cashflows: byLegRef['FLOAT-2'] || [] },
+        terms: { custom_cashflows: byLegRef['FLOAT-2'] || [], ...legTerms },
       },
     ]
   }
@@ -191,13 +193,13 @@ function buildSwapLegs(state, direction, notional) {
     payment_frequency: state.fixedPayFreq || 'ANNUAL',
     bdc:               state.fixedBdc     || 'MOD_FOLLOWING',
     payment_calendar:  state.fixedCal     || null,
-    stub_type: 'SHORT_FRONT', payment_lag: payLag,
+    stub_type: sched.stub_type, payment_lag: payLag,
     fixed_rate: fixedRate,
     fixed_rate_schedule: toRateSchedule(state.rateSchedule),
     notional_schedule:   toNotionalSchedule(state.notionalSchedule),
     discount_curve_id: curveId, forecast_curve_id: null,
     ois_compounding: null,
-    terms: { custom_cashflows: byLegRef['FIXED-1'] || [] },
+    terms: { custom_cashflows: byLegRef['FIXED-1'] || [], ...legTerms },
   }
   const floatLeg = {
     leg_ref: 'FLOAT-1', leg_seq: 2, leg_type: 'FLOAT',
@@ -208,7 +210,7 @@ function buildSwapLegs(state, direction, notional) {
     reset_frequency:   isOIS ? 'DAILY' : (state.floatResetFreq || 'DAILY'),
     bdc:               state.floatBdc       || 'MOD_FOLLOWING',
     payment_calendar:  state.floatCal       || null,
-    stub_type: 'SHORT_FRONT', payment_lag: payLag,
+    stub_type: sched.stub_type, payment_lag: payLag,
     fixed_rate: 0,
     spread,
     spread_schedule: toSpreadSchedule(state.spreadSchedule),
@@ -216,7 +218,7 @@ function buildSwapLegs(state, direction, notional) {
     notional_schedule: toNotionalSchedule(state.notionalSchedule),
     discount_curve_id: curveId, forecast_curve_id: forecastId,
     ois_compounding: isOIS ? 'COMPOUNDING' : null,
-    terms: { custom_cashflows: byLegRef['FLOAT-1'] || [] },
+    terms: { custom_cashflows: byLegRef['FLOAT-1'] || [], ...legTerms },
   }
   return [fixedLeg, floatLeg]
 }
@@ -349,6 +351,7 @@ function vanillaTerms(state, direction, fixedRate) {
     float_calendar:   state.floatCal        || null,
     spread:   parseBps(state.spread),
     leverage: parseLev(state.leverage),
+    ...scheduleTradeTerms(state),         // stub_type, accrual_bdc, roll_convention where the ticket set one: what a stored ticket reads back
   }
 }
 

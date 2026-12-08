@@ -84,6 +84,21 @@ describe('a signed record as a sheet of paper', () => {
     const agent = paperOf({ ...ndf, canonical: { ...ndf.canonical, product: { ...ndf.canonical.product, calculation_agent: B } } })
     expect(Object.fromEntries(agent.blocks[0].rows.map(([k, v]) => [k, v]))['Calculation agent']).toBe(B)
   })
+  it('a leg that states how its period dates are adjusted and where they roll has both on the sheet; one that does not has neither', () => {
+    const set = { ...swap, canonical: { ...swap.canonical, legs: [
+      leg('FLOAT', B, A, { index: 'USD_SOFR', reset_frequency: 'DAILY', accrual_bdc: 'MOD_FOLLOWING', roll_convention: '15', stub_type: 'LONG_FRONT' }),
+      leg('FIXED', A, B, { fixed_rate: '0.0375', spread: null, accrual_bdc: 'FOLLOWING', roll_convention: 'EOM' })] } }
+    const of = (b) => Object.fromEntries(b.rows.map(([k, v, kind]) => [k, [v, kind]]))
+    const [fl, fx] = paperOf(set).blocks.map(of)
+    expect(fl['Accrual period dates']).toEqual(['Modified following', 'word'])
+    expect(fl['Roll convention']).toEqual(['Day 15 of the month', 'word'])
+    expect(fl['Stub']).toEqual(['Long front', 'word'])
+    expect(fx['Accrual period dates']).toEqual(['Following', 'word'])
+    expect(fx['Roll convention']).toEqual(['End of month', 'word'])
+    const imm = paperOf({ ...swap, canonical: { ...swap.canonical, legs: [leg('FIXED', A, B, { roll_convention: 'IMM' })] } })
+    expect(of(imm.blocks[0])['Roll convention'][0]).toBe('IMM dates (third Wednesday)')
+    for (const b of paperOf(swap).blocks.slice(0, 2)) for (const k of ['Accrual period dates', 'Roll convention']) expect(of(b), k).not.toHaveProperty(k)
+  })
   // An option on a rate (0.61.0). A swaption's sheet was a swap's: no buyer, no expiry, no premium, the ticket's
   // unshifted dates, and a sold one's payer the wrong way. A cap's printed its options as the record's JSON.
   const rows = (b) => Object.fromEntries(b.rows.map(([k, v]) => [k, v]))

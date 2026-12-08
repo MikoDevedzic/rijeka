@@ -47,7 +47,7 @@ import RatesScenario from './RatesScenario'
 // Sprint 12 item 3: CONFIRM tab panel + lifecycle client
 import { ConfirmPanel } from './ConfirmPanel'
 import { executeBooking, buildBookingBody, buildLegs, confirmTrade, cancelTrade, confirmTradeOnChain, bookPackage, confirmPackageOnChain, getAttestation, verifyTradeOnChain, getProofPack, terminateOnChain, partialTerminate, amendTerms, amendable, recordKnock, INDEX_CURVE, leverageText } from './booking'
-import { TENOR_Y, EXPIRY_Y, EXPIRY_DATE, swaptionExpiry, capStrike, tenorOfDates } from './product-defaults'
+import { scheduleState, TENOR_Y, EXPIRY_Y, EXPIRY_DATE, swaptionExpiry, capStrike, tenorOfDates } from './product-defaults'
 // Sprint 13 follow-up — lifecycle cache refresh
 import { useTradesStore, shortUti } from '../../store/useTradesStore'
 import { useTabStore }    from '../../store/useTabStore'
@@ -177,6 +177,7 @@ function viewProductState(trade, legs = []) {
     floatCal:        t.float_calendar   || float?.payment_calendar  || undefined,
     spread:          bp(t.spread ?? float?.spread) ?? '0',
     leverage:        leverageText(t.leverage ?? float?.leverage),
+    ...scheduleState(t, legs),          // the stub, the roll day and the accrual convention the trade was booked on
   }
   if (trade.structure === 'BASIS') {
     Object.assign(s, {

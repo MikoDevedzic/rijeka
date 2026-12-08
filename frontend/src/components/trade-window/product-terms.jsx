@@ -32,7 +32,7 @@ import React, { Fragment, useEffect, useRef } from 'react'
 import LegEmbeddedOptions from './LegEmbeddedOptions'
 import { useFieldLabel } from '../../lib/a11y'
 import { getSessionMaybe } from '../../lib/session'
-import { SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, EXPIRY_TENORS, EXPIRY_DATE, TENOR_Y, TENOR_CUSTOM, tenorYears, calendarParts, calendarChoices, CCY_CURVE, addDays, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords, capStrike, capVol } from './product-defaults'
+import { ROLL_CHOICES, STUB_CHOICES, ACCRUAL_BDCS, scheduleTerms, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, EXPIRY_TENORS, EXPIRY_DATE, TENOR_Y, TENOR_CUSTOM, tenorYears, calendarParts, calendarChoices, CCY_CURVE, addDays, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords, capStrike, capVol } from './product-defaults'
 import DefaultedInput from './DefaultedInput'
 import { INDEX_CURVE } from './booking'
 
@@ -297,6 +297,7 @@ export function SwapTermsBody({ state, update, underlying = false }) {
           float_payment_lag: payLag,
           spread: (parseFloat(spread) || 0) / 10000,
           leverage: parseFloat(leverage) || 1.0,
+          ...scheduleTerms(state),                       // the par rate is solved on the schedule the ticket prices
         }
         const res = await fetch(API + '/api/price/par-rate', {
           method: 'POST',
@@ -330,7 +331,8 @@ export function SwapTermsBody({ state, update, underlying = false }) {
     // the valuation date or a day count left the old par rate on screen.
   }, [effDate, matDate, ccy, structure, direction, valDate, index,
       fixedPayFreq, fixedDc, fixedBdc, floatResetFreq, floatPayFreq,
-      floatDc, floatBdc, state.fixedCal, state.floatCal, spread, leverage, state.notional, state.rateUserEdited, state.readOnly, state.parNonce, underlying])
+      floatDc, floatBdc, state.fixedCal, state.floatCal, spread, leverage, state.notional, state.rateUserEdited, state.readOnly, state.parNonce, underlying,
+      state.rollConv, state.stubType, state.accrualBdc])
 
   // ── Sprint 13 Patch 5 ─ structure-sync effect removed ──
   // Per PRODUCT_TAXONOMY §1.11, embedded optionality is a leg-level feature
@@ -366,6 +368,7 @@ export function SwapTermsBody({ state, update, underlying = false }) {
   const floatDirColor = direction === 'PAY' ? 'var(--up)' : 'var(--down)'
 
   const selStyle = { width: '100%' }
+  const sched = scheduleTerms(state)
 
   // an index whose curve is not the currency's overnight curve: the ticket prices on one curve a currency
   const offCurve = (ix) => INDEX_CURVE[ix] && INDEX_CURVE[ix] !== (CCY_CURVE[ccy] || 'USD_SOFR')
@@ -384,6 +387,31 @@ export function SwapTermsBody({ state, update, underlying = false }) {
         <div className="tbw-terms-note" data-testid="swaption-underlying-note">
           The swap delivered, as the option is priced and booked: its fixed leg at the strike, paid annually on ACT/360, against the index flat. These terms are not open on a swaption.
         </div>
+      )}
+      {!underlying && (
+        <Row cols={7}>
+          <Field label="ROLL DAY">
+            <select style={selStyle} value={sched.roll_convention || ''} data-testid="rates-roll"
+                    title="The day of the month the regular period dates fall on. \u2014: the dates' own day. EOM: the last day of the month. IMM: the third Wednesday."
+                    onChange={e => update({ rollConv: e.target.value })}>
+              {ROLL_CHOICES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </Field>
+          <Field label="STUB">
+            <select style={selStyle} value={sched.stub_type} data-testid="rates-stub"
+                    title="Where an odd period goes, and whether it is a short one or joined to its neighbour."
+                    onChange={e => update({ stubType: e.target.value })}>
+              {STUB_CHOICES.map(v => <option key={v}>{v}</option>)}
+            </select>
+          </Field>
+          <Field label="ACCRUAL BDC">
+            <select style={selStyle} value={sched.accrual_bdc || 'UNADJUSTED'} data-testid="rates-accrual-bdc"
+                    title="The convention the period dates themselves take, on each leg's calendar. UNADJUSTED: interest accrues to the calendar date and only the payment moves."
+                    onChange={e => update({ accrualBdc: e.target.value })}>
+              {ACCRUAL_BDCS.map(v => <option key={v}>{v}</option>)}
+            </select>
+          </Field>
+        </Row>
       )}
       <Legs {...legsProps}>
       {!isBasis && (

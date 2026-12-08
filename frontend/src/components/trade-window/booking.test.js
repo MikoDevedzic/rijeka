@@ -85,6 +85,33 @@ const swaptionState = {
   premium: '25', premiumMode: 'BP', settleDate: '2026-11-04',
 }
 
+describe("IR_SWAP: the schedule's own terms (0.68.0)", () => {
+  const set = { ...swapState, rollConv: '15', stubType: 'LONG_FRONT', accrualBdc: 'MOD_FOLLOWING' }
+  it('a ticket that sets none books the legs and the terms it booked before', () => {
+    const body = buildBookingBody(swapState, 'PAY', extras)
+    for (const l of body.legs) { expect(l.stub_type).toBe('SHORT_FRONT'); expect(l.terms).toEqual({ custom_cashflows: [] }) }
+    for (const k of ['stub_type', 'accrual_bdc', 'roll_convention']) expect(body.terms, k).not.toHaveProperty(k)
+  })
+  it('books the stub on each leg, the roll day and the accrual convention in each leg\'s terms, and all three on the trade', () => {
+    const body = buildBookingBody(set, 'PAY', extras)
+    expect(body.legs).toHaveLength(2)
+    for (const l of body.legs) {
+      expect(l.stub_type).toBe('LONG_FRONT')
+      expect(l.terms).toEqual({ custom_cashflows: [], accrual_bdc: 'MOD_FOLLOWING', roll_convention: '15' })
+    }
+    expect(body.terms).toMatchObject({ stub_type: 'LONG_FRONT', accrual_bdc: 'MOD_FOLLOWING', roll_convention: '15' })
+  })
+  it('a basis swap carries them on both floating legs', () => {
+    const body = buildBookingBody({ ...set, structure: 'BASIS', index2: 'EFFR' }, 'PAY', extras)
+    expect(body.legs.map(l => [l.stub_type, l.terms.roll_convention, l.terms.accrual_bdc])).toEqual([['LONG_FRONT', '15', 'MOD_FOLLOWING'], ['LONG_FRONT', '15', 'MOD_FOLLOWING']])
+  })
+  it('a swaption books the swap it delivers on the defaults, whatever a swap ticket left in the state', () => {
+    const body = buildBookingBody({ ...swaptionState, rollConv: '15', stubType: 'LONG_FRONT', accrualBdc: 'MOD_FOLLOWING' }, 'PAY', extras)
+    for (const l of body.legs) { expect(l.stub_type).toBe('SHORT_FRONT'); expect(l.terms).toEqual({ custom_cashflows: [] }) }
+    for (const k of ['stub_type', 'accrual_bdc', 'roll_convention']) expect(body.terms, k).not.toHaveProperty(k)
+  })
+})
+
 describe('IR_SWAPTION', () => {
   it('an expiry typed as a date is booked as that date, with no tenor, and the legs start that many days on', () => {
     const body = buildBookingBody({ ...swaptionState, expiry: 'DATE', expiryDate: '2027-03-15' }, 'PAY', extras)

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { EXPIRY_DATE, EXPIRY_TENORS, EXPIRY_Y, CAPFLOOR_DEFAULTS, capStrike, capVol, daysBetween, offWeekend, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords,
-         TENOR_CHOICES, TENOR_CUSTOM, TENOR_Y, CALENDARS, calendarParts, calendarWords, calendarShort, calendarChoices, dateSpan, tenorOfDates, spanWords, tenorWords, tenorYears, swaptionDatesProblem } from './product-defaults'
+         TENOR_CHOICES, TENOR_CUSTOM, TENOR_Y, CALENDARS, calendarParts, calendarWords, calendarShort, calendarChoices, dateSpan, tenorOfDates, spanWords, tenorWords, tenorYears, swaptionDatesProblem,
+         ROLL_CHOICES, scheduleTerms, scheduleLegTerms, scheduleTradeTerms, scheduleState, scheduleWords } from './product-defaults'
 
 // 18 November 2026 is a Wednesday.
 const NEW = { valDate: '2026-11-18', tradeDate: '2026-11-18', structure: 'EUROPEAN' }
@@ -237,5 +238,49 @@ describe('what stops a swaption being priced on the ticket\'s dates', () => {
     expect(swaptionDatesProblem(typed)).toBe('A Bermudan is priced on a tree that takes a whole tenor: the dates make CUSTOM \u00B7 4Y 7M 12D. Choose a tenor.')
     expect(swaptionDatesProblem({ ...typed, matDate: '2030-11-20', tenor: tenorOfDates('2026-11-20', '2030-11-20') })).toBeNull()      // four years typed
     expect(swaptionDatesProblem({ ...typed, readOnly: true })).toBeNull()
+  })
+})
+
+describe("the schedule's own terms on a swap (0.68.0)", () => {
+  it('a ticket that sets none sends and books what it did before', () => {
+    expect(scheduleTerms({})).toEqual({ stub_type: 'SHORT_FRONT', accrual_bdc: null, roll_convention: null })
+    expect(scheduleLegTerms({})).toEqual({})
+    expect(scheduleTradeTerms({ productKey: 'IR_SWAP' })).toEqual({})
+  })
+  it('carries the roll day, the stub and the accrual convention in the spellings the API reads', () => {
+    const state = { productKey: 'IR_SWAP', rollConv: '15', stubType: 'LONG_FRONT', accrualBdc: 'MOD_FOLLOWING' }
+    expect(scheduleTerms(state)).toEqual({ stub_type: 'LONG_FRONT', accrual_bdc: 'MOD_FOLLOWING', roll_convention: '15' })
+    expect(scheduleLegTerms(state)).toEqual({ accrual_bdc: 'MOD_FOLLOWING', roll_convention: '15' })
+    expect(scheduleTradeTerms(state)).toEqual({ stub_type: 'LONG_FRONT', accrual_bdc: 'MOD_FOLLOWING', roll_convention: '15' })
+    expect(scheduleTerms({ rollConv: 'EOM' }).roll_convention).toBe('EOM')
+    expect(scheduleTerms({ rollConv: 'IMM' }).roll_convention).toBe('IMM')
+  })
+  it('a value the fields do not offer is the default, not sent as typed', () => {
+    expect(scheduleTerms({ rollConv: '31', stubType: 'BOTH', accrualBdc: 'NEAREST' })).toEqual({ stub_type: 'SHORT_FRONT', accrual_bdc: null, roll_convention: null })
+  })
+  it('only a swap opens them: another product is on the defaults whatever its state holds', () => {
+    const left = { rollConv: '15', stubType: 'LONG_FRONT', accrualBdc: 'FOLLOWING' }
+    for (const productKey of ['IR_SWAPTION', 'RATES_CAP', 'RATES_FLOOR', 'RATES_COLLAR']) {
+      expect(scheduleTerms({ ...left, productKey })).toEqual({ stub_type: 'SHORT_FRONT', accrual_bdc: null, roll_convention: null })
+      expect(scheduleTradeTerms({ ...left, productKey })).toEqual({})
+    }
+  })
+  it('lists the days 1 to 30, the month end and IMM after the dates\' own day', () => {
+    expect(ROLL_CHOICES.map(c => c.value)).toEqual(['', ...Array.from({ length: 30 }, (_, i) => String(i + 1)), 'EOM', 'IMM'])
+  })
+  it('reads them back from a stored swap: the trade\'s terms first, then its legs', () => {
+    expect(scheduleState({}, [])).toEqual({ stubType: 'SHORT_FRONT', accrualBdc: 'UNADJUSTED', rollConv: '' })
+    expect(scheduleState({ stub_type: 'LONG_BACK', accrual_bdc: 'FOLLOWING', roll_convention: 'EOM' }, []))
+      .toEqual({ stubType: 'LONG_BACK', accrualBdc: 'FOLLOWING', rollConv: 'EOM' })
+    expect(scheduleState({}, [{ stub_type: 'LONG_FRONT', terms: {} }, { stub_type: 'LONG_FRONT', terms: { accrual_bdc: 'MOD_FOLLOWING', roll_convention: '15' } }]))
+      .toEqual({ stubType: 'LONG_FRONT', accrualBdc: 'MOD_FOLLOWING', rollConv: '15' })
+  })
+  it('says them in words for the DETAILS tab', () => {
+    expect(scheduleWords({})).toBe("ROLLS ON THE DATES' DAY · SHORT FRONT STUB · ACCRUALS UNADJUSTED")
+    expect(scheduleWords({ rollConv: '15', stubType: 'LONG_FRONT', accrualBdc: 'MOD_FOLLOWING' })).toBe('ROLLS ON THE 15TH · LONG FRONT STUB · ACCRUALS MOD FOLLOWING')
+    expect(scheduleWords({ rollConv: '1' })).toMatch(/^ROLLS ON THE 1ST/)
+    expect(scheduleWords({ rollConv: '22' })).toMatch(/^ROLLS ON THE 22ND/)
+    expect(scheduleWords({ rollConv: '11' })).toMatch(/^ROLLS ON THE 11TH/)
+    expect(scheduleWords({ rollConv: 'EOM' })).toMatch(/^ROLLS AT MONTH END/)
   })
 })

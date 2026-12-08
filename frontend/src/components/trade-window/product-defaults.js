@@ -25,6 +25,65 @@ export const TENOR_Y = {
 // Pay-frequency string → accruals per year (the cap pricers' freq_per_year).
 export const FREQ_PER_YEAR = { MONTHLY: 12, QUARTERLY: 4, SEMI_ANNUAL: 2, ANNUAL: 1 }
 
+// ── The schedule's own terms on a swap (0.68.0) ─────────────────────────────────────────────────────────────
+// ROLL DAY: the day of the month the regular period dates fall on ('' = the dates' own day, as before; a day 1 to
+// 30; EOM the last day of the month; IMM the third Wednesday: FpML's roll conventions). STUB: where an odd period
+// goes and whether it is short or long. ACCRUAL BDC: the convention the period dates themselves take (UNADJUSTED,
+// as before: the accrual runs to the calendar date and only the payment moves). The API reads the same spellings
+// (pricing/schedule.py); one choice for the swap, carried by both legs, each on its own calendar.
+export const ROLL_CHOICES = [{ value: '', label: '\u2014' },
+  ...Array.from({ length: 30 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
+  { value: 'EOM', label: 'EOM' }, { value: 'IMM', label: 'IMM' }]
+export const STUB_CHOICES = ['SHORT_FRONT', 'LONG_FRONT', 'SHORT_BACK', 'LONG_BACK']
+export const ACCRUAL_BDCS = ['UNADJUSTED', 'MOD_FOLLOWING', 'FOLLOWING', 'PRECEDING']
+const ROLL_VALUES = new Set(ROLL_CHOICES.map(c => c.value))
+
+/** The schedule's terms as a swap's leg carries them to the pricer. Only a swap's ticket opens them: on any other
+ *  product they are the defaults, whatever the state holds. */
+export function scheduleTerms(state = {}) {
+  const open = (state.productKey || 'IR_SWAP') === 'IR_SWAP'
+  const roll = open && ROLL_VALUES.has(String(state.rollConv ?? '')) ? String(state.rollConv ?? '') : ''
+  const stub = open && STUB_CHOICES.includes(state.stubType) ? state.stubType : 'SHORT_FRONT'
+  const accr = open && ACCRUAL_BDCS.includes(state.accrualBdc) ? state.accrualBdc : 'UNADJUSTED'
+  return { stub_type: stub, accrual_bdc: accr === 'UNADJUSTED' ? null : accr, roll_convention: roll || null }
+}
+
+/** What a booked leg holds of them in its `terms`: nothing where they are the defaults, so a leg that states none
+ *  is the leg it was (the API drops a default the same way: api/routes/_leg_defaults.py). */
+export function scheduleLegTerms(state = {}) {
+  const t = scheduleTerms(state), out = {}
+  if (t.accrual_bdc) out.accrual_bdc = t.accrual_bdc
+  if (t.roll_convention) out.roll_convention = t.roll_convention
+  return out
+}
+
+/** What the trade's own terms hold of them: the same, with the stub where it is not the short first period every
+ *  ticket booked before. A trade that sets none books the terms it booked before. */
+export function scheduleTradeTerms(state = {}) {
+  const t = scheduleTerms(state)
+  return { ...(t.stub_type !== 'SHORT_FRONT' ? { stub_type: t.stub_type } : {}), ...scheduleLegTerms(state) }
+}
+
+/** The three in words, for the DETAILS tab's banner. */
+export function scheduleWords(state = {}) {
+  const t = scheduleTerms(state)
+  const roll = !t.roll_convention ? "ROLLS ON THE DATES' DAY" : t.roll_convention === 'EOM' ? 'ROLLS AT MONTH END'
+    : t.roll_convention === 'IMM' ? 'ROLLS ON IMM DATES' : `ROLLS ON THE ${t.roll_convention}${ordinal(+t.roll_convention)}`
+  return `${roll} \u00B7 ${t.stub_type.replace('_', ' ')} STUB \u00B7 ACCRUALS ${(t.accrual_bdc || 'UNADJUSTED').replace('_', ' ')}`
+}
+const ordinal = (n) => (n % 10 === 1 && n !== 11 ? 'ST' : n % 10 === 2 && n !== 12 ? 'ND' : n % 10 === 3 && n !== 13 ? 'RD' : 'TH')
+
+/** The same terms read back from a stored swap: the trade's own terms first, then its legs. */
+export function scheduleState(tradeTerms = {}, legs = []) {
+  const leg = legs.find(l => l && (l.stub_type || l.terms)) || {}
+  const lt = legs.map(l => l?.terms || {}).find(t => t.accrual_bdc || t.roll_convention) || {}
+  return {
+    stubType: tradeTerms.stub_type || leg.stub_type || 'SHORT_FRONT',
+    accrualBdc: tradeTerms.accrual_bdc || lt.accrual_bdc || 'UNADJUSTED',
+    rollConv: String(tradeTerms.roll_convention || lt.roll_convention || ''),
+  }
+}
+
 // A leg's business-day calendar: one financial centre, or several joined by a plus ('NEW_YORK+LONDON': a day is a
 // business day only where it is one in every centre). The API reads the same spelling (pricing/calendars.py).
 export const CALENDARS = ['NEW_YORK', 'LONDON', 'TARGET', 'TOKYO', 'ZURICH', 'SYDNEY', 'TORONTO']

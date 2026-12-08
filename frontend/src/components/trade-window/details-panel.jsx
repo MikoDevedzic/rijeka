@@ -13,6 +13,7 @@
 import { useRef, useMemo } from 'react'
 import LegDetailsTab from '../blotter/LegDetailsTab'
 import { getSessionMaybe } from '../../lib/session'
+import { scheduleTerms, scheduleWords } from './product-defaults'
 
 const getSession = async () => {
   const session = await getSessionMaybe()
@@ -148,6 +149,9 @@ export default function DetailsPanel({
       floatDc={state.floatDc || 'ACT/360'}
       floatBdc={state.floatBdc || 'MOD_FOLLOWING'}
       floatCal={state.floatCal || 'NEW_YORK'}
+      // the schedule's own terms (the stub, the roll day, the accrual convention), as the ticket prices and books them
+      scheduleTerms={scheduleTerms(state)}
+      scheduleWords={productKey === 'IR_SWAP' ? scheduleWords(state) : null}
       floatResetFreq={state.floatResetFreq || 'DAILY'}
 
       // BASIS second float leg
