@@ -142,3 +142,106 @@ test('a swaption reads its vol at the length of its dates, and a Bermudan asks f
   expect(asked, 'no request is sent').toBe(0)
   expectClean(problems)
 })
+
+// The schedule's own terms on a swap (0.68.0): the day the periods roll on, where the odd period goes, and whether
+// the period dates themselves move to business days. The dates below are fixed so the days can be read off a
+// calendar: 15 January 2028 is a Saturday and the Monday after is Martin Luther King Day, so a period ending on the
+// 15th, adjusted modified following, ends on Tuesday 18 January 2028.
+test('a swap rolls on a chosen day with a long first period and adjusted accrual dates: priced, on DETAILS, booked, read back and on the paper', async ({ app, problems }) => {
+  test.setTimeout(240_000)
+  const win = await ticket(app, null)
+  const eff = win.getByTestId('rates-eff-date'), mat = win.getByTestId('rates-mat-date')
+  const roll = win.getByTestId('rates-roll'), stub = win.getByTestId('rates-stub'), accrual = win.getByTestId('rates-accrual-bdc')
+  // as every ticket was before: the dates' own day, a short first period, unadjusted accrual dates
+  await expect(roll).toHaveValue('')
+  await expect(roll.locator('option:checked')).toHaveText('—')
+  await expect(stub).toHaveValue('SHORT_FRONT')
+  await expect(accrual).toHaveValue('UNADJUSTED')
+  await eff.fill('2027-01-11')
+  await mat.fill('2032-01-15')
+  await expect(win.getByTestId('rates-tenor').locator('option:checked')).toHaveText('CUSTOM · 5Y 4D')
+  await selectDemoBank(app, win)
+
+  // untouched, the request carries no convention: the legs are the legs a ticket sent before
+  let priced = post(app, '/price/preview')
+  await win.getByRole('button', { name: '▶ PRICE' }).click()
+  let res = await priced, sent = res.request().postDataJSON()
+  expect(sent.legs.map(l => [l.stub_type, l.accrual_bdc, l.roll_convention])).toEqual([['SHORT_FRONT', null, null], ['SHORT_FRONT', null, null]])
+  const plain = await res.json()
+  const first = (quote, type) => quote.legs.find(l => l.leg_type === type).cashflows[0]
+  expect([first(plain, 'FIXED').period_start, first(plain, 'FIXED').period_end], 'rolling back from the 15th, the first period is the four days to it').toEqual(['2027-01-11', '2027-01-15'])
+
+  await roll.selectOption('15')
+  await stub.selectOption('LONG_FRONT')
+  // the par rate is solved on the schedule the ticket prices: the request that follows the last choice carries all three
+  // (the requests the first two choices started may still be on their way: wait for the one the third started)
+  const par = app.waitForRequest(r => r.url().endsWith('/api/price/par-rate') && r.postDataJSON()?.accrual_bdc === 'MOD_FOLLOWING')
+  await accrual.selectOption('MOD_FOLLOWING')
+  const solved = (await par).postDataJSON()
+  expect([solved.stub_type, solved.accrual_bdc, solved.roll_convention]).toEqual(['LONG_FRONT', 'MOD_FOLLOWING', '15'])
+
+  priced = post(app, '/price/preview')
+  await win.getByRole('button', { name: '▶ PRICE' }).click()
+  res = await priced; sent = res.request().postDataJSON()
+  expect(sent.legs.map(l => [l.stub_type, l.accrual_bdc, l.roll_convention]), 'both legs carry the three').toEqual([['LONG_FRONT', 'MOD_FOLLOWING', '15'], ['LONG_FRONT', 'MOD_FOLLOWING', '15']])
+  const quote = await res.json()
+  for (const type of ['FIXED', 'FLOAT']) {
+    expect([first(quote, type).period_start, first(quote, type).period_end], `${type}: one long first period, ending on the business day after Saturday the 15th and the holiday`).toEqual(['2027-01-11', '2028-01-18'])
+  }
+  expect(quote.legs.find(l => l.leg_type === 'FIXED').cashflows.map(c => c.period_end)).toEqual(['2028-01-18', '2029-01-16', '2030-01-15', '2031-01-15', '2032-01-15'])
+  await win.screenshot({ path: `${SHOTS}/conventions-schedule-terms.png` })
+
+  // DETAILS says the three and lists the periods the ticket priced
+  await win.getByRole('button', { name: 'DETAILS', exact: true }).click()
+  await expect(win.getByTestId('details-schedule-terms')).toHaveText('ROLLS ON THE 15TH · LONG FRONT STUB · ACCRUALS MOD FOLLOWING')
+  await expect(win.locator('.ldt-legs'), 'the long first period, as priced').toContainText('2028-01-18')
+  await expect(win.locator('.ldt-legs')).not.toContainText('2027-01-15')
+  await app.screenshot({ path: `${SHOTS}/conventions-schedule-details.png` })
+
+  // booked: the stub on each leg, the other two in each leg's terms; the booked ticket shows them, locked
+  await win.getByRole('button', { name: 'TRADE', exact: true }).click()
+  const booked = app.waitForResponse(r => r.url().includes('/api/book/trade'))
+  await win.getByRole('button', { name: /BOOK TRADE/ }).click()
+  const bookedRes = await booked
+  expect(bookedRes.status()).toBe(201)
+  const body = bookedRes.request().postDataJSON()
+  expect(body.legs.map(l => [l.stub_type, l.terms.accrual_bdc, l.terms.roll_convention])).toEqual([['LONG_FRONT', 'MOD_FOLLOWING', '15'], ['LONG_FRONT', 'MOD_FOLLOWING', '15']])
+  await expect(win.getByTestId('tbw-terms')).toHaveJSProperty('disabled', true)
+  await expect(roll).toHaveValue('15')
+  await expect(stub).toHaveValue('LONG_FRONT')
+  await expect(accrual).toHaveValue('MOD_FOLLOWING')
+
+  // confirmed: the record both sides sign states the two conventions, and the paper prints them
+  await win.getByRole('button', { name: '◆ CONFIRM' }).click()
+  await expect(win).toContainText('PENDING')
+  const confirmed = app.waitForResponse(r => r.url().includes('/api/chain/confirm/'), { timeout: 60_000 })
+  await win.getByRole('button', { name: /CONFIRM ON-CHAIN/ }).click()
+  expect([201, 202]).toContain((await confirmed).status())
+  await expect(win).toContainText('CONFIRMED', { timeout: 60_000 })
+  await win.getByTestId('paper-open').click()
+  const sheet = app.getByTestId('paper-confirmation')
+  await expect(sheet).toBeVisible()
+  await expect(sheet).toContainText('Roll convention')
+  await expect(sheet).toContainText('Day 15 of the month')
+  await expect(sheet).toContainText('Accrual period dates')
+  await expect(sheet).toContainText('Long front')
+  await app.screenshot({ path: `${SHOTS}/conventions-schedule-paper.png`, fullPage: true })
+  expectClean(problems)
+})
+
+test('the roll day lists the days, the month end and IMM; a month-end roll is priced on month ends', async ({ app, problems }) => {
+  const win = await ticket(app, null)
+  const roll = win.getByTestId('rates-roll')
+  expect(await roll.locator('option').evaluateAll(os => os.map(o => o.value))).toEqual(['', ...Array.from({ length: 30 }, (_, i) => String(i + 1)), 'EOM', 'IMM'])
+  await win.getByTestId('rates-eff-date').fill('2027-01-11')
+  await win.getByTestId('rates-mat-date').fill('2029-01-31')
+  await roll.selectOption('EOM')
+  await selectDemoBank(app, win)
+  const priced = post(app, '/price/preview')
+  await win.getByRole('button', { name: '▶ PRICE' }).click()
+  const quote = await (await priced).json()
+  // annual on the fixed leg, rolling back from 31 January 2029 at month ends
+  expect(quote.legs.find(l => l.leg_type === 'FIXED').cashflows.map(c => [c.period_start, c.period_end]))
+    .toEqual([['2027-01-11', '2027-01-31'], ['2027-01-31', '2028-01-31'], ['2028-01-31', '2029-01-31']])
+  expectClean(problems)
+})
