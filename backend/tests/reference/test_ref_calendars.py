@@ -44,8 +44,28 @@ def calendar_rows() -> list[Row]:
     return rows
 
 
+# Centres joined on one leg ('NEW_YORK+LONDON': a business day only where it is one in each), against QuantLib's
+# JointCalendar joining holidays. The spaced spelling is the one a person types.
+JOINED = ["NEW_YORK+LONDON", "TARGET+LONDON", "NEW_YORK+TOKYO", "NEW_YORK+LONDON+TARGET", "NEW_YORK + LONDON"]
+
+
+def joined_rows() -> list[Row]:
+    rows = []
+    for name in JOINED:
+        parts = [p.strip() for p in name.split("+")]
+        cal = ql.JointCalendar([QL_CALENDARS[p] for p in parts], ql.JoinHolidays)
+        theirs, ours = _ql_weekday_holidays(cal), set(holidays_between(name, START, END))
+        alone = max(len(set(holidays_between(p, START, END))) for p in parts)
+        case = f"{name} {START}..{END} ({len(theirs)} QuantLib weekday holidays, {alone} in its largest centre alone)"
+        rows.append(Row("calendar", case, "weekday holidays QuantLib has and Rijeka lacks", len(theirs - ours), 0, "days", 0,
+                        extra={"missing": [d.isoformat() for d in sorted(theirs - ours)]}))
+        rows.append(Row("calendar", case, "weekday holidays Rijeka has and QuantLib lacks", len(ours - theirs), 0, "days", 0,
+                        extra={"extra": [d.isoformat() for d in sorted(ours - theirs)]}))
+    return rows
+
+
 def all_rows() -> list[Row]:
-    return calendar_rows()
+    return calendar_rows() + joined_rows()
 
 
 def test_calendars_against_quantlib():
@@ -53,3 +73,14 @@ def test_calendars_against_quantlib():
     detail = "\n".join(f"{r.case}: {r.metric}: {r.extra}" for r in rows if not r.ok)
     assert all(r.ok for r in rows), detail
     assert_rows(rows)
+
+
+def test_joined_calendars_against_quantlib():
+    rows = joined_rows()
+    detail = "\n".join(f"{r.case}: {r.metric}: {r.extra}" for r in rows if not r.ok)
+    assert all(r.ok for r in rows), detail
+    assert_rows(rows)
+    # a joined calendar closes on more days than any of its centres: the join is not the first name alone
+    for name in JOINED:
+        parts = [p.strip() for p in name.split("+")]
+        assert len(holidays_between(name, START, END)) > max(len(holidays_between(p, START, END)) for p in parts), name

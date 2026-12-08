@@ -47,7 +47,7 @@ import RatesScenario from './RatesScenario'
 // Sprint 12 item 3: CONFIRM tab panel + lifecycle client
 import { ConfirmPanel } from './ConfirmPanel'
 import { executeBooking, buildBookingBody, buildLegs, confirmTrade, cancelTrade, confirmTradeOnChain, bookPackage, confirmPackageOnChain, getAttestation, verifyTradeOnChain, getProofPack, terminateOnChain, partialTerminate, amendTerms, amendable, recordKnock, INDEX_CURVE, leverageText } from './booking'
-import { TENOR_Y, EXPIRY_Y, EXPIRY_DATE, swaptionExpiry, capStrike } from './product-defaults'
+import { TENOR_Y, EXPIRY_Y, EXPIRY_DATE, swaptionExpiry, capStrike, tenorOfDates } from './product-defaults'
 // Sprint 13 follow-up — lifecycle cache refresh
 import { useTradesStore, shortUti } from '../../store/useTradesStore'
 import { useTabStore }    from '../../store/useTabStore'
@@ -130,9 +130,12 @@ const pctStr = v => (v == null || v === '' || isNaN(Number(v))) ? undefined : St
 const TENOR_LABELS = ['1M', '3M', '6M', '1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '15Y', '20Y', '30Y']
 const INDEX_OF_CURVE = Object.fromEntries(Object.entries(INDEX_CURVE).map(([k, v]) => [v, k]))
 
-/** The nearest tenor chip to the booked schedule, for display. */
+/** A booked trade's tenor: the one its dates are, CUSTOM when they are no tenor's (the field then reads their length),
+ *  and the nearest only when the dates cannot say. A swap booked for four years and seven months used to read 5Y. */
 function tenorLabel(effDate, matDate) {
   if (!effDate || !matDate) return '5Y'
+  const exact = tenorOfDates(effDate, matDate)
+  if (exact) return exact
   const years = (new Date(matDate) - new Date(effDate)) / (365.25 * 86400e3)
   return TENOR_LABELS.reduce((best, t) => Math.abs(TENOR_Y[t] - years) < Math.abs(TENOR_Y[best] - years) ? t : best, '5Y')
 }
@@ -705,7 +708,7 @@ export default function TradeWindow({ onClose, onBook, onViewTrade, initialProdu
   // routed to productState. Descriptors call update() with either kind
   // of field; the shell handles the split.
   const ECON_FIELDS = new Set([
-    'notional','ccy','tenor','effDate','matDate','tradeDate','valDate',
+    'notional','ccy','tenor','effDate','matDate','tradeDate','valDate','datesTyped',
   ])
 
   const updateProductState = useCallback((patch) => {

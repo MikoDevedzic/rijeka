@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { EXPIRY_DATE, EXPIRY_TENORS, EXPIRY_Y, CAPFLOOR_DEFAULTS, capStrike, capVol, daysBetween, offWeekend, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords } from './product-defaults'
+import { EXPIRY_DATE, EXPIRY_TENORS, EXPIRY_Y, CAPFLOOR_DEFAULTS, capStrike, capVol, daysBetween, offWeekend, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords,
+         TENOR_CHOICES, TENOR_CUSTOM, TENOR_Y, CALENDARS, calendarParts, calendarWords, calendarShort, calendarChoices, dateSpan, tenorOfDates, spanWords, tenorWords, tenorYears } from './product-defaults'
 
 // 18 November 2026 is a Wednesday.
 const NEW = { valDate: '2026-11-18', tradeDate: '2026-11-18', structure: 'EUROPEAN' }
@@ -138,3 +139,80 @@ describe('a cap\'s, a floor\'s and a collar\'s strike and vol on the ticket', ()
   })
 })
 
+
+describe('the tenor the ticket\'s two dates make', () => {
+  it('is a tenor only when the maturity is exactly that tenor after the effective date', () => {
+    expect(tenorOfDates('2026-11-20', '2031-11-20')).toBe('5Y')
+    expect(tenorOfDates('2026-11-20', '2026-12-20')).toBe('1M')
+    expect(tenorOfDates('2026-11-20', '2056-11-20')).toBe('30Y')
+    expect(tenorOfDates('2026-11-20', '2031-11-21')).toBe(TENOR_CUSTOM)   // a day over
+    expect(tenorOfDates('2026-11-20', '2031-11-19')).toBe(TENOR_CUSTOM)   // a day short
+    expect(tenorOfDates('2026-11-20', '2031-06-20')).toBe(TENOR_CUSTOM)   // four years and seven months
+    expect(tenorOfDates('2026-11-20', '2030-11-20')).toBe(TENOR_CUSTOM)   // whole years, but 4Y is not offered here
+  })
+  it('follows the month\'s last day the way the API makes a tenor\'s maturity', () => {
+    expect(tenorOfDates('2027-01-31', '2027-02-28')).toBe('1M')           // 31 January plus a month
+    expect(tenorOfDates('2028-02-29', '2029-02-28')).toBe('1Y')           // a leap day plus a year
+    expect(tenorOfDates('2027-01-31', '2027-03-01')).toBe(TENOR_CUSTOM)
+  })
+  it('cannot say without two dates in order', () => {
+    for (const [a, b] of [[null, '2031-11-20'], ['2026-11-20', ''], ['2026-11-20', '2026-11-20'], ['2031-11-20', '2026-11-20'], ['20 Nov', '2031-11-20']])
+      expect(tenorOfDates(a, b), `${a} ${b}`).toBeNull()
+  })
+  it('every offered tenor is whole months', () => {
+    for (const t of TENOR_CHOICES) expect(Number.isInteger(Math.round(TENOR_Y[t] * 12 * 1e9) / 1e9), t).toBe(true)
+  })
+  it('measures the dates as whole months and the days over', () => {
+    expect(dateSpan('2026-11-20', '2031-06-20')).toEqual({ months: 55, days: 0 })
+    expect(dateSpan('2026-11-20', '2031-07-02')).toEqual({ months: 55, days: 12 })
+    expect(dateSpan('2026-11-20', '2026-12-05')).toEqual({ months: 0, days: 15 })
+    expect(dateSpan('2027-01-31', '2027-03-01')).toEqual({ months: 1, days: 1 })
+    expect(spanWords({ months: 55, days: 12 })).toBe('4Y 7M 12D')
+    expect(spanWords({ months: 18, days: 0 })).toBe('1Y 6M')
+    expect(spanWords({ months: 0, days: 45 })).toBe('45D')
+  })
+  it('reads as the tenor, or CUSTOM with the length of the dates', () => {
+    expect(tenorWords({ tenor: '5Y', effDate: '2026-11-20', matDate: '2031-11-20' })).toBe('5Y')
+    expect(tenorWords({ tenor: TENOR_CUSTOM, effDate: '2026-11-20', matDate: '2031-07-02' })).toBe('CUSTOM \u00B7 4Y 7M 12D')
+    expect(tenorWords({ tenor: TENOR_CUSTOM })).toBe('CUSTOM')
+  })
+  it('gives the vol surface the tenor\'s years, or the length of the dates', () => {
+    expect(tenorYears({ tenor: '7Y', effDate: '2026-11-20', matDate: '2031-07-02' })).toBe(7)          // a tenor is its own years
+    expect(tenorYears({ tenor: TENOR_CUSTOM, effDate: '2026-11-20', matDate: '2031-06-20' })).toBeCloseTo(55 / 12, 12)
+    expect(tenorYears({ tenor: TENOR_CUSTOM, effDate: '2026-11-20', matDate: '2031-07-02' })).toBeCloseTo(55 / 12 + 12 / 365, 12)
+    expect(tenorYears({ tenor: TENOR_CUSTOM })).toBe(5)
+  })
+  it('a swaption delivers a swap as long as the dates, days included', () => {
+    const typed = { ...NEW, effDate: '2026-11-20', matDate: '2031-07-02', tenor: TENOR_CUSTOM, expiry: '1Y' }
+    expect(swaptionUnderlying(typed)).toEqual({ start: '2027-11-20', end: '2032-07-02' })
+    expect(swaptionUnderlying({ ...typed, matDate: '2026-11-20' })).toEqual({ start: '2027-11-20', end: null })
+  })
+})
+
+describe('a leg\'s calendar of one centre or several', () => {
+  it('reads the centres a value names, however it is spaced', () => {
+    expect(calendarParts('NEW_YORK')).toEqual(['NEW_YORK'])
+    expect(calendarParts('NEW_YORK+LONDON')).toEqual(['NEW_YORK', 'LONDON'])
+    expect(calendarParts(' new york + london ')).toEqual(['NEW_YORK', 'LONDON'])
+    expect(calendarParts(null)).toEqual([])
+    expect(calendarWords('NEW_YORK+LONDON')).toBe('NEW_YORK + LONDON')
+  })
+  it('offers each centre, and the held value with one more', () => {
+    const one = calendarChoices('NEW_YORK')
+    expect(one.filter(c => !c.group).map(c => c.value)).toEqual(CALENDARS)
+    expect(one.filter(c => c.group === 'ADD').map(c => c.value)).toEqual(CALENDARS.filter(c => c !== 'NEW_YORK').map(c => `NEW_YORK+${c}`))
+    const two = calendarChoices('NEW_YORK+LONDON')
+    expect(two.filter(c => !c.group).map(c => c.value)).toEqual([...CALENDARS, 'NEW_YORK+LONDON'])   // the value it holds is among them
+    expect(two.find(c => c.value === 'NEW_YORK+LONDON').label).toBe('NY + LON')                      // short, so the field does not cut it off
+    expect(calendarShort('NEW_YORK+LONDON+TARGET')).toBe('NY + LON + TGT')
+    expect(calendarShort('NEW_YORK')).toBe('NEW_YORK')
+    expect(two.find(c => c.value === 'NEW_YORK+LONDON+TARGET').label).toBe('NEW_YORK + LONDON + TARGET')
+    expect(two.some(c => c.value.split('+').filter(x => x === 'LONDON').length > 1)).toBe(false)     // no centre twice
+  })
+  it('stops at three centres', () => {
+    expect(calendarChoices('NEW_YORK+LONDON+TARGET').filter(c => c.group === 'ADD')).toEqual([])
+  })
+  it('keeps a booked value the list does not know', () => {
+    expect(calendarChoices('OSLO').filter(c => !c.group).map(c => c.value)).toContain('OSLO')
+  })
+})

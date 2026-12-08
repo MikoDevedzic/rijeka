@@ -1,7 +1,33 @@
 # Changelog
 
 By date, newest first. The API reports its version and commit on `GET /api/ops/health`; the
-methodology document carries its own version (v1.50). Commits on `main` are the detail.
+methodology document carries its own version (v1.51). Commits on `main` are the detail.
+
+## 0.68.0 · 8 December 2026
+
+**The rates ticket follows the dates a desk types, and a leg can be on more than one financial centre.** Two of
+four points from a practitioner's reading of the ticket, credited to Noel Grima; the other two (the business day
+convention of accrual dates, and a roll day away from the effective date) follow.
+
+- **The tenor is the one the two dates make.** A maturity typed off a tenor reads CUSTOM with its length
+  (`CUSTOM · 4Y 7M 12D`); one typed onto a tenor reads that tenor. Until now the field kept the tenor it had, so
+  a swap typed to four years and seven months still read 5Y, on the ticket and on the booked trade opened again.
+- **Typed dates stand.** They are kept until a tenor is chosen again, which makes the dates from the trade date as
+  before. A forward start typed as dates that happened to be a tenor's was moved back to the spot date.
+- **A swaption's volatility is read at the length of its dates.** The swap delivered was already priced on the
+  typed dates, but with no volatility typed the surface was read at the tenor the field still showed. It is now
+  read at the dates' own length, and the delivered swap keeps the days over whole months. Only a swaption whose
+  maturity was typed off its tenor changes value. A swap, a cap, a floor and a collar were priced on their dates
+  already and do not change. A Bermudan, whose tree takes a whole tenor, is refused on other dates and says why.
+- **Calendars of two or three centres.** A leg's CALENDAR field offers, under the centres, the calendar it holds
+  with one more centre added (`NEW_YORK + LONDON`): a pay date is then a business day in each. The engine could
+  already join calendars; the ticket could not ask for it. Found while testing it: a join spelled with spaces
+  around the plus named no centre and kept weekends only. It is read correctly now.
+- **Checked by** five joins against QuantLib's joint calendar over three years with no day missing or extra
+  (`tests/reference/test_ref_calendars.py`), `tests/test_joined_calendar.py`, `product-defaults.test.js` and the
+  journey `e2e/ticket-conventions.spec.js`. Methodology v1.51. No migration.
+- **Not done:** a calendar name that is no centre's is still not refused by the API (it keeps weekends only); the
+  ticket lists seven centres.
 
 ## 0.67.2 · 25 November 2026
 

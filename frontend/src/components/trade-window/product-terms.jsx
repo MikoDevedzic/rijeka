@@ -32,7 +32,7 @@ import React, { Fragment, useEffect, useRef } from 'react'
 import LegEmbeddedOptions from './LegEmbeddedOptions'
 import { useFieldLabel } from '../../lib/a11y'
 import { getSessionMaybe } from '../../lib/session'
-import { SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, EXPIRY_TENORS, EXPIRY_DATE, TENOR_Y, CCY_CURVE, addDays, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords, capStrike, capVol } from './product-defaults'
+import { SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, EXPIRY_TENORS, EXPIRY_DATE, TENOR_Y, TENOR_CUSTOM, tenorYears, calendarParts, calendarChoices, CCY_CURVE, addDays, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords, capStrike, capVol } from './product-defaults'
 import DefaultedInput from './DefaultedInput'
 import { INDEX_CURVE } from './booking'
 
@@ -99,7 +99,6 @@ const PAY_FREQS      = ['MONTHLY','QUARTERLY','SEMI_ANNUAL','ANNUAL','ZERO_COUPO
 const RESET_FREQS    = ['DAILY','WEEKLY','MONTHLY','QUARTERLY','SEMI_ANNUAL','ANNUAL']
 const DAY_COUNTS     = ['ACT/360','ACT/365F','30/360','ACT/ACT ISDA']
 const BDCS           = ['MOD_FOLLOWING','FOLLOWING','PRECEDING','UNADJUSTED']
-const CALENDARS      = ['NEW_YORK','LONDON','TARGET','TOKYO','ZURICH','SYDNEY','TORONTO']
 
 async function getSession() {
   const session = await getSessionMaybe()
@@ -112,6 +111,23 @@ async function getSession() {
 // row ("MOD_FOLLOWING" was cut in an eighth of the row), so the leverage gives it its spare width. The columns
 // still add to eight, so the row ends where the others end.
 const FLOAT_LEG_COLS = '1fr 1fr 0.7fr 1fr 1fr 1fr 1.3fr 1fr'
+
+// A leg's calendar: a financial centre, or centres joined (a pay date must be a business day in each). The same
+// field as before; under its centres it offers the value it holds with one more centre added.
+function CalendarField({ value, onChange, testId }) {
+  const choices = calendarChoices(value)
+  const add = choices.filter(c => c.group === 'ADD')
+  return (
+    <Field label="CALENDAR">
+      <select style={{ width: '100%' }} value={calendarParts(value).join('+')} data-testid={testId}
+              title={calendarParts(value).length > 1 ? `${calendarParts(value).join(' + ')}: a business day in every one` : undefined}
+              onChange={e => onChange(e.target.value)}>
+        {choices.filter(c => !c.group).map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+        {add.length > 0 && <optgroup label="ADD A CENTRE">{add.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</optgroup>}
+      </select>
+    </Field>
+  )
+}
 
 function Row({ cols = 6, template, children }) {
   return (
@@ -163,11 +179,13 @@ function SideField({ state, update }) {
 
 // The schedule dates for the tenor from the trade date (the backend applies
 // the currency's spot lag and calendar). Every rates product needs them for
-// pricing and booking; a booked trade (state.readOnly) keeps its own.
+// pricing and booking; a booked trade (state.readOnly) keeps its own. So do dates the desk typed
+// (state.datesTyped): the tenor field then follows them, and they stand until a tenor is chosen again. Without that,
+// a forward-starting swap typed as dates that happen to be a tenor's was moved back to the spot date.
 function useScheduleDates(state, update) {
-  const { tradeDate, tenor, ccy, readOnly } = state
+  const { tradeDate, tenor, ccy, readOnly, datesTyped } = state
   useEffect(() => {
-    if (readOnly || !tradeDate || !tenor || !ccy) return
+    if (readOnly || datesTyped || !tradeDate || !tenor || tenor === TENOR_CUSTOM || !ccy) return
     let cancelled = false
     ;(async () => {
       try {
@@ -188,7 +206,7 @@ function useScheduleDates(state, update) {
       } catch { /* silent */ }
     })()
     return () => { cancelled = true }
-  }, [tenor, ccy, tradeDate, readOnly])
+  }, [tenor, ccy, tradeDate, readOnly, datesTyped])
 }
 
 // ── IR_SWAP body ───────────────────────────────────────────────────────────
@@ -409,12 +427,7 @@ export function SwapTermsBody({ state, update, underlying = false }) {
                 {BDCS.map(b => <option key={b}>{b}</option>)}
               </select>
             </Field>
-            <Field label="CALENDAR">
-              <select style={selStyle} value={fixedCal}
-                      onChange={e => update({ fixedCal: e.target.value })}>
-                {CALENDARS.map(c => <option key={c}>{c}</option>)}
-              </select>
-            </Field>
+            <CalendarField value={fixedCal} testId="fixedCal" onChange={v => update({ fixedCal: v })} />
           </Row>
         </>
       )}
@@ -463,12 +476,7 @@ export function SwapTermsBody({ state, update, underlying = false }) {
             {BDCS.map(b => <option key={b}>{b}</option>)}
           </select>
         </Field>
-        <Field label="CALENDAR">
-          <select style={selStyle} value={floatCal}
-                  onChange={e => update({ floatCal: e.target.value })}>
-            {CALENDARS.map(c => <option key={c}>{c}</option>)}
-          </select>
-        </Field>
+        <CalendarField value={floatCal} testId="floatCal" onChange={v => update({ floatCal: v })} />
       </Row>
 
       {/* Sprint 13 Patch 4 — leg-level embedded optionality (PRODUCT_TAXONOMY §1.11).
@@ -524,12 +532,7 @@ export function SwapTermsBody({ state, update, underlying = false }) {
                 {BDCS.map(b => <option key={b}>{b}</option>)}
               </select>
             </Field>
-            <Field label="CALENDAR">
-              <select style={selStyle} value={floatCal}
-                      onChange={e => update({ floatCal: e.target.value })}>
-                {CALENDARS.map(c => <option key={c}>{c}</option>)}
-              </select>
-            </Field>
+            <CalendarField value={floatCal} testId="floatCal" onChange={v => update({ floatCal: v })} />
           </Row>
           {indexNote(index2, 'index-note-2')}
         </>
@@ -550,8 +553,8 @@ export function SwapTermsBody({ state, update, underlying = false }) {
 // valuation date changes (GET /api/price/swaption/vol). It is the field's default, not a typed vol: the request sends
 // it as the ticket shows it. A booked trade keeps the vol it was booked at; a Bermudan is priced at the model's own.
 function useSwaptionVolDefault(state, update, years) {
-  const { ccy = 'USD', tenor, valDate, readOnly } = state
-  const tenorY = TENOR_Y[tenor] || 5
+  const { ccy = 'USD', valDate, readOnly } = state
+  const tenorY = tenorYears(state)          // the tenor's, or the length of the dates when they are no tenor's
   const y = Math.round(years * 1e6) / 1e6
   useEffect(() => {
     // the answer on screen was for the ticket as it stood: gone the moment the question changes, so the field never

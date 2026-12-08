@@ -22,6 +22,14 @@ def _load(calendar: str, year: int) -> Set[date]:
     if key in _CACHE:
         return _CACHE[key]
     hols: Set[date] = set()
+    # Centres joined by a plus: the holidays of each. The names are split before they are read; until 0.68.0 the
+    # spaces were turned to underscores first, so 'NEW_YORK + LONDON' named no centre and kept weekends only.
+    joined = parts(calendar)
+    if len(joined) > 1:
+        for part in joined:
+            hols |= _load(part, year)
+        _CACHE[key] = hols
+        return hols
     if not _HAS_HOLIDAYS:
         _CACHE[key] = hols
         return hols
@@ -45,9 +53,6 @@ def _load(calendar: str, year: int) -> Set[date]:
                 hols.add(date(year, 1, 2))                                              # Berchtoldstag
             if cal == 'SYDNEY':
                 hols.add(_nth_weekday(year, 8, 0, 1))                                   # the NSW Bank Holiday, first Monday of August
-        elif '+' in cal:
-            for part in cal.split('+'):
-                hols |= _load(part.strip(), year)
     except Exception:
         pass
     _CACHE[key] = hols
@@ -186,7 +191,10 @@ def joint(*calendars: str) -> str:
 
 
 def parts(calendar: str) -> list[str]:
-    return [p for p in str(calendar or "").upper().replace(" ", "_").split("+") if p]
+    """The financial centres a calendar names: 'NEW_YORK' is one, 'NEW_YORK+LONDON' two (a day is a business day
+    only where it is one in every centre named). Spaces around the plus and inside a name are forgiven: the names
+    are split before the spaces are read, or 'NEW_YORK + LONDON' names 'NEW_YORK_' and '_LONDON', which are nobody's."""
+    return [p.strip().replace(" ", "_") for p in str(calendar or "").upper().split("+") if p.strip()]
 
 
 def label(calendar: str) -> str:

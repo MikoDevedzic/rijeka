@@ -25,6 +25,72 @@ export const TENOR_Y = {
 // Pay-frequency string → accruals per year (the cap pricers' freq_per_year).
 export const FREQ_PER_YEAR = { MONTHLY: 12, QUARTERLY: 4, SEMI_ANNUAL: 2, ANNUAL: 1 }
 
+// A leg's business-day calendar: one financial centre, or several joined by a plus ('NEW_YORK+LONDON': a day is a
+// business day only where it is one in every centre). The API reads the same spelling (pricing/calendars.py).
+export const CALENDARS = ['NEW_YORK', 'LONDON', 'TARGET', 'TOKYO', 'ZURICH', 'SYDNEY', 'TORONTO']
+export const MAX_CENTRES = 3
+export const calendarParts = (v) => String(v || '').toUpperCase().split('+').map(s => s.trim().replace(/\s+/g, '_')).filter(Boolean)
+export const calendarWords = (v) => calendarParts(v).join(' + ')
+// Joined centres by their short names, for a field as narrow as a leg's: 'NY + LON + TGT'. The full names would be
+// cut off in it; they are in the list the field opens and in its title.
+const CENTRE_SHORT = { NEW_YORK: 'NY', LONDON: 'LON', TARGET: 'TGT', TOKYO: 'TYO', ZURICH: 'ZRH', SYDNEY: 'SYD', TORONTO: 'TOR' }
+export const calendarShort = (v) => { const p = calendarParts(v); return p.length > 1 ? p.map(c => CENTRE_SHORT[c] || c).join(' + ') : (p[0] || '') }
+// What the calendar field offers for the value it holds: each centre alone, the joined value itself, and that value
+// with one more centre (up to MAX_CENTRES). [{ value, label, group }], group 'ADD' for the additions.
+export function calendarChoices(value) {
+  const parts = calendarParts(value)
+  const out = CALENDARS.map(c => ({ value: c, label: c }))
+  if (parts.length > 1 || (parts.length === 1 && !CALENDARS.includes(parts[0]))) out.push({ value: parts.join('+'), label: calendarShort(value) })
+  if (parts.length >= 1 && parts.length < MAX_CENTRES)
+    for (const c of CALENDARS) if (!parts.includes(c)) out.push({ value: [...parts, c].join('+'), label: `${calendarWords(value)} + ${c}`, group: 'ADD' })
+  return out
+}
+
+// The tenors PRIMARY ECONOMICS offers, and the select's value when the ticket's dates are no tenor's.
+export const TENOR_CHOICES = ['1M', '3M', '6M', '1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '15Y', '20Y', '30Y']
+export const TENOR_CUSTOM = 'CUSTOM'
+const TENOR_MONTHS = Object.fromEntries(TENOR_CHOICES.map(t => [t, Math.round(TENOR_Y[t] * 12)]))
+
+// From the effective date to the maturity: whole calendar months, then the days left over. null unless both are
+// dates and the maturity is the later. A standard tenor is whole months and no days: the API makes a tenor's
+// maturity as the effective date plus the tenor by the calendar, unadjusted (schedules.py), on the same day of the
+// month or the month's last, which is what addMonthsIso does.
+export function dateSpan(eff, mat) {
+  if (!isIso(eff) || !isIso(mat) || mat <= eff) return null
+  const [y1, m1] = eff.split('-').map(Number), [y2, m2] = mat.split('-').map(Number)
+  let months = (y2 - y1) * 12 + (m2 - m1)
+  while (months > 0 && addMonthsIso(eff, months) > mat) months -= 1
+  return { months, days: daysBetween(addMonthsIso(eff, months), mat) }
+}
+// The tenor the ticket's two dates make: one of TENOR_CHOICES when the maturity is exactly that tenor after the
+// effective date, TENOR_CUSTOM when it is not, null when the dates cannot say (one missing, or not in order).
+export function tenorOfDates(eff, mat) {
+  const span = dateSpan(eff, mat)
+  if (!span) return null
+  if (span.days === 0) { const t = TENOR_CHOICES.find(c => TENOR_MONTHS[c] === span.months); if (t) return t }
+  return TENOR_CUSTOM
+}
+// A span in words: '4Y 7M', '18M' as '1Y 6M', '4Y 7M 12D', '45D'.
+export function spanWords(span) {
+  if (!span) return ''
+  const y = Math.floor(span.months / 12), m = span.months % 12
+  return [y ? `${y}Y` : '', m ? `${m}M` : '', span.days ? `${span.days}D` : ''].filter(Boolean).join(' ')
+}
+// What the tenor field reads: the tenor, or CUSTOM with the length of the ticket's own dates.
+export function tenorWords(state = {}) {
+  if (TENOR_Y[state.tenor]) return state.tenor
+  const words = spanWords(dateSpan(state.effDate, state.matDate))
+  return words ? `${TENOR_CUSTOM} \u00B7 ${words}` : TENOR_CUSTOM
+}
+// The swap's (or the cap's) length in years, for the point of a vol surface it is read at: the tenor's own, or,
+// when the dates are no tenor's, the length of the dates (whole months as twelfths, the days over 365). Until
+// 0.68.0 the tenor field did not follow a typed maturity, so the vol was read at the tenor the field still showed.
+export function tenorYears(state = {}) {
+  if (TENOR_Y[state.tenor]) return TENOR_Y[state.tenor]
+  const span = dateSpan(state.effDate, state.matDate)
+  return span ? span.months / 12 + span.days / 365 : 5
+}
+
 // IR_SWAPTION: SwaptionTermsBody. Strike blank = ATM forward.
 // optionSide BUY: we hold the right (we pay the premium); SELL: we wrote it.
 export const SWAPTION_DEFAULTS = {
@@ -167,8 +233,11 @@ export function swaptionUnderlying(state = {}) {
   const { shiftDays } = swaptionExpiry(state)
   const start = addDays(state.effDate, shiftDays)
   if (state.readOnly) return { start, end: addDays(state.matDate, shiftDays) }
-  const [y1, m1] = state.effDate.split('-').map(Number), [y2, m2] = state.matDate.split('-').map(Number)
-  return { start, end: addMonthsIso(start, (y2 - y1) * 12 + (m2 - m1)) }
+  // the same length as the swap of PRIMARY ECONOMICS: whole months by the calendar, and the days over when its
+  // maturity was typed off a tenor (none for a tenor)
+  const span = dateSpan(state.effDate, state.matDate)
+  if (!span) return { start, end: null }
+  return { start, end: addDays(addMonthsIso(start, span.months), span.days) }
 }
 // `months` calendar months after an ISO date, on the same day of the month or the month's last (fx-legs.addMonths).
 function addMonthsIso(iso, months) {

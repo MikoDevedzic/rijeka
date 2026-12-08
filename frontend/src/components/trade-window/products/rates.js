@@ -18,7 +18,7 @@ import { registerProduct } from '../registry'
 import { SwapTermsBody, SwaptionTermsBody, CapTermsBody,
          FloorTermsBody, CollarTermsBody } from '../product-terms'
 import { toRateSchedule, toNotionalSchedule, toSpreadSchedule } from '../schedule_translator'
-import { TENOR_Y as TENOR_Y_MAP, FREQ_PER_YEAR, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS,
+import { tenorYears, tenorWords, TENOR_Y as TENOR_Y_MAP, FREQ_PER_YEAR, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS,
          CCY_CURVE, swaptionExpiry, swaptionUnderlying, swaptionVol, capStrike, capVol } from '../product-defaults'
 import { capFloorLeg } from '../booking'
 
@@ -440,6 +440,9 @@ registerProduct({
       // on every coupon up to expiry", the most common market convention.
       // User can override via state.exerciseScheduleY when the editor lands.
       const isBermudan = state.structure === 'BERMUDAN'
+      // a tree steps in whole periods of the swap, so it takes a tenor: dates that are no tenor's would be priced as
+      // the nearest whole number of years, which is not the swap on the ticket
+      if (isBermudan && !TENOR_Y_MAP[state.tenor]) throw new Error(`A Bermudan is priced on a tree that takes a whole tenor: the dates make ${tenorWords(state)}. Choose a tenor.`)
       let exercise_schedule_y = null
       if (isBermudan) {
         if (Array.isArray(state.exerciseScheduleY) && state.exerciseScheduleY.length) {
@@ -462,7 +465,7 @@ registerProduct({
       return {
         notional:            Number(state.notional) || 0,
         expiry_y,
-        tenor_y:             TENOR_Y_MAP[state.tenor] || 5,
+        tenor_y:             tenorYears(state),                 // the point of the surface the vol is read at
         strike,
         vol_bp:              state.structure === 'BERMUDAN' ? null : vol.bp,   // a tree prices at the model's own σ
         side:                state.optionSide || SWAPTION_DEFAULTS.optionSide,   // the answer carries the side's sign
@@ -504,7 +507,7 @@ export function capLikePayload(state, kind) {
   if (!state.effDate || !state.matDate) throw new Error('The effective and maturity dates are still loading: price again in a moment.')
   return {
     notional,
-    tenor_y:  TENOR_Y_MAP[state.tenor] || 5,
+    tenor_y:  tenorYears(state),              // the length the field shows; the route prices the leg's own dates and reads the vol at its remaining life
     ...(cap   ? { cap_rate:   cap.dec }   : {}),
     ...(floor ? { floor_rate: floor.dec } : {}),
     side: state.optionSide || CAPFLOOR_DEFAULTS.optionSide,
