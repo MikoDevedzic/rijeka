@@ -112,3 +112,6 @@ Rules
 
 Learned on 23 November 2026 (0.66.3: a colour read mid-fade)
 - A computed colour read straight after a press is read while it fades: the app's buttons and chips change colour over 120 ms. A journey that asserts a colour after a click polls for it (`expect.poll`) and moves the pointer off the control first, or it passes on a fast machine and fails in CI, as the new brass journey did on its first run there (the edge read 209, 174, 93 on its way to 217, 178, 92). Run a new journey with `--repeat-each=3` before it is pushed.
+
+Learned on 8 December 2026 (0.68.0: a Monday that was a holiday)
+- A weekday a journey computes from today is a holiday some weeks of the year. The currency ticket's journey typed a Saturday three years out and expected the Monday after; run in the week of 8 December 2026 that Monday was Martin Luther King Day in 2030, the ticket rightly settled the Tuesday, and the journey failed on a change that had not touched it. A journey that reaches a date from today's asserts the rule (the next business day, within the month, else the day before) and not a weekday by name; where the exact day matters, it types a fixed date.
