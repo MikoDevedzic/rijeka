@@ -31,25 +31,28 @@ export const CALENDARS = ['NEW_YORK', 'LONDON', 'TARGET', 'TOKYO', 'ZURICH', 'SY
 export const MAX_CENTRES = 3
 export const calendarParts = (v) => String(v || '').toUpperCase().split('+').map(s => s.trim().replace(/\s+/g, '_')).filter(Boolean)
 export const calendarWords = (v) => calendarParts(v).join(' + ')
-// Joined centres by their short names, for a field as narrow as a leg's: 'NY + LON + TGT'. The full names would be
-// cut off in it; they are in the list the field opens and in its title.
+// A calendar by its centres' short names: 'NY', 'NY + LON + TGT'. The field and its list read this way for one centre
+// as for three (three full names are cut off in a field as narrow as a leg's, and one field does not spell a centre
+// two ways); the full names are in the field's title.
 const CENTRE_SHORT = { NEW_YORK: 'NY', LONDON: 'LON', TARGET: 'TGT', TOKYO: 'TYO', ZURICH: 'ZRH', SYDNEY: 'SYD', TORONTO: 'TOR' }
-export const calendarShort = (v) => { const p = calendarParts(v); return p.length > 1 ? p.map(c => CENTRE_SHORT[c] || c).join(' + ') : (p[0] || '') }
+export const calendarShort = (v) => calendarParts(v).map(c => CENTRE_SHORT[c] || c).join(' + ')
 // What the calendar field offers for the value it holds: each centre alone, the joined value itself, and that value
 // with one more centre (up to MAX_CENTRES). [{ value, label, group }], group 'ADD' for the additions.
 export function calendarChoices(value) {
   const parts = calendarParts(value)
-  const out = CALENDARS.map(c => ({ value: c, label: c }))
+  const out = CALENDARS.map(c => ({ value: c, label: calendarShort(c) }))
   if (parts.length > 1 || (parts.length === 1 && !CALENDARS.includes(parts[0]))) out.push({ value: parts.join('+'), label: calendarShort(value) })
   if (parts.length >= 1 && parts.length < MAX_CENTRES)
-    for (const c of CALENDARS) if (!parts.includes(c)) out.push({ value: [...parts, c].join('+'), label: `${calendarWords(value)} + ${c}`, group: 'ADD' })
+    for (const c of CALENDARS) if (!parts.includes(c)) out.push({ value: [...parts, c].join('+'), label: calendarShort([...parts, c].join('+')), group: 'ADD' })
   return out
 }
 
 // The tenors PRIMARY ECONOMICS offers, and the select's value when the ticket's dates are no tenor's.
 export const TENOR_CHOICES = ['1M', '3M', '6M', '1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '15Y', '20Y', '30Y']
 export const TENOR_CUSTOM = 'CUSTOM'
-const TENOR_MONTHS = Object.fromEntries(TENOR_CHOICES.map(t => [t, Math.round(TENOR_Y[t] * 12)]))
+// every tenor that is whole months, by its months: the twelve the field lists and the others the API knows (18M, 4Y)
+const TENOR_BY_MONTHS = Object.fromEntries(Object.entries(TENOR_Y)
+  .filter(([, y]) => y * 12 >= 1 - 1e-9 && Math.abs(y * 12 - Math.round(y * 12)) < 1e-9).map(([t, y]) => [Math.round(y * 12), t]))
 
 // From the effective date to the maturity: whole calendar months, then the days left over. null unless both are
 // dates and the maturity is the later. A standard tenor is whole months and no days: the API makes a tenor's
@@ -62,12 +65,13 @@ export function dateSpan(eff, mat) {
   while (months > 0 && addMonthsIso(eff, months) > mat) months -= 1
   return { months, days: daysBetween(addMonthsIso(eff, months), mat) }
 }
-// The tenor the ticket's two dates make: one of TENOR_CHOICES when the maturity is exactly that tenor after the
-// effective date, TENOR_CUSTOM when it is not, null when the dates cannot say (one missing, or not in order).
+// The tenor the ticket's two dates make: a tenor (one the field lists, or another whole one: four years typed is 4Y)
+// when the maturity is exactly that tenor after the effective date, TENOR_CUSTOM when it is no tenor's, null when
+// the dates cannot say (one missing, or not in order).
 export function tenorOfDates(eff, mat) {
   const span = dateSpan(eff, mat)
   if (!span) return null
-  if (span.days === 0) { const t = TENOR_CHOICES.find(c => TENOR_MONTHS[c] === span.months); if (t) return t }
+  if (span.days === 0 && TENOR_BY_MONTHS[span.months]) return TENOR_BY_MONTHS[span.months]
   return TENOR_CUSTOM
 }
 // A span in words: '4Y 7M', '18M' as '1Y 6M', '4Y 7M 12D', '45D'.
@@ -238,6 +242,20 @@ export function swaptionUnderlying(state = {}) {
   const span = dateSpan(state.effDate, state.matDate)
   if (!span) return { start, end: null }
   return { start, end: addDays(addMonthsIso(start, span.months), span.days) }
+}
+// What stops a new swaption being priced on the ticket's dates, in words, or null. No swap to deliver (the dates
+// not yet made, or not in order): the request would go with no dates and be priced as five years from the expiry.
+// A Bermudan on dates that are no tenor's: its tree steps in whole periods of the swap, and would price the nearest
+// whole number of them, which is not the swap on the ticket. A booked trade (state.readOnly) is shown as it was
+// booked: there is no tenor to choose on it.
+export function swaptionDatesProblem(state = {}) {
+  if (state.readOnly) return null
+  const under = swaptionUnderlying(state)
+  if (!under.start || !under.end) return isIso(state.effDate) && isIso(state.matDate)
+    ? `The maturity date ${state.matDate} is not after the effective date ${state.effDate}: type the dates again or choose a tenor.`
+    : 'The effective and maturity dates are still loading: price again in a moment.'
+  if (state.structure === 'BERMUDAN' && !TENOR_Y[state.tenor]) return `A Bermudan is priced on a tree that takes a whole tenor: the dates make ${tenorWords(state)}. Choose a tenor.`
+  return null
 }
 // `months` calendar months after an ISO date, on the same day of the month or the month's last (fx-legs.addMonths).
 function addMonthsIso(iso, months) {

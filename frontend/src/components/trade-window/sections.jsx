@@ -167,7 +167,8 @@ export function PrimaryEconomics({
   // a date typed by the desk: it stands (datesTyped), and the tenor becomes what the two dates now are
   const typedDate = (key, value) => {
     const next = { ...state, [key]: value }
-    return { [key]: value, datesTyped: true, tenor: tenorOfDates(next.effDate, next.matDate) || state.tenor }
+    // two dates that are not in order make no tenor: the field does not go on naming the one it had
+    return { [key]: value, datesTyped: true, tenor: tenorOfDates(next.effDate, next.matDate) || (next.effDate && next.matDate ? TENOR_CUSTOM : state.tenor) }
   }
   return (
     <div className="tbw-sec">
@@ -203,6 +204,8 @@ export function PrimaryEconomics({
           <select value={custom ? TENOR_CUSTOM : state.tenor} data-testid="rates-tenor"
                   onChange={e => { if (e.target.value !== TENOR_CUSTOM) onChange({ tenor: e.target.value, datesTyped: false }) }}>
             {TENOR_CHOICES.map(t => <option key={t}>{t}</option>)}
+            {/* a whole tenor the dates make that the list does not offer (four years typed): it reads as itself */}
+            {!custom && state.tenor && !TENOR_CHOICES.includes(state.tenor) && <option>{state.tenor}</option>}
             {custom && <option value={TENOR_CUSTOM}>{tenorWords(state)}</option>}
           </select>
         </Field>

@@ -18,7 +18,7 @@ import { registerProduct } from '../registry'
 import { SwapTermsBody, SwaptionTermsBody, CapTermsBody,
          FloorTermsBody, CollarTermsBody } from '../product-terms'
 import { toRateSchedule, toNotionalSchedule, toSpreadSchedule } from '../schedule_translator'
-import { tenorYears, tenorWords, TENOR_Y as TENOR_Y_MAP, FREQ_PER_YEAR, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS,
+import { tenorYears, swaptionDatesProblem, FREQ_PER_YEAR, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS,
          CCY_CURVE, swaptionExpiry, swaptionUnderlying, swaptionVol, capStrike, capVol } from '../product-defaults'
 import { capFloorLeg } from '../booking'
 
@@ -430,6 +430,8 @@ registerProduct({
       const { years: expiry_y, problem } = swaptionExpiry(state)
       if (problem) throw new Error(problem)                 // said in the footer: nothing is priced on an expiry that has passed
       const under = swaptionUnderlying(state)
+      const datesProblem = swaptionDatesProblem(state)      // no swap to deliver, or a Bermudan on dates that are no tenor's
+      if (datesProblem) throw new Error(datesProblem)
       const strikeRaw = String(state.strike ?? SWAPTION_DEFAULTS.strike).trim()
       const strike   = strikeRaw !== '' && isFinite(parseFloat(strikeRaw)) ? parseFloat(strikeRaw) / 100 : null
       const vol      = swaptionVol(state)           // typed, or none: the engine reads the surface for this expiry and tenor
@@ -440,9 +442,6 @@ registerProduct({
       // on every coupon up to expiry", the most common market convention.
       // User can override via state.exerciseScheduleY when the editor lands.
       const isBermudan = state.structure === 'BERMUDAN'
-      // a tree steps in whole periods of the swap, so it takes a tenor: dates that are no tenor's would be priced as
-      // the nearest whole number of years, which is not the swap on the ticket
-      if (isBermudan && !TENOR_Y_MAP[state.tenor]) throw new Error(`A Bermudan is priced on a tree that takes a whole tenor: the dates make ${tenorWords(state)}. Choose a tenor.`)
       let exercise_schedule_y = null
       if (isBermudan) {
         if (Array.isArray(state.exerciseScheduleY) && state.exerciseScheduleY.length) {

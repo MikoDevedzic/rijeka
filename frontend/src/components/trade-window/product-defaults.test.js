@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { EXPIRY_DATE, EXPIRY_TENORS, EXPIRY_Y, CAPFLOOR_DEFAULTS, capStrike, capVol, daysBetween, offWeekend, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords,
-         TENOR_CHOICES, TENOR_CUSTOM, TENOR_Y, CALENDARS, calendarParts, calendarWords, calendarShort, calendarChoices, dateSpan, tenorOfDates, spanWords, tenorWords, tenorYears } from './product-defaults'
+         TENOR_CHOICES, TENOR_CUSTOM, TENOR_Y, CALENDARS, calendarParts, calendarWords, calendarShort, calendarChoices, dateSpan, tenorOfDates, spanWords, tenorWords, tenorYears, swaptionDatesProblem } from './product-defaults'
 
 // 18 November 2026 is a Wednesday.
 const NEW = { valDate: '2026-11-18', tradeDate: '2026-11-18', structure: 'EUROPEAN' }
@@ -148,7 +148,9 @@ describe('the tenor the ticket\'s two dates make', () => {
     expect(tenorOfDates('2026-11-20', '2031-11-21')).toBe(TENOR_CUSTOM)   // a day over
     expect(tenorOfDates('2026-11-20', '2031-11-19')).toBe(TENOR_CUSTOM)   // a day short
     expect(tenorOfDates('2026-11-20', '2031-06-20')).toBe(TENOR_CUSTOM)   // four years and seven months
-    expect(tenorOfDates('2026-11-20', '2030-11-20')).toBe(TENOR_CUSTOM)   // whole years, but 4Y is not offered here
+    expect(tenorOfDates('2026-11-20', '2030-11-20')).toBe('4Y')           // a whole tenor the list does not offer is still that tenor
+    expect(tenorOfDates('2026-11-20', '2028-05-20')).toBe('18M')
+    expect(tenorOfDates('2026-11-20', '2026-11-27')).toBe(TENOR_CUSTOM)   // a week is days, not a tenor of months
   })
   it('follows the month\'s last day the way the API makes a tenor\'s maturity', () => {
     expect(tenorOfDates('2027-01-31', '2027-02-28')).toBe('1M')           // 31 January plus a month
@@ -201,12 +203,15 @@ describe('a leg\'s calendar of one centre or several', () => {
     const one = calendarChoices('NEW_YORK')
     expect(one.filter(c => !c.group).map(c => c.value)).toEqual(CALENDARS)
     expect(one.filter(c => c.group === 'ADD').map(c => c.value)).toEqual(CALENDARS.filter(c => c !== 'NEW_YORK').map(c => `NEW_YORK+${c}`))
+    expect(one.map(c => c.label).slice(0, 3)).toEqual(['NY', 'LON', 'TGT'])                           // one spelling in the field: short
+    expect(one.find(c => c.value === 'NEW_YORK+LONDON').label).toBe('NY + LON')
     const two = calendarChoices('NEW_YORK+LONDON')
     expect(two.filter(c => !c.group).map(c => c.value)).toEqual([...CALENDARS, 'NEW_YORK+LONDON'])   // the value it holds is among them
     expect(two.find(c => c.value === 'NEW_YORK+LONDON').label).toBe('NY + LON')                      // short, so the field does not cut it off
     expect(calendarShort('NEW_YORK+LONDON+TARGET')).toBe('NY + LON + TGT')
-    expect(calendarShort('NEW_YORK')).toBe('NEW_YORK')
-    expect(two.find(c => c.value === 'NEW_YORK+LONDON+TARGET').label).toBe('NEW_YORK + LONDON + TARGET')
+    expect(calendarShort('NEW_YORK')).toBe('NY')
+    expect(calendarShort('OSLO')).toBe('OSLO')
+    expect(two.find(c => c.value === 'NEW_YORK+LONDON+TARGET').label).toBe('NY + LON + TGT')
     expect(two.some(c => c.value.split('+').filter(x => x === 'LONDON').length > 1)).toBe(false)     // no centre twice
   })
   it('stops at three centres', () => {
@@ -214,5 +219,23 @@ describe('a leg\'s calendar of one centre or several', () => {
   })
   it('keeps a booked value the list does not know', () => {
     expect(calendarChoices('OSLO').filter(c => !c.group).map(c => c.value)).toContain('OSLO')
+  })
+})
+
+describe('what stops a swaption being priced on the ticket\'s dates', () => {
+  const ok = { ...NEW, effDate: '2026-11-20', matDate: '2031-11-20', tenor: '5Y', expiry: '1Y' }
+  it('nothing, on a tenor or on dates of any length', () => {
+    expect(swaptionDatesProblem(ok)).toBeNull()
+    expect(swaptionDatesProblem({ ...ok, matDate: '2031-07-02', tenor: TENOR_CUSTOM })).toBeNull()
+  })
+  it('dates that are not in order, or not there yet', () => {
+    expect(swaptionDatesProblem({ ...ok, matDate: '2026-11-01', tenor: TENOR_CUSTOM })).toContain('The maturity date 2026-11-01 is not after the effective date 2026-11-20')
+    expect(swaptionDatesProblem({ ...ok, effDate: null, matDate: null })).toContain('still loading')
+  })
+  it('a Bermudan on dates that are no tenor\'s, but not on a whole tenor the list does not offer, and never a booked one', () => {
+    const typed = { ...ok, structure: 'BERMUDAN', matDate: '2031-07-02', tenor: TENOR_CUSTOM }
+    expect(swaptionDatesProblem(typed)).toBe('A Bermudan is priced on a tree that takes a whole tenor: the dates make CUSTOM \u00B7 4Y 7M 12D. Choose a tenor.')
+    expect(swaptionDatesProblem({ ...typed, matDate: '2030-11-20', tenor: tenorOfDates('2026-11-20', '2030-11-20') })).toBeNull()      // four years typed
+    expect(swaptionDatesProblem({ ...typed, readOnly: true })).toBeNull()
   })
 })

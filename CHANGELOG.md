@@ -10,24 +10,31 @@ four points from a practitioner's reading of the ticket, credited to Noel Grima;
 convention of accrual dates, and a roll day away from the effective date) follow.
 
 - **The tenor is the one the two dates make.** A maturity typed off a tenor reads CUSTOM with its length
-  (`CUSTOM · 4Y 7M 12D`); one typed onto a tenor reads that tenor. Until now the field kept the tenor it had, so
+  (`CUSTOM · 4Y 7M 12D`); one typed onto a tenor reads that tenor, the list's or another whole one (four years
+  typed reads 4Y). Until now the field kept the tenor it had, so
   a swap typed to four years and seven months still read 5Y, on the ticket and on the booked trade opened again.
 - **Typed dates stand.** They are kept until a tenor is chosen again, which makes the dates from the trade date as
-  before. A forward start typed as dates that happened to be a tenor's was moved back to the spot date.
+  before. A forward start typed as dates that happened to be a tenor's was moved back to the spot date. Typed
+  dates are no longer made again when the currency or the trade date is changed after them.
 - **A swaption's volatility is read at the length of its dates.** The swap delivered was already priced on the
   typed dates, but with no volatility typed the surface was read at the tenor the field still showed. It is now
   read at the dates' own length, and the delivered swap keeps the days over whole months. Only a swaption whose
-  maturity was typed off its tenor changes value. A swap, a cap, a floor and a collar were priced on their dates
-  already and do not change. A Bermudan, whose tree takes a whole tenor, is refused on other dates and says why.
+  maturity was typed off its tenor changes value: on a new ticket, and on such a trade opened again where it was
+  booked with no volatility of its own. A swap, a cap, a floor and a collar were priced on their dates already
+  and do not change. A new Bermudan, whose tree takes a whole tenor, is refused on other dates and says why; so
+  is a swaption whose maturity is not after its effective date, which was priced as five years.
 - **Calendars of two or three centres.** A leg's CALENDAR field offers, under the centres, the calendar it holds
-  with one more centre added (`NEW_YORK + LONDON`): a pay date is then a business day in each. The engine could
-  already join calendars; the ticket could not ask for it. Found while testing it: a join spelled with spaces
-  around the plus named no centre and kept weekends only. It is read correctly now.
+  with one more centre added: a pay date is then a business day in each. The field reads in the centres' short
+  names, for one as for three (`NY`, `NY + LON + TGT`), with the full names in its title: three full names did
+  not fit it. The engine could already join calendars; the ticket could not ask for it. Found while testing it:
+  a join sent with spaces around the plus named no centre, so the days were weekends only and a leg rolled on
+  its currency's calendar alone. It is read correctly now, wherever a calendar is read.
 - **Checked by** five joins against QuantLib's joint calendar over three years with no day missing or extra
   (`tests/reference/test_ref_calendars.py`), `tests/test_joined_calendar.py`, `product-defaults.test.js` and the
   journey `e2e/ticket-conventions.spec.js`. Methodology v1.51. No migration.
-- **Not done:** a calendar name that is no centre's is still not refused by the API (it keeps weekends only); the
-  ticket lists seven centres.
+- **Not done:** a calendar name that is no centre's is still not refused by the API (the leg rolls on its
+  currency's calendar); the ticket lists seven centres; typed dates that make the tenor the field already shows
+  are made again only by choosing another tenor first.
 
 ## 0.67.2 · 25 November 2026
 

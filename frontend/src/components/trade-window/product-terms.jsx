@@ -120,7 +120,7 @@ function CalendarField({ value, onChange, testId }) {
   return (
     <Field label="CALENDAR">
       <select style={{ width: '100%' }} value={calendarParts(value).join('+')} data-testid={testId}
-              title={calendarParts(value).length > 1 ? `${calendarParts(value).join(' + ')}: a business day in every one` : undefined}
+              title={calendarParts(value).length > 1 ? `${calendarParts(value).join(' + ')}: a business day in every one` : calendarParts(value)[0]}
               onChange={e => onChange(e.target.value)}>
         {choices.filter(c => !c.group).map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
         {add.length > 0 && <optgroup label="ADD A CENTRE">{add.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</optgroup>}

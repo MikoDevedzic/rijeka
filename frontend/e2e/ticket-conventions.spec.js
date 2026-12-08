@@ -46,6 +46,10 @@ test('the tenor follows the dates, and typed dates stand until a tenor is chosen
   await mat.fill(after(spot, 84))
   await expect(tenor).toHaveValue('7Y')
   await expect(tenor.locator('option[value="CUSTOM"]')).toHaveCount(0)
+  // a whole tenor the list does not offer reads as itself, not as CUSTOM
+  await mat.fill(after(spot, 48))
+  await expect(tenor).toHaveValue('4Y')
+  await mat.fill(after(spot, 84))
 
   // a forward start typed as dates that are a tenor's: both dates stand
   const forward = after(spot, 1)
@@ -72,6 +76,8 @@ test('a leg on two financial centres is priced on both', async ({ app, problems 
   const win = await ticket(app, null)
   const cal = win.getByTestId('fixedCal')
   await expect(cal).toHaveValue('NEW_YORK')
+  await expect(cal.locator('option:checked'), 'one centre reads by its short name, as joined ones do').toHaveText('NY')
+  await expect(cal).toHaveAttribute('title', 'NEW_YORK')
   await cal.selectOption('NEW_YORK+LONDON')
   await expect(cal.locator('option:checked'), 'joined centres by their short names: the full ones would be cut off in the field').toHaveText('NY + LON')
   await expect(cal).toHaveAttribute('title', /NEW_YORK \+ LONDON/)
@@ -126,5 +132,13 @@ test('a swaption reads its vol at the length of its dates, and a Bermudan asks f
   await expect(win.getByText(/A Bermudan is priced on a tree that takes a whole tenor: the dates make CUSTOM · 2Y 6M/).first()).toBeVisible()
   expect(asked, 'no request is sent').toBe(0)
   await win.screenshot({ path: `${SHOTS}/conventions-bermudan-asks.png` })
+
+  // a maturity that is not after the effective date: no swap to deliver, so nothing is priced (it went as five years)
+  await win.getByRole('button', { name: 'EUROPEAN', exact: true }).click()
+  await mat.fill(after(spot, -1))
+  await expect(tenor.locator('option:checked'), 'and the field no longer names a tenor').toHaveText('CUSTOM')
+  await win.getByRole('button', { name: '▶ PRICE' }).click()
+  await expect(win.getByText(new RegExp(`The maturity date ${after(spot, -1)} is not after the effective date ${spot}`)).first()).toBeVisible()
+  expect(asked, 'no request is sent').toBe(0)
   expectClean(problems)
 })

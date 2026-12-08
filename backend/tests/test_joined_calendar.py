@@ -5,7 +5,7 @@ that day on the New York calendar and the day after on New York and London joine
 from datetime import date
 from decimal import Decimal
 
-from pricing.calendars import is_business_day, parts
+from pricing.calendars import is_business_day, joint, leg_calendar, parts
 from pricing.schedule import generate_schedule
 
 END = date(2027, 8, 30)
@@ -31,3 +31,15 @@ def test_the_centres_a_calendar_names():
     assert parts("NEW_YORK + LONDON") == ["NEW_YORK", "LONDON"]
     assert parts("new york+london") == ["NEW_YORK", "LONDON"]
     assert parts("") == [] and parts(None) == []
+
+
+def test_a_legs_calendar_is_read_the_same_however_the_join_is_spelled():
+    # what the swap pricer and the exposure engine roll a leg's dates on (ir_swap.py, ccr/valuation.py)
+    for sent in ("NEW_YORK+LONDON", "NEW_YORK + LONDON", "new york+london"):
+        assert leg_calendar({"payment_calendar": sent, "currency": "USD"}) == "NEW_YORK+LONDON", sent
+    assert leg_calendar({"payment_calendar": "NEW_YORK", "currency": "EUR"}) == "NEW_YORK"
+    assert leg_calendar({"payment_calendar": None, "currency": "EUR"}) == "TARGET"
+    assert leg_calendar({"payment_calendar": "NEW_YORK+ATLANTIS", "currency": "EUR"}) == "TARGET"    # a name that is no centre's: the currency's
+    assert joint("NEW_YORK + LONDON", "TARGET") == "LONDON+NEW_YORK+TARGET"
+    assert joint("TARGET", "NEW_YORK") == joint("NEW_YORK", "TARGET") == "NEW_YORK+TARGET"
+

@@ -451,3 +451,16 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   it passed on the pull request and failed on `main` an hour later, by what the tests before it had left unwritten.
   Watch the call (a spy on the one function that writes) or count only the rows that carry the test's own mark.
 
+- Work that is not pushed does not exist. A session that sat idle lost its whole working folder to the system's
+  cleanup of temporary files: a worktree, a release script and a day of uncommitted changes. A worktree lives in a
+  temporary folder, so commit as soon as a step stands by itself and push the branch the same hour; a script the
+  release depends on is written down where it can be rebuilt (`docs/ops/release.md`), not kept only beside the work.
+- Trace the path before sizing a change or stating how far a defect reaches. The tenor that follows the dates
+  (0.68.0) was first called a change to the screen only, and the option tickets were then said to price the tenor
+  in the box; both were said before reading the request each ticket builds. Only the swaption's volatility point
+  and a Bermudan's tree read the tenor; everything else was already priced on the dates. Read what is sent and what
+  the pricer does with it, then say what the fault is.
+- A fix to one helper is checked against every helper that reads the same thing. A joined calendar written with
+  spaces (`NEW_YORK + LONDON`) was mended in `parts()` and its two siblings, `leg_calendar` and `joint`, still
+  turned the spaces into underscores before splitting; the independent review found them. Search for every place
+  that parses the value, and give each a test with the awkward spelling.

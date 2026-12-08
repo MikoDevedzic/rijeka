@@ -165,9 +165,11 @@ KNOWN = {"NEW_YORK", "LONDON", "TARGET", "TOKYO", "ZURICH", "SYDNEY", "TORONTO"}
 def leg_calendar(leg: dict) -> str:
     """The calendar a leg's dates roll on: its payment_calendar when it names known calendars
     (NEW_YORK, TARGET+LONDON, ...), otherwise its currency's."""
-    c = str(leg.get("payment_calendar") or "").upper().replace(" ", "_")
-    if c and all(part in KNOWN for part in c.split("+")):
-        return c
+    named = parts(leg.get("payment_calendar"))
+    # spelled the one way ('NEW_YORK+LONDON') whatever was sent: with spaces around the plus the names matched no
+    # centre here, and the leg rolled on its currency's calendar alone
+    if named and all(part in KNOWN for part in named):
+        return "+".join(named)
     return ccy_to_calendar(leg.get("currency") or "USD")
 
 
@@ -182,12 +184,12 @@ def joint(*calendars: str) -> str:
     """One calendar name for the days that are business days in every calendar given: a holiday or weekend
     of either closes it. 'TARGET+NEW_YORK' for ('NEW_YORK', 'TARGET'): sorted, without repeats, so the same
     pair of currencies always names the same calendar (and `_load` reads it part by part)."""
-    parts: list[str] = []
+    named: list[str] = []
     for c in calendars:
-        for p in str(c or "").upper().replace(" ", "_").split("+"):
-            if p and p not in parts:
-                parts.append(p)
-    return "+".join(sorted(parts)) or "NEW_YORK"
+        for p in parts(c):
+            if p not in named:
+                named.append(p)
+    return "+".join(sorted(named)) or "NEW_YORK"
 
 
 def parts(calendar: str) -> list[str]:
