@@ -451,3 +451,36 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   it passed on the pull request and failed on `main` an hour later, by what the tests before it had left unwritten.
   Watch the call (a spy on the one function that writes) or count only the rows that carry the test's own mark.
 
+- Work that is not pushed does not exist. A session that sat idle lost its whole working folder to the system's
+  cleanup of temporary files: a worktree, a release script and a day of uncommitted changes. A worktree lives in a
+  temporary folder, so commit as soon as a step stands by itself and push the branch the same hour; a script the
+  release depends on is written down where it can be rebuilt (`docs/ops/release.md`), not kept only beside the work.
+- Trace the path before sizing a change or stating how far a defect reaches. The tenor that follows the dates
+  (0.68.0) was first called a change to the screen only, and the option tickets were then said to price the tenor
+  in the box; both were said before reading the request each ticket builds. Only the swaption's volatility point
+  and a Bermudan's tree read the tenor; everything else was already priced on the dates. Read what is sent and what
+  the pricer does with it, then say what the fault is.
+- A fix to one helper is checked against every helper that reads the same thing. A joined calendar written with
+  spaces (`NEW_YORK + LONDON`) was mended in `parts()` and its two siblings, `leg_calendar` and `joint`, still
+  turned the spaces into underscores before splitting; the independent review found them. Search for every place
+  that parses the value, and give each a test with the awkward spelling.
+- A new term in a stored field is checked at every writer of that field, and a value the readers cannot take is
+  refused with words, not left to stop a valuation. A leg's roll and accrual conventions (0.68.0) were cleaned where
+  a leg is booked and created; the leg's update route and the amendment wrote `terms` as sent, and a value the
+  pricer could not read would have stopped every valuation of the trade. The standing rule says every writer of the
+  table: list them (grep the column's assignments) before the first test, and raise an error the routes answer as
+  422, never one that reaches the fault log.
+- A default kept in a prop becomes a fact the day something starts sending it. DETAILS was given a leg's calendar
+  "or New York" for years and sent neither; once it sent the calendar, a euro swap's dates were listed on New
+  York's holidays. Before sending a value that was not sent before, read where it is defaulted on the way.
+- A reference library checks only what it computes. Where the test hands it part of the answer (an odd period's
+  boundary given to QuantLib's schedule as its first date), say so in the methodology and the inventory, and check
+  that part another way (dates written out by hand); and try the inputs that make nothing (two dates a weekend
+  apart left a leg with no period, valued at zero without a word).
+- Cases chosen by hand test what the chooser thought of. Fourteen schedules picked for the roll and accrual
+  conventions matched QuantLib; ten thousand drawn at random found eight where a long stub at a
+  month's end joined two whole periods, in code the change had not touched but had put on the ticket. A rule over
+  dates, or any rule with many small cases, is compared with the reference library over generated inputs as well,
+  with the seed fixed; and a field newly offered on a screen makes every value it can send reachable: compare them
+  all, not only the one the screen used to send. A count written into a document is made by the test as committed,
+  not carried over from the trial run before it: the first write-up said three in three thousand, from another seed.

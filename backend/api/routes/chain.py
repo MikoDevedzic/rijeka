@@ -749,6 +749,14 @@ def _apply_changes(db: Session, trade: Trade, legs: list, changes: dict) -> None
             if k not in _LEG_AMENDABLE:
                 raise HTTPException(status_code=422, detail=f"`{k}` is not an economic leg term; it cannot be amended here.")
             setattr(leg, k, _coerce(k, v, _LEG_DATE_FIELDS, _LEG_NUM_FIELDS))
+        # the amended leg's schedule conventions in one spelling, and a schedule they can make (0.68.0)
+        from api.routes._leg_defaults import checked_schedule_terms
+        try:
+            cleaned = checked_schedule_terms(leg)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"leg {lid}: {exc}")
+        if isinstance(leg.terms, dict) and cleaned != leg.terms:
+            leg.terms = cleaned
     db.flush()
     db.expire(trade); [db.expire(l) for l in legs]
 

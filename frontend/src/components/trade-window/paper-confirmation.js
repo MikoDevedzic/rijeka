@@ -46,6 +46,8 @@ const LABEL = {
   option_type: 'Option', strike: 'Strike', expiration_date: 'Expiration date', premium: 'Premium', premium_currency: 'Premium currency', premium_date: 'Premium date',
   day_count: 'Day count', payment_frequency: 'Payments', reset_frequency: 'Resets', bdc: 'Business day convention', payment_calendar: 'Payment calendar',
   payment_lag: 'Payment lag (business days)', fixed_rate: 'Fixed rate', spread: 'Spread', index: 'Floating rate', stub_type: 'Stub', leverage: 'Leverage',
+  // a leg states these two only where it sets them (chain/canonical.py): a record without them accrues to unadjusted dates that roll on the dates' own day
+  accrual_bdc: 'Accrual period dates', roll_convention: 'Roll convention',
   notional_type: 'Notional type', ois_compounding: 'Compounding', effective_date: 'Effective date', maturity_date: 'Termination date', currency: 'Currency',
   fixed_rate_type: 'Fixed rate type', spread_type: 'Spread type', calculation_agent: 'Calculation agent',
   fixed_rate_schedule: 'Fixed rate schedule', spread_schedule: 'Spread schedule', notional_schedule: 'Notional schedule',
@@ -55,7 +57,7 @@ const RATES = new Set(['fixed_rate', 'spread'])
 const NUMBERS = new Set(['notional', 'notional_amount', 'base_notional', 'quote_notional', 'forward_price', 'forward_rate', 'strike', 'premium',
   'premium_amount', 'strike_price', 'payout', 'barrier', 'lower', 'upper', 'rebate'])
 // a choice from a short list, held in capitals: printed as words. Anything else in capitals is a code and stays as it is.
-const CHOICES = new Set(['bdc', 'payment_frequency', 'reset_frequency', 'stub_type', 'notional_type', 'settlement_type', 'option_type', 'fixed_rate_type',
+const CHOICES = new Set(['bdc', 'accrual_bdc', 'payment_frequency', 'reset_frequency', 'stub_type', 'notional_type', 'settlement_type', 'option_type', 'fixed_rate_type',
   'spread_type', 'ois_compounding', 'style', 'exercise_style', 'barrier_type', 'barrier_monitoring', 'touch_type'])
 const CHOICE = { MOD_FOLLOWING: 'Modified following', MOD_PRECEDING: 'Modified preceding', SEMI_ANNUAL: 'Semi-annual', NON_DELIVERABLE: 'Non-deliverable' }
 // said elsewhere on the sheet: who buys and sells and who pays is under Parties and in each leg's heading
@@ -70,6 +72,7 @@ function shown(k, v) {
   if (typeof v === 'boolean') return [v ? 'Yes' : 'No', 'word']
   if (typeof v === 'object') return [JSON.stringify(v), 'fig']             // a schedule: as the record holds it
   if (DATES.test(k)) return [longDate(v), 'fig']
+  if (k === 'roll_convention') return [v === 'EOM' ? 'End of month' : v === 'IMM' ? 'IMM dates (third Wednesday)' : `Day ${v} of the month`, 'word']
   if (RATES.has(k)) return [pct(v), 'fig']
   if (NUMBERS.has(k)) return [grouped(v), 'fig']
   if (CHOICES.has(k) && /^[A-Z][A-Z_]*$/.test(String(v))) return [CHOICE[v] || words(String(v).toLowerCase()), 'word']

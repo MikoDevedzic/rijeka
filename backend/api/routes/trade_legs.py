@@ -194,6 +194,13 @@ class TradeLegCreate(BaseModel):
             raise ValueError("direction must be PAY or RECEIVE")
         return v
 
+    @model_validator(mode="after")
+    def validate_schedule_terms(self):
+        """`terms.accrual_bdc` and `terms.roll_convention` (0.68.0): one spelling, a default not stored."""
+        from api.routes._leg_defaults import checked_schedule_terms
+        self.terms = checked_schedule_terms(self)
+        return self
+
     # NOTE (Sprint 13 Patch 3): the Sprint 12 validator
     # `validate_strike_schedules_mutually_exclusive` has been REMOVED.
     # A leg may now carry both a CAP and a FLOOR entry in embedded_options
@@ -395,6 +402,17 @@ def update_leg(
         _pending_parent(db, leg.trade_id, uuid.UUID(user["sub"]), f"Leg {leg.leg_ref} is edited")
     for field, value in updates.items():
         setattr(leg, field, value)
+    if updates:
+        # the leg as it will stand: its schedule conventions in one spelling, and a schedule they can make (0.68.0).
+        # Until this check an edit wrote `terms` as sent, and a value the pricer cannot read stopped every valuation.
+        from api.routes._leg_defaults import checked_schedule_terms
+        try:
+            cleaned = checked_schedule_terms(leg)
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(status_code=422, detail=str(exc))
+        if isinstance(leg.terms, dict) and cleaned != leg.terms:
+            leg.terms = cleaned
 
     leg.last_modified_at = datetime.utcnow()
     leg.last_modified_by = user.get("sub")

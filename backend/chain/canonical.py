@@ -196,6 +196,29 @@ LEG_FIELDS_V2 = (
 )
 
 
+# A leg's schedule conventions (0.68.0), held in its `terms`: the convention its period dates take, and the day of
+# the month they roll on. Both decide the accruals, so both are in the record. A leg that states neither (unadjusted
+# period dates, rolling on the anchor date's own day: every leg booked before) keeps the record shape above byte for
+# byte, so records confirmed before the two terms still verify; the keys appear only where a leg states them.
+_ACCRUAL_BDCS = ("FOLLOWING", "MOD_FOLLOWING", "PRECEDING", "MOD_PRECEDING")
+_ROLL = re.compile(r"(?:[1-9]|[12]\d|30|EOM|IMM)")
+
+
+def _schedule_terms_v2(leg: Any) -> dict:
+    terms = _get(leg, "terms") or {}
+    out = {}
+    accr, roll = terms.get("accrual_bdc"), terms.get("roll_convention")
+    if accr not in (None, "", "UNADJUSTED"):
+        if accr not in _ACCRUAL_BDCS:
+            raise ValueError(f"a leg's accrual_bdc must be UNADJUSTED or one of {', '.join(_ACCRUAL_BDCS)}, got {accr!r}")
+        out["accrual_bdc"] = accr
+    if roll not in (None, ""):
+        if not isinstance(roll, str) or not _ROLL.fullmatch(roll):
+            raise ValueError(f"a leg's roll_convention must be a day 1 to 30, EOM or IMM, got {roll!r}")
+        out["roll_convention"] = roll
+    return out
+
+
 def _lei(entity: Any, role: str) -> str:
     lei = _get(entity, "lei")
     if not lei:
@@ -538,6 +561,7 @@ def _canonical_v2(trade: Any, legs: Iterable[Any], own_entity: Any, counterparty
             "index": normalise(_get(l, "forecast_curve_id")),
             "embedded_options": _options_v2(_get(l, "embedded_options"), own, cp),
             "custom_cashflows": _cashflows_v2((_get(l, "terms") or {}).get("custom_cashflows"), own, cp),
+            **_schedule_terms_v2(l),
         })
         out_legs.append(leg)
     out_legs.sort(key=_json)   # by content: no side's leg numbering enters

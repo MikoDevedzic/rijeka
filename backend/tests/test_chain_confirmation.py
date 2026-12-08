@@ -602,6 +602,23 @@ class TestApplyChanges:
         with pytest.raises(_HTTPExc):
             apply(db, t, legs, {})
 
+    def test_a_legs_schedule_conventions_are_amended_in_one_spelling_or_refused(self):
+        """0.68.0: `terms` was written as sent, so an amendment could store a convention no valuation could read."""
+        apply, db, t, legs = self._rows()
+        leg = legs[0]
+        leg.effective_date, leg.maturity_date, leg.first_period_start, leg.last_period_end = date(2027, 1, 11), date(2032, 1, 15), None, None
+        leg.payment_frequency, leg.day_count, leg.bdc, leg.stub_type, leg.payment_calendar, leg.currency = "ANNUAL", "ACT/360", "MOD_FOLLOWING", "SHORT_FRONT", None, "USD"
+        leg.terms = {"custom_cashflows": []}
+        apply(db, t, legs, {"legs": [{"id": str(leg.id), "terms": {"custom_cashflows": [], "roll_convention": 31, "accrual_bdc": "unadjusted"}}]})
+        assert leg.terms == {"custom_cashflows": [], "roll_convention": "EOM"}
+        for bad, why in (({"accrual_bdc": "FOO"}, "accrual_bdc"), ({"roll_convention": "45"}, "roll_convention")):
+            with pytest.raises(_HTTPExc) as ei:
+                apply(db, t, legs, {"legs": [{"id": str(leg.id), "terms": bad}]})
+            assert ei.value.status_code == 422 and why in ei.value.detail
+        leg.payment_frequency = "ZERO_COUPON"          # one period: a roll day is not kept on it
+        apply(db, t, legs, {"legs": [{"id": str(leg.id), "terms": {"roll_convention": "15", "accrual_bdc": "FOLLOWING"}}]})
+        assert leg.terms == {"accrual_bdc": "FOLLOWING"}
+
 
 class TestLifecycleSignatures:
     """Amend/terminate signatures are bound to the pair of hashes and the counterparty."""

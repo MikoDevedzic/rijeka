@@ -1,4 +1,5 @@
-"""The seven business-day calendars (pricing/calendars.py) against QuantLib's, three years from 9 Nov 2026.
+"""The seven business-day calendars (pricing/calendars.py) against QuantLib's, from 2026 to the end of 2061: as far
+as a thirty-year swap dealt in 2030 reaches, which is the span tests/reference/test_ref_schedules.py draws from.
 
 Rijeka's calendars come from the `holidays` package at the financial centre's subdivision (England, Zurich, New South
 Wales), from a published rule (TARGET: ECB closing days; Toronto: the Canadian bank holidays), or from the national
@@ -15,7 +16,7 @@ import QuantLib as ql
 from pricing.calendars import holidays_between
 from tests.reference.refmarket import Row, assert_rows, pd_, qd
 
-START, END = date(2026, 11, 9), date(2029, 11, 9)
+START, END = date(2026, 1, 1), date(2061, 12, 31)
 QL_CALENDARS = {
     "NEW_YORK": ql.UnitedStates(ql.UnitedStates.Settlement),
     "TARGET": ql.TARGET(),
@@ -44,8 +45,28 @@ def calendar_rows() -> list[Row]:
     return rows
 
 
+# Centres joined on one leg ('NEW_YORK+LONDON': a business day only where it is one in each), against QuantLib's
+# JointCalendar joining holidays. The spaced spelling is the one a person types.
+JOINED = ["NEW_YORK+LONDON", "TARGET+LONDON", "NEW_YORK+TOKYO", "NEW_YORK+LONDON+TARGET", "NEW_YORK + LONDON"]
+
+
+def joined_rows() -> list[Row]:
+    rows = []
+    for name in JOINED:
+        parts = [p.strip() for p in name.split("+")]
+        cal = ql.JointCalendar([QL_CALENDARS[p] for p in parts], ql.JoinHolidays)
+        theirs, ours = _ql_weekday_holidays(cal), set(holidays_between(name, START, END))
+        alone = max(len(set(holidays_between(p, START, END))) for p in parts)
+        case = f"{name} {START}..{END} ({len(theirs)} QuantLib weekday holidays, {alone} in its largest centre alone)"
+        rows.append(Row("calendar", case, "weekday holidays QuantLib has and Rijeka lacks", len(theirs - ours), 0, "days", 0,
+                        extra={"missing": [d.isoformat() for d in sorted(theirs - ours)]}))
+        rows.append(Row("calendar", case, "weekday holidays Rijeka has and QuantLib lacks", len(ours - theirs), 0, "days", 0,
+                        extra={"extra": [d.isoformat() for d in sorted(ours - theirs)]}))
+    return rows
+
+
 def all_rows() -> list[Row]:
-    return calendar_rows()
+    return calendar_rows() + joined_rows()
 
 
 def test_calendars_against_quantlib():
@@ -53,3 +74,14 @@ def test_calendars_against_quantlib():
     detail = "\n".join(f"{r.case}: {r.metric}: {r.extra}" for r in rows if not r.ok)
     assert all(r.ok for r in rows), detail
     assert_rows(rows)
+
+
+def test_joined_calendars_against_quantlib():
+    rows = joined_rows()
+    detail = "\n".join(f"{r.case}: {r.metric}: {r.extra}" for r in rows if not r.ok)
+    assert all(r.ok for r in rows), detail
+    assert_rows(rows)
+    # a joined calendar closes on more days than any of its centres: the join is not the first name alone
+    for name in JOINED:
+        parts = [p.strip() for p in name.split("+")]
+        assert len(holidays_between(name, START, END)) > max(len(holidays_between(p, START, END)) for p in parts), name

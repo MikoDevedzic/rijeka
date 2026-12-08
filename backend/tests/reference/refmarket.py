@@ -41,7 +41,10 @@ USD_SOFR: list[tuple[str, float]] = [
     ("20Y", 3.881), ("25Y", 3.884), ("30Y", 3.862), ("40Y", 3.77), ("50Y", 3.672),
 ]
 
-FED = ql.UnitedStates(ql.UnitedStates.FederalReserve)   # Rijeka's NEW_YORK calendar is the US federal list
+# Rijeka's NEW_YORK calendar is the US federal list as observed: a holiday on a Saturday closes the Friday before. That is
+# QuantLib's Settlement calendar (test_ref_calendars.py: no day missing or extra to 2061), not its FederalReserve one, which
+# keeps those Fridays open (28 from 2026 to 2061) and was used here until 0.68.0; no case of the suite fell on one.
+FED = ql.UnitedStates(ql.UnitedStates.Settlement)
 SOFR_CAL = ql.UnitedStates(ql.UnitedStates.SOFR)        # the market fixing calendar (adds Good Friday)
 
 

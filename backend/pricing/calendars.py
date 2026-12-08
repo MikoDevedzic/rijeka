@@ -22,6 +22,14 @@ def _load(calendar: str, year: int) -> Set[date]:
     if key in _CACHE:
         return _CACHE[key]
     hols: Set[date] = set()
+    # Centres joined by a plus: the holidays of each. The names are split before they are read; until 0.68.0 the
+    # spaces were turned to underscores first, so 'NEW_YORK + LONDON' named no centre and kept weekends only.
+    joined = parts(calendar)
+    if len(joined) > 1:
+        for part in joined:
+            hols |= _load(part, year)
+        _CACHE[key] = hols
+        return hols
     if not _HAS_HOLIDAYS:
         _CACHE[key] = hols
         return hols
@@ -45,9 +53,6 @@ def _load(calendar: str, year: int) -> Set[date]:
                 hols.add(date(year, 1, 2))                                              # Berchtoldstag
             if cal == 'SYDNEY':
                 hols.add(_nth_weekday(year, 8, 0, 1))                                   # the NSW Bank Holiday, first Monday of August
-        elif '+' in cal:
-            for part in cal.split('+'):
-                hols |= _load(part.strip(), year)
     except Exception:
         pass
     _CACHE[key] = hols
@@ -160,9 +165,11 @@ KNOWN = {"NEW_YORK", "LONDON", "TARGET", "TOKYO", "ZURICH", "SYDNEY", "TORONTO"}
 def leg_calendar(leg: dict) -> str:
     """The calendar a leg's dates roll on: its payment_calendar when it names known calendars
     (NEW_YORK, TARGET+LONDON, ...), otherwise its currency's."""
-    c = str(leg.get("payment_calendar") or "").upper().replace(" ", "_")
-    if c and all(part in KNOWN for part in c.split("+")):
-        return c
+    named = parts(leg.get("payment_calendar"))
+    # spelled the one way ('NEW_YORK+LONDON') whatever was sent: with spaces around the plus the names matched no
+    # centre here, and the leg rolled on its currency's calendar alone
+    if named and all(part in KNOWN for part in named):
+        return "+".join(named)
     return ccy_to_calendar(leg.get("currency") or "USD")
 
 
@@ -177,16 +184,19 @@ def joint(*calendars: str) -> str:
     """One calendar name for the days that are business days in every calendar given: a holiday or weekend
     of either closes it. 'TARGET+NEW_YORK' for ('NEW_YORK', 'TARGET'): sorted, without repeats, so the same
     pair of currencies always names the same calendar (and `_load` reads it part by part)."""
-    parts: list[str] = []
+    named: list[str] = []
     for c in calendars:
-        for p in str(c or "").upper().replace(" ", "_").split("+"):
-            if p and p not in parts:
-                parts.append(p)
-    return "+".join(sorted(parts)) or "NEW_YORK"
+        for p in parts(c):
+            if p not in named:
+                named.append(p)
+    return "+".join(sorted(named)) or "NEW_YORK"
 
 
 def parts(calendar: str) -> list[str]:
-    return [p for p in str(calendar or "").upper().replace(" ", "_").split("+") if p]
+    """The financial centres a calendar names: 'NEW_YORK' is one, 'NEW_YORK+LONDON' two (a day is a business day
+    only where it is one in every centre named). Spaces around the plus and inside a name are forgiven: the names
+    are split before the spaces are read, or 'NEW_YORK + LONDON' names 'NEW_YORK_' and '_LONDON', which are nobody's."""
+    return [p.strip().replace(" ", "_") for p in str(calendar or "").upper().split("+") if p.strip()]
 
 
 def label(calendar: str) -> str:

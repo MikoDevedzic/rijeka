@@ -168,16 +168,19 @@ test('FX forward and FX option: priced on open, defaults as numbers, a custom da
   await expect(win.getByTestId('fx-strike')).toHaveValue(/\d/)
   const mat = win.getByTestId('fx-maturity')
   // a Saturday three years out: not held to two years, and rolled by the market's rule (modified following: the
-  // Monday, or the Friday before when the Monday is in the next month), which the ticket says
+  // next business day, or the Friday before when that day is in the next month), which the ticket says. The next
+  // business day is the Monday unless the Monday is a holiday: run in the week of 8 December 2026 the Saturday is
+  // 19 January 2030 and the Monday is Martin Luther King Day, so the date lands on the Tuesday
   let t = Date.now() + 3 * 365 * DAY + 40 * DAY
   while (new Date(t).getUTCDay() !== 6) t += DAY
   const far = iso(t)
   await mat.fill(far)
   await mat.blur()
   const landed = await mat.inputValue()
-  const monday = iso(t + 2 * DAY), friday = iso(t - DAY)
-  expect([monday, friday], 'a Saturday rolls to the Monday, or back to the Friday across a month end').toContain(landed)
-  if (landed === monday) expect(monday.slice(0, 7)).toBe(far.slice(0, 7))
+  const friday = iso(t - DAY)
+  const forward = [2, 3, 4].map(n => iso(t + n * DAY))   // the Monday, or the day or two after it across a holiday
+  expect([...forward, friday], 'a Saturday rolls to the next business day, or back to the Friday across a month end').toContain(landed)
+  if (landed !== friday) expect(landed.slice(0, 7), 'rolled forward only within the month').toBe(far.slice(0, 7))
   await expect(win.getByTestId('fx-date-rolled')).toContainText(`rolled from ${far}`)
   await expect(win.getByTestId('fx-tenor').locator('option:checked')).toHaveText(/^CUSTOM · 3\.\d years$/)
   await expect(win.getByTestId('fx-tenor-limit')).toHaveCount(0)

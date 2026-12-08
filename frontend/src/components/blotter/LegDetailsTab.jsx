@@ -28,9 +28,11 @@ const C = {
 
 const S = {
   root:{ flex:1, overflowY:'auto', padding:'12px 16px', display:'flex', flexDirection:'column', gap:'10px', fontFamily:'var(--sans)' },
-  banner:{ display:'flex', alignItems:'center', gap:'10px', background:C.panel, border:'1px solid '+C.border, borderRadius:'3px', padding:'7px 14px' },
+  banner:{ display:'flex', alignItems:'center', flexWrap:'wrap', gap:'10px', rowGap:'4px', background:C.panel, border:'1px solid '+C.border, borderRadius:'3px', padding:'7px 14px' },
   structLbl:{ fontSize:'12px', color:C.muted, letterSpacing:'0.08em' },
   structVal:{ fontSize:'13px', color:C.accent, fontFamily:'var(--mono)', fontWeight:600 },
+  // the schedule's terms in words: the interface face in the text colour (brass is not a typed value's: docs/design.md)
+  schedVal:{ fontSize:'12px', color:C.text, letterSpacing:'0.04em' },
   zcWrap:{ marginLeft:'auto', display:'flex', alignItems:'center', gap:'6px', cursor:'pointer', fontSize:'12px', color:C.muted, letterSpacing:'0.07em' },
   zcBox:(on)=>({ width:'13px', height:'13px', border:'1px solid '+(on?C.accent:'var(--border-hi)'), borderRadius:'2px', background:on?'rgba(217,178,92,0.15)':'transparent', display:'flex', alignItems:'center', justifyContent:'center', fontSize: '12px', color:C.accent }),
   grid:{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'10px' },
@@ -203,6 +205,10 @@ export default function LegDetailsTab({
   notionalRef, rateRef, spreadRef, parRate,
   fixedPayFreq, fixedDc, fixedBdc,
   floatPayFreq, floatDc, floatBdc, floatResetFreq,
+  // each leg's calendar and the schedule's own terms: until 0.68.0 this tab asked for its periods without them, so
+  // a leg on London, or on two centres, listed New York's payment dates here while the ticket priced its own
+  fixedCal = null, floatCal = null,
+  scheduleTerms = null, scheduleWords = null,
   zcToggle, setZcToggle,
   setRateSchedule,
   setNotionalSchedule,
@@ -230,16 +236,20 @@ export default function LegDetailsTab({
   const prevKey      = useRef('')
 
   const structLabel = deriveStructLabel ? deriveStructLabel() : struct
+  const sched = scheduleTerms || {}
+  const schedKey = [sched.stub_type, sched.accrual_bdc, sched.roll_convention].join('/')
 
   useEffect(() => {
     const rateVal = parRate || parseFloat(rateRef?.current?.value || '0')
-    const key = [effDate,matDate,ccy,index,fixedPayFreq,fixedDc,floatPayFreq,floatDc,floatResetFreq,String(rateVal)].join('|')
+    const key = [effDate,matDate,ccy,index,fixedPayFreq,fixedDc,floatPayFreq,floatDc,floatResetFreq,String(rateVal),
+                 fixedBdc,floatBdc,fixedCal,floatCal,schedKey].join('|')
     if (!effDate || !matDate) return
     if (!rateVal || rateVal === 0) return
     if (key === prevKey.current) return
     prevKey.current = key
     loadSchedule()
-  }, [effDate, matDate, ccy, index, fixedPayFreq, fixedDc, floatPayFreq, floatDc, floatResetFreq, parRate])
+  }, [effDate, matDate, ccy, index, fixedPayFreq, fixedDc, floatPayFreq, floatDc, floatResetFreq, parRate,
+      fixedBdc, floatBdc, fixedCal, floatCal, schedKey])
 
   // Synchronously update scheduleRef + async update parent state for display
   useEffect(() => {
@@ -269,18 +279,18 @@ export default function LegDetailsTab({
         // BASIS SWAP: two float legs with different indices
         { leg_ref:'FLOAT-1', leg_seq:1, leg_type:'FLOAT', direction:dir, currency:ccy, notional,
           effective_date:effDate, maturity_date:matDate, day_count:floatDc, payment_frequency:floatPayFreq,
-          reset_frequency:floatResetFreq, bdc:floatBdc, payment_lag:payLag,
+          reset_frequency:floatResetFreq, bdc:floatBdc, payment_calendar:floatCal||null, ...sched, payment_lag:payLag,
           fixed_rate:0, spread:0, leverage:1.0,
           discount_curve_id:curveId, forecast_curve_id:curveId, ois_compounding:null },
         { leg_ref:'FLOAT-2', leg_seq:2, leg_type:'FLOAT', direction:dir==='PAY'?'RECEIVE':'PAY', currency:ccy, notional,
           effective_date:effDate, maturity_date:matDate,
           day_count:(floatDc2||floatDc), payment_frequency:(floatPayFreq2||floatPayFreq),
-          reset_frequency:(floatResetFreq2||floatResetFreq), bdc:floatBdc, payment_lag:payLag,
+          reset_frequency:(floatResetFreq2||floatResetFreq), bdc:floatBdc, payment_calendar:floatCal||null, ...sched, payment_lag:payLag,
           fixed_rate:0, spread, leverage:1.0,
           discount_curve_id:curveId, forecast_curve_id:INDEX_CURVE[index2||'EFFR']||curveId, ois_compounding:null },
       ] : [
-        { leg_ref:'FIXED-1', leg_seq:1, leg_type:zcToggle?'ZERO_COUPON':'FIXED', direction:dir, currency:ccy, notional, effective_date:effDate, maturity_date:matDate, day_count:fixedDc, payment_frequency:zcToggle?'ZERO_COUPON':fixedPayFreq, bdc:fixedBdc, payment_lag:payLag, fixed_rate:fixedRate, discount_curve_id:curveId, forecast_curve_id:null, ois_compounding:null },
-        { leg_ref:'FLOAT-1', leg_seq:2, leg_type:'FLOAT', direction:dir==='PAY'?'RECEIVE':'PAY', currency:ccy, notional, effective_date:effDate, maturity_date:matDate, day_count:floatDc, payment_frequency:floatPayFreq, reset_frequency:isOIS?'DAILY':floatResetFreq, bdc:floatBdc, payment_lag:payLag, fixed_rate:0, spread, leverage:1.0, discount_curve_id:curveId, forecast_curve_id:forecastId, ois_compounding:isOIS?'COMPOUNDING':null },
+        { leg_ref:'FIXED-1', leg_seq:1, leg_type:zcToggle?'ZERO_COUPON':'FIXED', direction:dir, currency:ccy, notional, effective_date:effDate, maturity_date:matDate, day_count:fixedDc, payment_frequency:zcToggle?'ZERO_COUPON':fixedPayFreq, bdc:fixedBdc, payment_calendar:fixedCal||null, ...sched, payment_lag:payLag, fixed_rate:fixedRate, discount_curve_id:curveId, forecast_curve_id:null, ois_compounding:null },
+        { leg_ref:'FLOAT-1', leg_seq:2, leg_type:'FLOAT', direction:dir==='PAY'?'RECEIVE':'PAY', currency:ccy, notional, effective_date:effDate, maturity_date:matDate, day_count:floatDc, payment_frequency:floatPayFreq, reset_frequency:isOIS?'DAILY':floatResetFreq, bdc:floatBdc, payment_calendar:floatCal||null, ...sched, payment_lag:payLag, fixed_rate:0, spread, leverage:1.0, discount_curve_id:curveId, forecast_curve_id:forecastId, ois_compounding:isOIS?'COMPOUNDING':null },
       ]
       const res = await fetch(API+'/price/preview', { method:'POST', headers:h, body:JSON.stringify({legs, valuation_date:valDate||new Date().toISOString().slice(0,10), curves:[{curve_id:curveId,quotes:[]}]}) })
       if (!res.ok) { setLoadErr('Price the trade first to load schedule.'); return }
@@ -352,6 +362,10 @@ export default function LegDetailsTab({
       <div style={S.banner}>
         <span style={S.structLbl}>DERIVED STRUCTURE</span>
         <span style={S.structVal}>{structLabel}</span>
+        {scheduleWords && <>
+          <span style={S.structLbl}>SCHEDULE</span>
+          <span style={S.schedVal} data-testid="details-schedule-terms">{scheduleWords}</span>
+        </>}
         <div style={S.zcWrap} onClick={()=>{ if (!locked) setZcToggle(v=>!v) }}>
           <div style={S.zcBox(zcToggle)}>{zcToggle?'v':''}</div>
           ZERO COUPON

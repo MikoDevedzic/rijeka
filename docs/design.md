@@ -310,6 +310,16 @@ spot deltas has a line of its own, so that nothing breaks in the middle of a num
 
 ## Legs
 
+A leg's calendar reads in its centres' short names (NY, LON, TGT, TYO, ZRH, SYD, TOR), joined by ` + ` when there are
+several, in the field and in the list it opens, for one centre as for three; the full names are in the field's title
+(`product-defaults.js`, `calendarShort`). One field does not spell a centre two ways, and three full names do not fit it.
+
+A swap's schedule row (ROLL DAY, STUB, ACCRUAL BDC) is three selects before the legs, each naming its default in
+words (`DATES' DAY`, `SHORT_FRONT`, `UNADJUSTED`): a blank or a dash beside two named defaults reads as a field not
+filled in. On DETAILS the schedule's terms are a sentence in the interface face and the text colour; brass stays
+with the structure's name and is not extended to terms a desk chose. On the paper a roll convention is spelt as
+words (`Day 15 of the month`, `End of month`).
+
 DETAILS of a currency or digital-asset trade is a table of legs (`trade-window/FxLegs.jsx`, `fx-legs.js`): one row
 per leg, the first the ticket itself and read-only here; an option's style terms sit in a row under it, on the
 deeper ground, with a sentence saying what they mean; a further leg's fields are typed in place and a typed strike carries the brass

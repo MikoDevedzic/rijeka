@@ -24,7 +24,7 @@ from datetime import date, timedelta
 from typing import Dict, List, Optional, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -42,6 +42,7 @@ from pricing.curve import Curve
 from pricing.greeks import compute_greeks
 from pricing import fixings as _fixings
 from pricing.ir_swap import price_swap, price_leg
+from pricing.schedule import ScheduleError
 from pricing.swaption import price_swaption, _N
 from pricing.bermudan_swaption import price_bermudan_swaption_hw1f  # Sprint 13A/B
 
@@ -193,6 +194,22 @@ class ParRateRequest(BaseModel):
     float_payment_lag: int  = 2
     spread:            float = 0.0
     leverage:          float = 1.0
+    # the schedule's terms, the same on both legs as the ticket sets them (0.68.0): left out, as before
+    stub_type:         Optional[str] = 'SHORT_FRONT'
+    accrual_bdc:       Optional[str] = None
+    roll_convention:   Optional[str] = None
+
+    @field_validator("accrual_bdc")
+    @classmethod
+    def _accrual_bdc(cls, v):
+        from pricing.schedule import normalise_accrual_bdc
+        return None if v in (None, "") else normalise_accrual_bdc(v)
+
+    @field_validator("roll_convention")
+    @classmethod
+    def _roll_convention(cls, v):
+        from pricing.schedule import normalise_roll
+        return normalise_roll(v)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -216,6 +233,9 @@ def _leg_to_dict(leg: TradeLeg) -> dict:
         "reset_frequency":   leg.reset_frequency,
         "bdc":               leg.bdc or "MOD_FOLLOWING",
         "stub_type":         leg.stub_type or "SHORT_FRONT",
+        # held in the leg's terms (no column): the convention its period dates take and the day they roll on
+        "accrual_bdc":       (leg.terms or {}).get("accrual_bdc"),
+        "roll_convention":   (leg.terms or {}).get("roll_convention"),
         "payment_lag":       int(leg.payment_lag) if leg.payment_lag is not None else 0,
         "payment_calendar":  getattr(leg, "payment_calendar", None),
         "fixed_rate":        float(leg.fixed_rate) if leg.fixed_rate is not None else 0.0,
@@ -531,7 +551,8 @@ def compute_par_rate(
         "notional": req.notional, "notional_type": "BULLET",
         "effective_date": req.effective_date, "maturity_date": req.maturity_date,
         "day_count": req.fixed_day_count, "payment_frequency": req.fixed_pay_freq,
-        "bdc": req.fixed_bdc, "stub_type": "SHORT_FRONT", "payment_calendar": req.fixed_calendar,
+        "bdc": req.fixed_bdc, "stub_type": req.stub_type or "SHORT_FRONT", "payment_calendar": req.fixed_calendar,
+        "accrual_bdc": req.accrual_bdc, "roll_convention": req.roll_convention,
         "payment_lag": req.fixed_payment_lag,
         "fixed_rate": 0.0, "spread": 0.0,
         "discount_curve_id": req.curve_id, "forecast_curve_id": None,
@@ -543,7 +564,8 @@ def compute_par_rate(
         "effective_date": req.effective_date, "maturity_date": req.maturity_date,
         "day_count": req.float_day_count, "payment_frequency": req.float_pay_freq,
         "reset_frequency": req.float_reset_freq,
-        "bdc": req.float_bdc, "stub_type": "SHORT_FRONT", "payment_calendar": req.float_calendar,
+        "bdc": req.float_bdc, "stub_type": req.stub_type or "SHORT_FRONT", "payment_calendar": req.float_calendar,
+        "accrual_bdc": req.accrual_bdc, "roll_convention": req.roll_convention,
         "payment_lag": req.float_payment_lag,
         "fixed_rate": 0.0, "spread": req.spread, "leverage": req.leverage,
         "discount_curve_id": req.curve_id, "forecast_curve_id": req.curve_id,
@@ -705,6 +727,8 @@ def price_trade(
         result = price_swap(
             trade_id=str(trade.id), legs=legs, curves=curves, valuation_date=val_date, fixing_lookup=fixing_lookup
         )
+    except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise internal(500, "Pricing error", exc)
     if getattr(result, "error", None):
@@ -797,6 +821,10 @@ class LegPreview(BaseModel):
     # CALENDAR was booked and not sent here until 0.59.0, so a ticket priced on one calendar and booked another.
     payment_calendar:   Optional[str]   = None
     stub_type:          Optional[str]   = "SHORT_FRONT"
+    # the convention the period dates themselves take (left out: unadjusted, only the payment moves) and the day
+    # of the month they roll on (a day 1 to 30, EOM, IMM; left out: the anchor date's own day). pricing/schedule.py
+    accrual_bdc:        Optional[str]   = None
+    roll_convention:    Optional[str]   = None
     payment_lag:        Optional[int]   = 2
     fixed_rate:         Optional[float] = 0.0
     spread:             Optional[float] = 0.0
@@ -819,6 +847,18 @@ class LegPreview(BaseModel):
     # `cap_strike_schedule` and `floor_strike_schedule` were REMOVED here.
     # Any pre-Patch-5 pricing client must upgrade to embedded_options shape.
     embedded_options:      Optional[list] = None
+
+    @field_validator("accrual_bdc")
+    @classmethod
+    def _accrual_bdc(cls, v):
+        from pricing.schedule import normalise_accrual_bdc
+        return None if v in (None, "") else normalise_accrual_bdc(v)
+
+    @field_validator("roll_convention")
+    @classmethod
+    def _roll_convention(cls, v):
+        from pricing.schedule import normalise_roll
+        return normalise_roll(v)
 
 
 class PreviewRequest(BaseModel):
@@ -885,6 +925,8 @@ def price_preview(
             "bdc":               lp.bdc or "MOD_FOLLOWING",
             "payment_calendar":  lp.payment_calendar,
             "stub_type":         lp.stub_type or "SHORT_FRONT",
+            "accrual_bdc":       lp.accrual_bdc,
+            "roll_convention":   lp.roll_convention,
             "payment_lag":       int(lp.payment_lag) if lp.payment_lag is not None else 2,
             "fixed_rate":        float(lp.fixed_rate) if lp.fixed_rate is not None else 0.0,
             "spread":            float(lp.spread) if lp.spread is not None else 0.0,
@@ -915,6 +957,8 @@ def price_preview(
             valuation_date=val_date,
             fixing_lookup=fixing_lookup,
         )
+    except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise internal(500, "Pricing error", exc)
 
@@ -1363,6 +1407,8 @@ def _price_swaption_held(req: SwaptionRequest, db: Session, user: dict) -> dict:
             result = price_swaption(**terms, vol_bp=req.vol_bp, discount_curve=curve, db=db)
     except HTTPException:
         raise
+    except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise internal(500, "Pricing error", exc)
 
@@ -1496,6 +1542,8 @@ def generate_cashflows(
         result = price_swap(
             trade_id=str(trade.id), legs=legs, curves=curves, valuation_date=val_date, fixing_lookup=fixing_lookup
         )
+    except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise internal(500, "Schedule generation error", exc)
 
@@ -1610,6 +1658,7 @@ def _cap_like_leg(req: CapFloorRequest, val_date: date) -> dict:
                  "payment_lag": int(lp.payment_lag) if lp.payment_lag is not None else 2,
                  "payment_calendar": lp.payment_calendar, "first_period_start": lp.first_period_start,
                  "last_period_end": lp.last_period_end,
+                 "accrual_bdc": lp.accrual_bdc, "roll_convention": lp.roll_convention,
                  "discount_curve_id": lp.discount_curve_id or req.curve_id, "forecast_curve_id": lp.forecast_curve_id}
     else:
         from dateutil.relativedelta import relativedelta
@@ -1695,6 +1744,8 @@ def _cap_like(req: CapFloorRequest, kind: str, db: Session, user: dict) -> dict:
         try:
             result = price_swap(trade_id="cap", legs=[priced_leg], curves={disc_id: on_curve}, valuation_date=val_date,
                                 fixing_lookup=fixing_lookup)
+        except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+            raise HTTPException(status_code=422, detail=str(exc))
         except Exception as exc:
             raise internal(500, "Pricing error", exc)
         if result.error or not result.legs:

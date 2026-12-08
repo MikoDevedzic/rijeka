@@ -1,7 +1,95 @@
 # Changelog
 
 By date, newest first. The API reports its version and commit on `GET /api/ops/health`; the
-methodology document carries its own version (v1.50). Commits on `main` are the detail.
+methodology document carries its own version (v1.51). Commits on `main` are the detail.
+
+## 0.68.0 · 8 December 2026
+
+**The rates ticket follows the dates a desk types, a leg can be on more than one financial centre, and a swap
+states its roll day and the convention of its accrual dates.** The four points of a practitioner's reading of the
+ticket, credited to Noel Grima.
+
+- **The tenor is the one the two dates make.** A maturity typed off a tenor reads CUSTOM with its length
+  (`CUSTOM · 4Y 7M 12D`); one typed onto a tenor reads that tenor, the list's or another whole one (four years
+  typed reads 4Y). Until now the field kept the tenor it had, so
+  a swap typed to four years and seven months still read 5Y, on the ticket and on the booked trade opened again.
+- **Typed dates stand.** They are kept until a tenor is chosen again, which makes the dates from the trade date as
+  before. A forward start typed as dates that happened to be a tenor's was moved back to the spot date. Typed
+  dates are no longer made again when the currency or the trade date is changed after them.
+- **A swaption's volatility is read at the length of its dates.** The swap delivered was already priced on the
+  typed dates, but with no volatility typed the surface was read at the tenor the field still showed. It is now
+  read at the dates' own length, and the delivered swap keeps the days over whole months. Only a swaption whose
+  maturity was typed off its tenor changes value: on a new ticket, and on such a trade opened again where it was
+  booked with no volatility of its own. A swap, a cap, a floor and a collar were priced on their dates already
+  and do not change. A new Bermudan, whose tree takes a whole tenor, is refused on other dates and says why; so
+  is a swaption whose maturity is not after its effective date, which was priced as five years.
+- **Calendars of two or three centres.** A leg's CALENDAR field offers, under the centres, the calendar it holds
+  with one more centre added: a pay date is then a business day in each. The field reads in the centres' short
+  names, for one as for three (`NY`, `NY + LON + TGT`), with the full names in its title: three full names did
+  not fit it. The engine could already join calendars; the ticket could not ask for it. Found while testing it:
+  a join sent with spaces around the plus named no centre, so the days were weekends only and a leg rolled on
+  its currency's calendar alone. It is read correctly now, wherever a calendar is read.
+- **A roll day away from the effective date.** A swap's ROLL DAY is a day of the month (1 to 30), the month's
+  end or IMM (the third Wednesday). The periods then end on that day, counted in whole periods from the maturity's
+  month, or from the effective date's when the stub is at the back. A swap from 11 January rolling on the 15th
+  has a first period to the 15th; an effective date or a maturity that is not on a roll date leaves an odd period
+  at that end, and the ticket does not move the date. Left at `—`, the periods are counted back from the maturity
+  as before.
+- **The stub is a field.** Short or long, at the front or the back: the ticket sent a short front stub and showed
+  nothing. A long stub joins the odd period to the one beside it.
+- **The business day convention of the accrual dates.** ACCRUAL BDC is UNADJUSTED as before, or a convention
+  (modified following, following, preceding): every period date, the effective date and the maturity included,
+  is then moved to a business day on the leg's own calendar, interest accrues between the moved dates and a
+  floating rate fixes two business days before the moved start. Payment dates are made from the unmoved period
+  ends, as before, so they do not change. DETAILS and CASHFLOWS list the dates; the three terms are in the
+  ticket's words above the schedule, on the booked legs, in the signed record and on the paper confirmation.
+- **No value moves unless a swap states one of them.** A leg that states neither is scheduled as before, and
+  its signed record is the same byte for byte: the two terms are written into a record only where they are
+  stated, as an option's style is. The default stays unadjusted period dates, which is not how a USD SOFR swap
+  is usually dealt (adjusted, modified following); changing the default would move every swap and has not been
+  done.
+- **Found on the way and mended:** DETAILS listed a leg's dates on its currency's calendar even where the leg
+  named another, and `POST /api/schedules/preview` listed every leg's on New York's. Each now uses the leg's own
+  calendar and, where it names none, its currency's, as the pricer does; a caller of that route who sent legs in
+  another currency sees those dates move. An edit of a leg and an amendment wrote a leg's `terms` as sent; they
+  now write the two conventions in one spelling or refuse them.
+- **Found by the comparison with QuantLib and mended: a long stub at a month's end.** A leg with a long stub, no
+  roll day and dates on the 29th, 30th or 31st that leave no odd period (31 January 2028 to 31 January 2030,
+  quarterly) had its first two periods joined into one of six months, or with the stub at the back its last two:
+  the engine judged the first period by stepping back from 30 April, the 31st in a short month, and took it for
+  odd. A period is now odd by the anchor, as QuantLib judges it. Eight of the ten thousand schedules below
+  differed from QuantLib's before the mend. The stub reached the engine only through the API until this version, in which the ticket offers it; a swap
+  booked that way with a long stub on such dates changes value.
+- **Refused, with words:** a roll convention together with typed stub dates, and an accrual convention on dates so
+  close that it closes every period (a Saturday to the Sunday after), which would otherwise be valued at nothing.
+  A zero-coupon leg has one period: a roll day is not read on it and not kept in its booking or its record.
+- **Ten thousand schedules against QuantLib, date by date** (`tests/reference/test_ref_schedules.py`, on every
+  commit). The terms are drawn at random from a fixed seed: any effective date of 2026 to 2030, maturities to
+  thirty years and as short as a day, four periods, no roll day or a day or the month's end or IMM, the four stubs, the five accrual
+  conventions, three payment conventions, a lag of nought or two days, ten calendars. Every accrual start, accrual
+  end, payment date and fixing date must be QuantLib's: 1.7 million dates, no schedule differs. QuantLib is told
+  no date of a leg with a roll day; it makes the roll dates by its own rules and the test keeps those between the
+  leg's two dates. The seven calendars are compared with QuantLib's to the end of 2061, not three years, with no
+  day missing or extra.
+- **Stated, not changed: New York's Fridays.** Rijeka's New York calendar is the US federal list as observed,
+  which is QuantLib's settlement calendar: a holiday on a Saturday closes the Friday before. Fedwire and New York
+  banks are open on those Fridays (28 from 2026 to 2061, the next 18 June 2027), so a date that falls on one is
+  moved a business day.
+- **Checked by** five joins against QuantLib's joint calendar to the end of 2061 with no day missing or extra
+  (`tests/reference/test_ref_calendars.py`); fourteen schedules under a roll or an accrual convention, every
+  period's dates against QuantLib's `Schedule` with none differing and the leg's value on them to 1e-6 bp
+  (`tests/reference/test_ref_swaps.py`: QuantLib is told where an odd period ends, so that boundary and the long
+  stubs are checked against dates written out by hand); `tests/test_schedule_conventions.py`,
+  `tests/integration/test_schedule_terms.py`, `tests/test_joined_calendar.py`,
+  `product-defaults.test.js`, `booking.test.js`, `paper-confirmation.test.js` and the journeys in
+  `e2e/ticket-conventions.spec.js`. Methodology v1.51. No migration: the two terms are kept in a booked leg's
+  terms.
+- **Not done:** a calendar name that is no centre's is still not refused by the API (the leg rolls on its
+  currency's calendar); the ticket lists seven centres; typed dates that make the tenor the field already shows
+  are made again only by choosing another tenor first; the roll day, stub and accrual convention are on the swap
+  ticket only (not on a swaption's, cap's, floor's or collar's), apply to both legs, and are not offered on the
+  amend screen; IMM is the third Wednesday of the leg's own roll months, not of March, June, September and
+  December only; the making of the dates has its QuantLib comparisons and no workbook of its own.
 
 ## 0.67.2 · 25 November 2026
 

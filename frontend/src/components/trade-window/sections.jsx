@@ -23,7 +23,7 @@ const isNoteColumn = (c) => /^NOTES?$/i.test(String(c || ''))
 import Roll, { RiskMark } from '../common/Roll'
 import { ASSET_FACTOR, RISK_FACTORS, labelText } from '../../lib/risk-factors'
 import { ariaKey } from '../../lib/shortcuts'
-import { swaptionExpiry } from './product-defaults'
+import { swaptionExpiry, TENOR_CHOICES, TENOR_CUSTOM, tenorOfDates, tenorWords } from './product-defaults'
 
 // A swaption's expiry in words: its tenor, or the date when one was typed.
 const expiryWord = (state) => { const ex = swaptionExpiry(state); return ex.tenor || ex.date || '1Y' }
@@ -163,6 +163,13 @@ export function PrimaryEconomics({
   state, direction, directionLabels,
   onDirectionChange, onChange,
 }) {
+  const custom = state.tenor === TENOR_CUSTOM
+  // a date typed by the desk: it stands (datesTyped), and the tenor becomes what the two dates now are
+  const typedDate = (key, value) => {
+    const next = { ...state, [key]: value }
+    // two dates that are not in order make no tenor: the field does not go on naming the one it had
+    return { [key]: value, datesTyped: true, tenor: tenorOfDates(next.effDate, next.matDate) || (next.effDate && next.matDate ? TENOR_CUSTOM : state.tenor) }
+  }
   return (
     <div className="tbw-sec">
       <div className="tbw-lbl">PRIMARY ECONOMICS</div>
@@ -191,19 +198,24 @@ export function PrimaryEconomics({
             </button>
           </div>
         </Field>}
+        {/* The tenor follows the two dates: a date typed here makes the tenor the one the dates are, or CUSTOM with
+            their length. A tenor chosen here makes the dates again, from the trade date (useScheduleDates). */}
         <Field label="TENOR">
-          <select value={state.tenor} onChange={e => onChange({ tenor: e.target.value })}>
-            {['1M','3M','6M','1Y','2Y','3Y','5Y','7Y','10Y','15Y','20Y','30Y']
-              .map(t => <option key={t}>{t}</option>)}
+          <select value={custom ? TENOR_CUSTOM : state.tenor} data-testid="rates-tenor"
+                  onChange={e => { if (e.target.value !== TENOR_CUSTOM) onChange({ tenor: e.target.value, datesTyped: false }) }}>
+            {TENOR_CHOICES.map(t => <option key={t}>{t}</option>)}
+            {/* a whole tenor the dates make that the list does not offer (four years typed): it reads as itself */}
+            {!custom && state.tenor && !TENOR_CHOICES.includes(state.tenor) && <option>{state.tenor}</option>}
+            {custom && <option value={TENOR_CUSTOM}>{tenorWords(state)}</option>}
           </select>
         </Field>
         <Field label="EFF DATE">
-          <input type="date" value={state.effDate || ''}
-                 onChange={e => onChange({ effDate: e.target.value })} />
+          <input type="date" value={state.effDate || ''} data-testid="rates-eff-date"
+                 onChange={e => onChange(typedDate('effDate', e.target.value))} />
         </Field>
         <Field label="MAT DATE">
-          <input type="date" value={state.matDate || ''}
-                 onChange={e => onChange({ matDate: e.target.value })} />
+          <input type="date" value={state.matDate || ''} data-testid="rates-mat-date"
+                 onChange={e => onChange(typedDate('matDate', e.target.value))} />
         </Field>
       </div>
     </div>
@@ -721,7 +733,7 @@ function SwapCashflowTables({ result, productKey, state }) {
               border: '1px solid rgba(143,193,230,0.3)',
               color: 'var(--blue)',
             }}>
-              {expiryWord(state)}{'\u00D7'}{state.tenor || '5Y'}{' \u00B7 Physical Settlement'}
+              {expiryWord(state)}{'\u00D7'}{tenorWords(state) || '5Y'}{' \u00B7 Physical Settlement'}
             </span>
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>

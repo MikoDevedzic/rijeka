@@ -90,3 +90,51 @@ def leg_is_complete(leg: dict) -> bool:
     if kind in ("FLOAT", "FRA"):
         needed.append("forecast_curve_id")
     return all(leg.get(k) for k in needed) and leg.get("payment_frequency") in CANONICAL_FREQUENCIES
+
+
+def clean_schedule_terms(terms: Any, first_period_start: Any = None, last_period_end: Any = None, frequency: Any = None) -> dict:
+    """A leg's `terms` with its schedule conventions (0.68.0) in the one spelling the pricer and the signed record
+    read: `accrual_bdc` (the convention the period dates themselves take) and `roll_convention` (a day 1 to 30, EOM,
+    IMM). A default (unadjusted accruals, no roll convention) is not stored, so a leg that states none is the leg it
+    was before the two terms existed, byte for byte in its record. Nor is a roll convention on a zero-coupon leg
+    (`frequency`), which has no regular dates. An unknown value raises ValueError."""
+    from pricing.schedule import ZERO_COUPON_FREQS, normalise_accrual_bdc, normalise_roll
+    out = dict(terms) if isinstance(terms, dict) else {}
+    accr = normalise_accrual_bdc(out.pop("accrual_bdc", None))
+    roll = normalise_roll(out.pop("roll_convention", None))
+    if accr != "UNADJUSTED":
+        out["accrual_bdc"] = accr
+    if roll:
+        if first_period_start or last_period_end:
+            raise ValueError("a roll convention and explicit stub dates are not combined: state one or the other")
+        # a zero-coupon leg has one period and so no regular dates for a roll day to place: the pricer does not read
+        # one there, and it is not stored, signed or printed on such a leg (a swap's other leg keeps it)
+        if str(frequency or "").strip().upper() not in ZERO_COUPON_FREQS:
+            out["roll_convention"] = roll
+    return out
+
+
+def checked_schedule_terms(leg: Any) -> dict:
+    """`clean_schedule_terms` for a leg about to be stored (a request's leg or a row being changed), and, where the
+    leg states a convention and has its dates, the schedule made once: terms that make no schedule are refused here
+    (ValueError) and never reach a valuation. A leg that states neither is not scheduled here and is as it was."""
+    from datetime import date as _date
+    from decimal import Decimal
+    from pricing.calendars import leg_calendar
+    from pricing.schedule import generate_schedule
+    g = (lambda k: leg.get(k)) if isinstance(leg, dict) else (lambda k: getattr(leg, k, None))
+    day = lambda v: v if isinstance(v, _date) or v is None else _date.fromisoformat(str(v)[:10])
+    held = g("terms") if isinstance(g("terms"), dict) else {}
+    if not (held.get("accrual_bdc") or held.get("roll_convention")):
+        return clean_schedule_terms(held)
+    fps, lpe = day(g("first_period_start")), day(g("last_period_end"))
+    terms = clean_schedule_terms(held, fps, lpe, g("payment_frequency"))
+    eff, mat = day(g("effective_date")), day(g("maturity_date"))
+    if (terms.get("accrual_bdc") or terms.get("roll_convention")) and eff and mat and eff < mat:
+        generate_schedule(eff, mat, g("payment_frequency") or "ANNUAL", g("day_count") or "ACT/360", Decimal(1),
+                          bdc=g("bdc") or "MOD_FOLLOWING", stub_type=g("stub_type") or "SHORT_FRONT",
+                          first_period_start=fps, last_period_end=lpe,
+                          calendar=leg_calendar({"payment_calendar": g("payment_calendar"), "currency": g("currency")}),
+                          accrual_bdc=terms.get("accrual_bdc"), roll_convention=terms.get("roll_convention"))
+    return terms
+

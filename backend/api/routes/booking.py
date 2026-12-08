@@ -163,6 +163,13 @@ class LegInput(BaseModel):
         return v
 
     @model_validator(mode="after")
+    def validate_schedule_terms(self):
+        """`terms.accrual_bdc` and `terms.roll_convention` (0.68.0): one spelling, a default not stored."""
+        from api.routes._leg_defaults import checked_schedule_terms
+        self.terms = checked_schedule_terms(self)
+        return self
+
+    @model_validator(mode="after")
     def validate_embedded_options_shape(self):
         """
         Sprint 13 Patch 3 — per-entry shape check on embedded_options.

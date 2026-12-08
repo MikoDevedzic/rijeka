@@ -18,7 +18,7 @@ import { registerProduct } from '../registry'
 import { SwapTermsBody, SwaptionTermsBody, CapTermsBody,
          FloorTermsBody, CollarTermsBody } from '../product-terms'
 import { toRateSchedule, toNotionalSchedule, toSpreadSchedule } from '../schedule_translator'
-import { TENOR_Y as TENOR_Y_MAP, FREQ_PER_YEAR, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS,
+import { tenorYears, swaptionDatesProblem, scheduleTerms, FREQ_PER_YEAR, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS,
          CCY_CURVE, swaptionExpiry, swaptionUnderlying, swaptionVol, capStrike, capVol } from '../product-defaults'
 import { capFloorLeg } from '../booking'
 
@@ -212,6 +212,7 @@ registerProduct({
       const leverage       =  parseFloat(state.leverage) || 1.0
       const forecastId     = INDEX_CURVE[index] || curveId
       const payLag         = INDEX_PAY_LAG[index] != null ? INDEX_PAY_LAG[index] : 2
+      const sched          = scheduleTerms(state)      // the stub, the roll day and the accrual convention: on every leg
 
       let legs
       if (isBASIS) {
@@ -228,7 +229,7 @@ registerProduct({
             effective_date: state.effDate, maturity_date: state.matDate,
             day_count: floatDc, payment_frequency: floatPayFreq,
             reset_frequency: floatResetFreq,
-            bdc: floatBdc, payment_calendar: state.floatCal || null, payment_lag: payLag,
+            bdc: floatBdc, payment_calendar: state.floatCal || null, payment_lag: payLag, ...sched,
             fixed_rate: 0, spread: 0, leverage: 1.0,
             discount_curve_id: curveId, forecast_curve_id: forecastId,
             ois_compounding: null,
@@ -240,7 +241,7 @@ registerProduct({
             effective_date: state.effDate, maturity_date: state.matDate,
             day_count: floatDc2, payment_frequency: floatPayFreq2,
             reset_frequency: floatResetFreq2,
-            bdc: floatBdc, payment_calendar: state.floatCal || null, payment_lag: payLag,
+            bdc: floatBdc, payment_calendar: state.floatCal || null, payment_lag: payLag, ...sched,
             fixed_rate: 0, spread, leverage: 1.0,
             discount_curve_id: curveId, forecast_curve_id: forecastId2,
             ois_compounding: null,
@@ -254,7 +255,7 @@ registerProduct({
             direction: dir, currency: ccy, notional,
             effective_date: state.effDate, maturity_date: state.matDate,
             day_count: fixedDc, payment_frequency: fixedPayFreq,
-            bdc: fixedBdc, payment_calendar: state.fixedCal || null, payment_lag: payLag,
+            bdc: fixedBdc, payment_calendar: state.fixedCal || null, payment_lag: payLag, ...sched,
             fixed_rate: fixedRate,
             fixed_rate_schedule: toRateSchedule(state.rateSchedule),
             notional_schedule:   toNotionalSchedule(state.notionalSchedule),
@@ -268,7 +269,7 @@ registerProduct({
             effective_date: state.effDate, maturity_date: state.matDate,
             day_count: floatDc, payment_frequency: floatPayFreq,
             reset_frequency: isOIS ? 'DAILY' : floatResetFreq,
-            bdc: floatBdc, payment_calendar: state.floatCal || null, payment_lag: payLag,
+            bdc: floatBdc, payment_calendar: state.floatCal || null, payment_lag: payLag, ...sched,
             spread_schedule:   toSpreadSchedule(state.spreadSchedule),
             notional_schedule: toNotionalSchedule(state.notionalSchedule),
             fixed_rate: 0, spread, leverage,
@@ -430,6 +431,8 @@ registerProduct({
       const { years: expiry_y, problem } = swaptionExpiry(state)
       if (problem) throw new Error(problem)                 // said in the footer: nothing is priced on an expiry that has passed
       const under = swaptionUnderlying(state)
+      const datesProblem = swaptionDatesProblem(state)      // no swap to deliver, or a Bermudan on dates that are no tenor's
+      if (datesProblem) throw new Error(datesProblem)
       const strikeRaw = String(state.strike ?? SWAPTION_DEFAULTS.strike).trim()
       const strike   = strikeRaw !== '' && isFinite(parseFloat(strikeRaw)) ? parseFloat(strikeRaw) / 100 : null
       const vol      = swaptionVol(state)           // typed, or none: the engine reads the surface for this expiry and tenor
@@ -462,7 +465,7 @@ registerProduct({
       return {
         notional:            Number(state.notional) || 0,
         expiry_y,
-        tenor_y:             TENOR_Y_MAP[state.tenor] || 5,
+        tenor_y:             tenorYears(state),                 // the point of the surface the vol is read at
         strike,
         vol_bp:              state.structure === 'BERMUDAN' ? null : vol.bp,   // a tree prices at the model's own σ
         side:                state.optionSide || SWAPTION_DEFAULTS.optionSide,   // the answer carries the side's sign
@@ -504,7 +507,7 @@ export function capLikePayload(state, kind) {
   if (!state.effDate || !state.matDate) throw new Error('The effective and maturity dates are still loading: price again in a moment.')
   return {
     notional,
-    tenor_y:  TENOR_Y_MAP[state.tenor] || 5,
+    tenor_y:  tenorYears(state),              // the length the field shows; the route prices the leg's own dates and reads the vol at its remaining life
     ...(cap   ? { cap_rate:   cap.dec }   : {}),
     ...(floor ? { floor_rate: floor.dec } : {}),
     side: state.optionSide || CAPFLOOR_DEFAULTS.optionSide,
