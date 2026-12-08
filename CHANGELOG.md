@@ -54,19 +54,20 @@ ticket, credited to Noel Grima.
   another currency sees those dates move. An edit of a leg and an amendment wrote a leg's `terms` as sent; they
   now write the two conventions in one spelling or refuse them.
 - **Found by the comparison with QuantLib and mended: a long stub at a month's end.** A leg with a long stub, no
-  roll day and dates on the 31st that leave no odd period (31 January 2028 to 31 January 2030, quarterly) had its
-  first two periods joined into one of six months: the engine judged the first period by stepping back from
-  30 April, the 31st in a short month, and took it for odd. A period is now odd by the anchor, as QuantLib judges
-  it. The stub reached the engine only through the API until this version, in which the ticket offers it; a swap
+  roll day and dates on the 29th, 30th or 31st that leave no odd period (31 January 2028 to 31 January 2030,
+  quarterly) had its first two periods joined into one of six months, or with the stub at the back its last two:
+  the engine judged the first period by stepping back from 30 April, the 31st in a short month, and took it for
+  odd. A period is now odd by the anchor, as QuantLib judges it. Eight of the ten thousand schedules below
+  differed from QuantLib's before the mend. The stub reached the engine only through the API until this version, in which the ticket offers it; a swap
   booked that way with a long stub on such dates changes value.
 - **Refused, with words:** a roll convention together with typed stub dates, and an accrual convention on dates so
   close that it closes every period (a Saturday to the Sunday after), which would otherwise be valued at nothing.
   A zero-coupon leg has one period: a roll day is not read on it and not kept in its booking or its record.
 - **Ten thousand schedules against QuantLib, date by date** (`tests/reference/test_ref_schedules.py`, on every
   commit). The terms are drawn at random from a fixed seed: any effective date of 2026 to 2030, maturities to
-  thirty years, four periods, no roll day or a day or the month's end or IMM, the four stubs, the five accrual
+  thirty years and as short as a day, four periods, no roll day or a day or the month's end or IMM, the four stubs, the five accrual
   conventions, three payment conventions, a lag of nought or two days, ten calendars. Every accrual start, accrual
-  end, payment date and fixing date must be QuantLib's: 1.8 million dates, no schedule differs. QuantLib is told
+  end, payment date and fixing date must be QuantLib's: 1.7 million dates, no schedule differs. QuantLib is told
   no date of a leg with a roll day; it makes the roll dates by its own rules and the test keeps those between the
   leg's two dates. The seven calendars are compared with QuantLib's to the end of 2061, not three years, with no
   day missing or extra.

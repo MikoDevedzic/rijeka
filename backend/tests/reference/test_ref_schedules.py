@@ -2,8 +2,8 @@
 
 The fourteen schedules in test_ref_swaps.py are chosen by hand, and in three of them QuantLib is told where an odd
 period ends. Here the terms are drawn at random from a fixed seed: an effective date on any day of 2026 to 2030, a
-maturity a whole number of years on or any number of days on (to thirty years), a period of one, three, six or
-twelve months, no roll convention or a day of the month or the month's end or IMM, each of the four stubs, each of
+maturity a whole number of years on or any number of days on (one day to thirty years), a period of one, three, six
+or twelve months, no roll convention or a day of the month (1 to 31) or the month's end or IMM, each of the four stubs, each of
 the five accrual conventions, three payment conventions, a payment lag of nought or two days, and one of ten
 calendars (the seven centres and three joined). Each period's accrual start, accrual end and payment date, and a
 floating period's fixing date, must be the date QuantLib gives.
@@ -23,6 +23,13 @@ What QuantLib decides and what this file decides:
   * A period that the adjustment closes (two dates on one business day) is left out, here as in the engine. So that
     this is not only this file's reading, the schedules QuantLib can make whole in one call (no roll convention, a
     short stub) are also compared with that one call, adjustment and closed periods included.
+
+Not drawn, and so not shown here: explicit stub dates (first_period_start, last_period_end; in test_ref_swaps.py
+QuantLib is given them), a zero-coupon leg's single period (tests/test_schedule_conventions.py), periods other than
+the four, a payment lag other than nought or two, an effective date after 2030. The fixing date is the engine's own
+rule, two business days before the period's start, counted by QuantLib. A period that the adjustment closes on a leg
+with a roll convention or a long stub is left out by this file's rule alone: the one-call comparison covers that
+rule only for a leg with neither.
 
 New York is QuantLib's UnitedStates(Settlement): a holiday on a Saturday closes the Friday before, as Rijeka's
 calendar has it. (Fedwire, QuantLib's FederalReserve calendar, is open on those Fridays: 28 of them from 2026 to
@@ -111,8 +118,12 @@ def ql_periods(unadjusted: list[date], c: dict) -> list[tuple]:
 def ql_one_call(c: dict) -> list[tuple]:
     """Accrual periods from one QuantLib Schedule on the leg's calendar and convention: no step of this file's."""
     conv = CONV[c["accrual"]]
-    d = [pd_(x) for x in ql.Schedule(qd(c["eff"]), qd(c["mat"]), ql.Period(c["months"], ql.Months), CAL[c["calendar"]], conv, conv,
-                                     _rule(c["stub"]), False)]
+    try:
+        d = [pd_(x) for x in ql.Schedule(qd(c["eff"]), qd(c["mat"]), ql.Period(c["months"], ql.Months), CAL[c["calendar"]], conv, conv,
+                                         _rule(c["stub"]), False)]
+    except RuntimeError as exc:                      # both dates on one business day: QuantLib makes no schedule of them
+        assert "degenerate" in str(exc), exc         # either, and the engine refuses them (ScheduleError)
+        return []
     return list(zip(d[:-1], d[1:]))
 
 
@@ -121,18 +132,21 @@ def cases() -> list[dict]:
     for _ in range(COUNT):
         eff = date(2026, 1, 1) + timedelta(days=rng.randrange(0, 5 * 365))
         months = rng.choice([1, 3, 3, 6, 6, 12])
-        if rng.random() < 0.5:
+        length = rng.random()
+        if length < 0.5:
             years = rng.choice([1, 2, 3, 5, 7, 10, 15, 20, 30])
             mat = date(eff.year + years, eff.month, 28 if (eff.month, eff.day) == (2, 29) else eff.day)
+        elif length < 0.56:                          # a day to six weeks: where an adjustment can close a period, or all
+            mat = eff + timedelta(days=rng.randrange(1, 46))
         else:
-            mat = eff + timedelta(days=rng.randrange(3, 11000))
+            mat = eff + timedelta(days=rng.randrange(46, 11000))
         stub = rng.choice(list(STUB_WORDS))
         r = rng.random()
         if r < 0.25:
             roll, family = None, "no roll convention"
         elif r < 0.70:
             # two in nine on the anchor's own day, so that schedules with no odd period at all are among them
-            day = min((mat if stub.endswith("FRONT") else eff).day, 30) if r > 0.60 else rng.randrange(1, 31)
+            day = (mat if stub.endswith("FRONT") else eff).day if r > 0.60 else rng.randrange(1, 32)
             roll, family = str(day), "roll on a day of the month"
         elif r < 0.85:
             roll, family = "EOM", "roll at the month's end"
