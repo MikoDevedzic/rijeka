@@ -209,3 +209,35 @@ def test_the_record_states_a_leg_s_conventions_and_they_change_its_hash():
 def test_the_record_refuses_a_convention_it_cannot_read(terms):
     with pytest.raises(ValueError):
         canonical_payload(_trade(), _with_terms(**terms), OWN, CP, version=2)
+
+
+# ── a long stub on dates at a month's end (found by the generated comparison with QuantLib, 8 Dec 2026) ──────────
+def _period_ends(**kw):
+    return [p[1] for p in _periods(**kw)]
+
+
+def test_a_long_stub_joins_nothing_where_no_period_is_odd():
+    """31 Jan 2028 to 31 Jan 2030 quarterly has eight whole periods: 30 Apr is the 31st clipped by a short month, not
+    the end of an odd period. Until 0.68.0 LONG_FRONT stepped a period back from 30 Apr, found 30 Jan, took the first
+    period for odd and joined it to the second: one period of six months."""
+    front = dict(effective_date=date(2028, 1, 31), maturity_date=date(2030, 1, 31), frequency="QUARTERLY")
+    assert _periods(**front, stub_type="LONG_FRONT") == _periods(**front, stub_type="SHORT_FRONT")
+    assert _period_ends(**front, stub_type="LONG_FRONT")[:3] == [date(2028, 4, 30), date(2028, 7, 31), date(2028, 10, 31)]
+    back = dict(effective_date=date(2029, 5, 31), maturity_date=date(2032, 5, 31), frequency="QUARTERLY")
+    assert _periods(**back, stub_type="LONG_BACK") == _periods(**back, stub_type="SHORT_BACK")
+    assert len(_periods(**back, stub_type="LONG_BACK")) == 12 and date(2032, 2, 29) in _period_ends(**back, stub_type="LONG_BACK")
+    semi = dict(effective_date=date(2028, 3, 31), maturity_date=date(2030, 3, 31), frequency="SEMI_ANNUAL")
+    assert _period_ends(**semi, stub_type="LONG_FRONT") == [date(2028, 9, 30), date(2029, 3, 31), date(2029, 9, 30), date(2030, 3, 31)]
+
+
+def test_a_period_is_odd_by_the_anchor_not_by_its_neighbour():
+    """From 31 May the quarterly dates are 31 Aug, 30 Nov, 28 Feb, 31 May. A maturity of 28 May 2030 is three days
+    short of the last of them: an odd last period, though it is three months to the day after 28 Feb."""
+    kw = dict(effective_date=date(2029, 5, 31), maturity_date=date(2030, 5, 28), frequency="QUARTERLY")
+    assert _period_ends(**kw, stub_type="SHORT_BACK") == [date(2029, 8, 31), date(2029, 11, 30), date(2030, 2, 28), date(2030, 5, 28)]
+    assert _period_ends(**kw, stub_type="LONG_BACK") == [date(2029, 8, 31), date(2029, 11, 30), date(2030, 5, 28)]
+
+
+def test_a_yearly_leg_in_february_rolling_on_the_30th_rolls_on_februarys_last_day():
+    ends = _period_ends(effective_date=date(2027, 2, 28), maturity_date=date(2031, 2, 28), frequency="ANNUAL", roll_convention="30")
+    assert ends == [date(2028, 2, 29), date(2029, 2, 28), date(2030, 2, 28), date(2031, 2, 28)]

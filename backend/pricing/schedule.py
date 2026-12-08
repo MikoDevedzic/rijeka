@@ -282,7 +282,11 @@ def generate_schedule(
             end_dates.append(prev)
             k += 1
         end_dates.sort()
-        odd_first = len(end_dates) >= 2 and end_dates[0] - delta != start0
+        # The first period is regular when the anchor less a whole number of periods is its start. Until 0.68.0 this
+        # stepped one period back from the first regular date, which a short month had clipped: 31 Jan 2028 to
+        # 31 Jan 2030 quarterly has 30 Apr first, a period back from that is 30 Jan, and a schedule with no odd
+        # period lost its first date under LONG_FRONT (a first period of six months). QuantLib's isRegular agrees.
+        odd_first = len(end_dates) >= 2 and prev != start0
         if stub == "LONG_FRONT" and odd_first and not first_period_start:
             end_dates = end_dates[1:]
     else:
@@ -294,7 +298,7 @@ def generate_schedule(
                 break
             end_dates.append(nxt)
             k += 1
-        odd_last = bool(end_dates) and end_dates[-1] + delta != maturity_date
+        odd_last = bool(end_dates) and nxt != maturity_date      # counted from the anchor, as odd_first is
         if stub == "LONG_BACK" and odd_last:
             end_dates = end_dates[:-1]
         end_dates.append(maturity_date)

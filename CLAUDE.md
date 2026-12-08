@@ -477,3 +477,9 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   boundary given to QuantLib's schedule as its first date), say so in the methodology and the inventory, and check
   that part another way (dates written out by hand); and try the inputs that make nothing (two dates a weekend
   apart left a leg with no period, valued at zero without a word).
+- Cases chosen by hand test what the chooser thought of. Fourteen schedules picked for the roll and accrual
+  conventions matched QuantLib; ten thousand drawn at random found, in the first three thousand, a long stub at a
+  month's end joining two whole periods, in code the change had not touched but had put on the ticket. A rule over
+  dates, or any rule with many small cases, is compared with the reference library over generated inputs as well,
+  with the seed fixed; and a field newly offered on a screen makes every value it can send reachable: compare them
+  all, not only the one the screen used to send.

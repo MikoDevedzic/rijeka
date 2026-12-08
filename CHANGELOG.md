@@ -53,10 +53,28 @@ ticket, credited to Noel Grima.
   calendar and, where it names none, its currency's, as the pricer does; a caller of that route who sent legs in
   another currency sees those dates move. An edit of a leg and an amendment wrote a leg's `terms` as sent; they
   now write the two conventions in one spelling or refuse them.
+- **Found by the comparison with QuantLib and mended: a long stub at a month's end.** A leg with a long stub, no
+  roll day and dates on the 31st that leave no odd period (31 January 2028 to 31 January 2030, quarterly) had its
+  first two periods joined into one of six months: the engine judged the first period by stepping back from
+  30 April, the 31st in a short month, and took it for odd. A period is now odd by the anchor, as QuantLib judges
+  it. The stub reached the engine only through the API until this version, in which the ticket offers it; a swap
+  booked that way with a long stub on such dates changes value.
 - **Refused, with words:** a roll convention together with typed stub dates, and an accrual convention on dates so
   close that it closes every period (a Saturday to the Sunday after), which would otherwise be valued at nothing.
   A zero-coupon leg has one period: a roll day is not read on it and not kept in its booking or its record.
-- **Checked by** five joins against QuantLib's joint calendar over three years with no day missing or extra
+- **Ten thousand schedules against QuantLib, date by date** (`tests/reference/test_ref_schedules.py`, on every
+  commit). The terms are drawn at random from a fixed seed: any effective date of 2026 to 2030, maturities to
+  thirty years, four periods, no roll day or a day or the month's end or IMM, the four stubs, the five accrual
+  conventions, three payment conventions, a lag of nought or two days, ten calendars. Every accrual start, accrual
+  end, payment date and fixing date must be QuantLib's: 1.8 million dates, no schedule differs. QuantLib is told
+  no date of a leg with a roll day; it makes the roll dates by its own rules and the test keeps those between the
+  leg's two dates. The seven calendars are compared with QuantLib's to the end of 2061, not three years, with no
+  day missing or extra.
+- **Stated, not changed: New York's Fridays.** Rijeka's New York calendar is the US federal list as observed,
+  which is QuantLib's settlement calendar: a holiday on a Saturday closes the Friday before. Fedwire and New York
+  banks are open on those Fridays (28 from 2026 to 2061, the next 18 June 2027), so a date that falls on one is
+  moved a business day.
+- **Checked by** five joins against QuantLib's joint calendar to the end of 2061 with no day missing or extra
   (`tests/reference/test_ref_calendars.py`); fourteen schedules under a roll or an accrual convention, every
   period's dates against QuantLib's `Schedule` with none differing and the leg's value on them to 1e-6 bp
   (`tests/reference/test_ref_swaps.py`: QuantLib is told where an odd period ends, so that boundary and the long
@@ -70,7 +88,7 @@ ticket, credited to Noel Grima.
   are made again only by choosing another tenor first; the roll day, stub and accrual convention are on the swap
   ticket only (not on a swaption's, cap's, floor's or collar's), apply to both legs, and are not offered on the
   amend screen; IMM is the third Wednesday of the leg's own roll months, not of March, June, September and
-  December only; the making of the dates has a QuantLib comparison and no workbook of its own.
+  December only; the making of the dates has its QuantLib comparisons and no workbook of its own.
 
 ## 0.67.2 · 25 November 2026
 

@@ -1,4 +1,5 @@
-"""The seven business-day calendars (pricing/calendars.py) against QuantLib's, three years from 9 Nov 2026.
+"""The seven business-day calendars (pricing/calendars.py) against QuantLib's, from 2026 to the end of 2061: as far
+as a thirty-year swap dealt in 2030 reaches, which is the span tests/reference/test_ref_schedules.py draws from.
 
 Rijeka's calendars come from the `holidays` package at the financial centre's subdivision (England, Zurich, New South
 Wales), from a published rule (TARGET: ECB closing days; Toronto: the Canadian bank holidays), or from the national
@@ -15,7 +16,7 @@ import QuantLib as ql
 from pricing.calendars import holidays_between
 from tests.reference.refmarket import Row, assert_rows, pd_, qd
 
-START, END = date(2026, 11, 9), date(2029, 11, 9)
+START, END = date(2026, 1, 1), date(2061, 12, 31)
 QL_CALENDARS = {
     "NEW_YORK": ql.UnitedStates(ql.UnitedStates.Settlement),
     "TARGET": ql.TARGET(),

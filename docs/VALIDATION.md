@@ -76,7 +76,7 @@ bill of health.
 
 | Product | Engine | Independent validation |
 |---|---|---|
-| IRS / OIS | `pricing/ir_swap.py` | QuantLib on every commit (72 comparisons: NPV, DV01, par rates, a seasoned period, and the period dates and the value of fourteen schedules under a roll or an accrual convention); open for re-validation on the period-end discounting item |
+| IRS / OIS | `pricing/ir_swap.py` | QuantLib on every commit (89 comparisons: NPV, DV01, par rates, a seasoned period, the period dates and the value of fourteen schedules under a roll or an accrual convention, and ten thousand schedules drawn at random, 1.8 million dates, none differing from QuantLib's); open for re-validation on the period-end discounting item |
 | European swaption | `pricing/swaption.py` | QuantLib on every commit (33 comparisons: price, vega, delta against a curve bump); open |
 | Cap / floor | `pricing/cap_floor.py` | QuantLib on every commit (15 comparisons: price, vega against a replica); open |
 | SABR surface | `pricing/sabr.py` | internal fit diagnostics only; **validator wanted** |
