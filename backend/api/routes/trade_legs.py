@@ -194,6 +194,13 @@ class TradeLegCreate(BaseModel):
             raise ValueError("direction must be PAY or RECEIVE")
         return v
 
+    @model_validator(mode="after")
+    def validate_schedule_terms(self):
+        """`terms.accrual_bdc` and `terms.roll_convention` (0.68.0): one spelling, a default not stored."""
+        from api.routes._leg_defaults import clean_schedule_terms
+        self.terms = clean_schedule_terms(self.terms, self.first_period_start, self.last_period_end)
+        return self
+
     # NOTE (Sprint 13 Patch 3): the Sprint 12 validator
     # `validate_strike_schedules_mutually_exclusive` has been REMOVED.
     # A leg may now carry both a CAP and a FLOOR entry in embedded_options

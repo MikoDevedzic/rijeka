@@ -90,3 +90,22 @@ def leg_is_complete(leg: dict) -> bool:
     if kind in ("FLOAT", "FRA"):
         needed.append("forecast_curve_id")
     return all(leg.get(k) for k in needed) and leg.get("payment_frequency") in CANONICAL_FREQUENCIES
+
+
+def clean_schedule_terms(terms: Any, first_period_start: Any = None, last_period_end: Any = None) -> dict:
+    """A leg's `terms` with its schedule conventions (0.68.0) in the one spelling the pricer and the signed record
+    read: `accrual_bdc` (the convention the period dates themselves take) and `roll_convention` (a day 1 to 30, EOM,
+    IMM). A default (unadjusted accruals, no roll convention) is not stored, so a leg that states none is the leg it
+    was before the two terms existed, byte for byte in its record. An unknown value raises ValueError."""
+    from pricing.schedule import normalise_accrual_bdc, normalise_roll
+    out = dict(terms or {})
+    accr = normalise_accrual_bdc(out.pop("accrual_bdc", None))
+    roll = normalise_roll(out.pop("roll_convention", None))
+    if accr != "UNADJUSTED":
+        out["accrual_bdc"] = accr
+    if roll:
+        if first_period_start or last_period_end:
+            raise ValueError("a roll convention and explicit stub dates are not combined: state one or the other")
+        out["roll_convention"] = roll
+    return out
+

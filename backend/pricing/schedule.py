@@ -4,9 +4,13 @@ Generates coupon periods for fixed and floating legs.
 
 BDC supported: FOLLOWING, MOD_FOLLOWING, PRECEDING, MOD_PRECEDING, UNADJUSTED
 Frequency: MONTHLY, QUARTERLY, SEMI_ANNUAL, ANNUAL, ZERO_COUPON
-Roll: backward from maturity (standard ISDA convention)
+Roll: backward from maturity (standard ISDA convention), on the maturity's day of the month unless the leg
+      names a roll convention (a day 1 to 30, EOM, IMM: FpML's RollConventionEnum)
+Accrual: period dates are unadjusted unless the leg names a convention for them (ISDA: Period End Dates
+      "No Adjustment" or adjusted by a business day convention)
 """
 
+import calendar as _calendar
 from datetime import date, timedelta
 from dataclasses import dataclass
 from decimal import Decimal
@@ -80,6 +84,101 @@ _FREQ = {
 }
 
 
+# ── Roll convention and accrual convention ────────────────────
+#
+# The roll convention says on which day of the month the regular period dates fall (FpML RollConventionEnum:
+# a day 1 to 30, EOM the last day of the month, IMM the third Wednesday). Without one the dates fall on the
+# anchor's own day: the maturity's for a front stub, the effective date's for a back stub. The convention
+# changes the day and not the months: the regular dates stay in the anchor's month and every whole period from
+# it. An effective or maturity date that is not itself a roll date leaves an odd period at that end.
+#
+# The accrual convention says whether the period dates themselves are moved to business days (ISDA: a
+# Calculation Period's end date "adjusted" by a business day convention, or "No Adjustment"). UNADJUSTED, the
+# default and what every leg booked before 0.68.0 has, accrues to the calendar dates and moves only the payment.
+
+BDCS = ("UNADJUSTED", "FOLLOWING", "MOD_FOLLOWING", "PRECEDING", "MOD_PRECEDING")
+STUBS = ("SHORT_FRONT", "LONG_FRONT", "SHORT_BACK", "LONG_BACK")
+
+
+def normalise_roll(conv) -> Optional[str]:
+    """None (no convention), 'EOM', 'IMM' or a day '1'..'30'. 31 is the end of the month. Anything else is refused."""
+    if conv is None:
+        return None
+    c = str(conv).strip().upper()
+    if c in ("", "NONE"):
+        return None
+    if c in ("EOM", "IMM"):
+        return c
+    if c.isdigit() and 1 <= int(c) <= 31:
+        return "EOM" if int(c) == 31 else str(int(c))
+    raise ValueError(f"Unknown roll_convention: {conv!r} (a day 1 to 30, EOM or IMM)")
+
+
+def normalise_accrual_bdc(bdc) -> str:
+    b = str(bdc or "UNADJUSTED").strip().upper().replace(" ", "_").replace("-", "_")
+    b = {"NONE": "UNADJUSTED", "MODIFIED_FOLLOWING": "MOD_FOLLOWING", "MODIFIED_PRECEDING": "MOD_PRECEDING"}.get(b, b)
+    if b not in BDCS:
+        raise ValueError(f"Unknown accrual_bdc: {bdc!r}")
+    return b
+
+
+def roll_date(year: int, month: int, conv: str) -> date:
+    """The roll date of a month under a convention (as normalise_roll returns it)."""
+    last = _calendar.monthrange(year, month)[1]
+    if conv == "EOM":
+        return date(year, month, last)
+    if conv == "IMM":                                   # the third Wednesday
+        first = date(year, month, 1)
+        return first + timedelta(days=(2 - first.weekday()) % 7 + 14)
+    return date(year, month, min(int(conv), last))      # the 29th and 30th in a short February: its last day
+
+
+def schedule_terms(leg: dict) -> dict:
+    """A leg's accrual and roll conventions as generate_schedule takes them. The ticket's request states them on
+    the leg; a booked leg holds them in its `terms` (trade_legs has no column for them). Absent: as before 0.68.0."""
+    t = leg.get("terms") if isinstance(leg.get("terms"), dict) else {}
+    return {"accrual_bdc": normalise_accrual_bdc(leg.get("accrual_bdc") or t.get("accrual_bdc")),
+            "roll_convention": normalise_roll(leg.get("roll_convention") or t.get("roll_convention"))}
+
+
+def _months(delta: relativedelta) -> int:
+    return (delta.years or 0) * 12 + (delta.months or 0)
+
+
+def _rolled_end_dates(effective_date: date, maturity_date: date, months: int, roll: str, stub: str, start0: date) -> List[date]:
+    """Unadjusted period end dates under a roll convention: the roll dates of the anchor's month and of every whole
+    period from it that lie strictly between the two dates, then the maturity."""
+    def at(d0: date, k: int) -> date:
+        idx = d0.year * 12 + (d0.month - 1) + k * months
+        return roll_date(idx // 12, idx % 12 + 1, roll)
+    inner: List[date] = []
+    if stub in ("SHORT_FRONT", "LONG_FRONT"):
+        k = 0
+        while True:
+            d = at(maturity_date, -k)
+            if d <= effective_date:
+                break
+            if d < maturity_date:
+                inner.append(d)
+            k += 1
+        inner.sort()
+        # the first period is regular when it starts on the roll date one period before its end
+        if stub == "LONG_FRONT" and inner and start0 != at(inner[0], -1):
+            inner = inner[1:]
+    else:
+        k = 0
+        while True:
+            d = at(effective_date, k)
+            if d >= maturity_date:
+                break
+            if d > effective_date:
+                inner.append(d)
+            k += 1
+        if stub == "LONG_BACK" and inner and maturity_date != at(inner[-1], 1):
+            inner = inner[:-1]
+    return inner + [maturity_date]
+
+
 # ── Main schedule generator ───────────────────────────────────
 
 def generate_schedule(
@@ -95,13 +194,18 @@ def generate_schedule(
     last_period_end:    Optional[date] = None,
     is_float:           bool          = False,
     calendar:           Optional[str] = None,
+    accrual_bdc:        Optional[str] = None,
+    roll_convention:    Optional[str] = None,
 ) -> List[CouponPeriod]:
     """
     Generate a list of CouponPeriod objects for a leg.
 
     Convention:
-      - Roll backward from maturity_date.
-      - period_end dates are unadjusted; payment_date applies BDC + lag.
+      - Roll backward from maturity_date, on its day of the month or on the roll convention's.
+      - period dates are unadjusted unless accrual_bdc names a convention; then every period date (the
+        effective and the maturity date with them, as QuantLib's Schedule does) is moved to a business day
+        of the leg's calendar and the accrual is counted between the moved dates.
+      - payment_date applies BDC + lag to the unadjusted period end.
       - fixing_date for float legs = 2 business days before period_start.
     """
     freq_upper = (frequency or "QUARTERLY").upper().replace("-", "_").replace(" ", "_")
@@ -109,12 +213,16 @@ def generate_schedule(
     # adjustment always used New York and the lag and fixing date counted weekdays only, so a lag across
     # Thanksgiving, or a EUR leg on a TARGET holiday, paid on a holiday. Callers pass the leg's calendar.
     cal = calendar or "NEW_YORK"
+    accr = normalise_accrual_bdc(accrual_bdc)
+    roll = normalise_roll(roll_convention)
+    adj = (lambda d: d) if accr == "UNADJUSTED" else (lambda d: apply_bdc(d, accr, cal))
 
     # Zero coupon — single period
     if freq_upper in ("ZERO", "ZERO_COUPON", "ZEROCOUPON", "BULLET"):
         start = first_period_start or effective_date
         end   = last_period_end or maturity_date
         pay   = _add_lag(apply_bdc(end, bdc, cal), payment_lag, cal)
+        start, end = adj(start), adj(end)
         fix   = _fixing_date(start, cal) if is_float else None
         return [CouponPeriod(
             period_start=start,
@@ -147,7 +255,11 @@ def generate_schedule(
     if stub not in ("SHORT_FRONT", "LONG_FRONT", "SHORT_BACK", "LONG_BACK"):
         raise ValueError(f"Unknown stub_type: {stub_type!r}")
     start0 = first_period_start or effective_date
-    if stub in ("SHORT_FRONT", "LONG_FRONT") or last_period_end:
+    if roll:
+        if first_period_start or last_period_end:
+            raise ValueError("a roll convention and explicit stub dates are not combined: state one or the other")
+        end_dates = _rolled_end_dates(effective_date, maturity_date, _months(delta), roll, stub, start0)
+    elif stub in ("SHORT_FRONT", "LONG_FRONT") or last_period_end:
         anchor = last_period_end if (last_period_end and last_period_end < maturity_date) else maturity_date
         end_dates = [maturity_date] if anchor != maturity_date else []
         end_dates.append(anchor)
@@ -185,6 +297,9 @@ def generate_schedule(
         if s >= e:
             continue
         pay = _add_lag(apply_bdc(e, bdc, cal), payment_lag, cal)
+        s, e = adj(s), adj(e)
+        if s >= e:                          # an odd period of a day or two that the adjustment closes
+            continue
         fix = _fixing_date(s, cal) if is_float else None
         periods.append(CouponPeriod(
             period_start=s,

@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from middleware.auth import verify_token
 from pricing.calendars import add_business_days, next_business_day, ccy_to_calendar
-from pricing.schedule import generate_schedule
+from pricing.schedule import generate_schedule, normalise_accrual_bdc, normalise_roll
 
 router = APIRouter(prefix="/api/schedules", tags=["schedules"])
 
@@ -47,6 +47,8 @@ class LegPreviewRequest(BaseModel):
     notional:          float = 10_000_000
     payment_lag:       int = 0
     stub_type:         str = 'SHORT_FRONT'
+    accrual_bdc:       Optional[str] = None      # the convention the period dates themselves take; left out, unadjusted
+    roll_convention:   Optional[str] = None      # a day 1 to 30, EOM or IMM; left out, the anchor date's own day
 
 class SchedulePreviewRequest(BaseModel):
     trade_date:      str
@@ -106,16 +108,22 @@ async def preview_schedule(req: SchedulePreviewRequest, user: dict = Depends(ver
     # Generate leg schedules
     leg_previews = []
     for leg_req in req.legs:
-        periods = generate_schedule(
-            effective_date=eff, maturity_date=mat,
-            frequency=leg_req.payment_frequency,
-            day_count=leg_req.day_count,
-            notional=Decimal(str(leg_req.notional)),
-            bdc=leg_req.bdc,
-            payment_lag=leg_req.payment_lag,
-            stub_type=leg_req.stub_type,
-            is_float=(leg_req.leg_type.upper() == 'FLOAT'),
-        )
+        try:
+            periods = generate_schedule(
+                effective_date=eff, maturity_date=mat,
+                frequency=leg_req.payment_frequency,
+                day_count=leg_req.day_count,
+                notional=Decimal(str(leg_req.notional)),
+                bdc=leg_req.bdc,
+                payment_lag=leg_req.payment_lag,
+                stub_type=leg_req.stub_type,
+                is_float=(leg_req.leg_type.upper() == 'FLOAT'),
+                calendar=leg_req.calendar or calendar,       # the leg's own; until 0.68.0 the preview rolled every leg on New York
+                accrual_bdc=normalise_accrual_bdc(leg_req.accrual_bdc),
+                roll_convention=normalise_roll(leg_req.roll_convention),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
         leg_previews.append(LegPreview(
             leg_type=leg_req.leg_type,
             period_count=len(periods),
