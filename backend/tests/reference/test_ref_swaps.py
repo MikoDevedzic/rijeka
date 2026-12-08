@@ -317,7 +317,7 @@ def schedule_rows() -> list[Row]:
         q = [pd_(d) for d in _ql_schedule(lg, FED, ACCRUAL[lg.get("accrual_bdc")])]
         theirs = list(zip(q[:-1], q[1:]))
         differ = len(set(mine) ^ set(theirs))
-        rows.append(Row("IRS", name, f"accrual periods that differ from QuantLib's Schedule ({len(theirs)} periods)", differ, 0, "periods", 0,
+        rows.append(Row("IRS", f"{name} ({len(theirs)} periods)", "accrual periods that differ from QuantLib's Schedule", differ, 0, "periods", 0,
                         extra={"rijeka": [f"{a}..{b}" for a, b in mine[:2] + mine[-2:]], "quantlib": [f"{a}..{b}" for a, b in theirs[:2] + theirs[-2:]]}))
         r = _rijeka(legs)
         rows.append(Row("IRS", name, "NPV, replica", r.npv, ql_swap(legs, h).NPV(), "bp of notional", 1e-6, scale=1e4 / N))

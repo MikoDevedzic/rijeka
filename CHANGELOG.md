@@ -5,9 +5,9 @@ methodology document carries its own version (v1.51). Commits on `main` are the 
 
 ## 0.68.0 · 8 December 2026
 
-**The rates ticket follows the dates a desk types, and a leg can be on more than one financial centre.** Two of
-four points from a practitioner's reading of the ticket, credited to Noel Grima; the other two (the business day
-convention of accrual dates, and a roll day away from the effective date) follow.
+**The rates ticket follows the dates a desk types, a leg can be on more than one financial centre, and a swap
+states its roll day and the convention of its accrual dates.** The four points of a practitioner's reading of the
+ticket, credited to Noel Grima.
 
 - **The tenor is the one the two dates make.** A maturity typed off a tenor reads CUSTOM with its length
   (`CUSTOM · 4Y 7M 12D`); one typed onto a tenor reads that tenor, the list's or another whole one (four years
@@ -29,12 +29,40 @@ convention of accrual dates, and a roll day away from the effective date) follow
   not fit it. The engine could already join calendars; the ticket could not ask for it. Found while testing it:
   a join sent with spaces around the plus named no centre, so the days were weekends only and a leg rolled on
   its currency's calendar alone. It is read correctly now, wherever a calendar is read.
+- **A roll day away from the effective date.** A swap's ROLL DAY is a day of the month (1 to 30), the month's
+  end or IMM (the third Wednesday). The periods then end on that day, counted in whole periods from the maturity's
+  month, or from the effective date's when the stub is at the back. A swap from 11 January rolling on the 15th
+  has a first period to the 15th; an effective date or a maturity that is not on a roll date leaves an odd period
+  at that end, and the ticket does not move the date. Left at `—`, the periods are counted back from the maturity
+  as before.
+- **The stub is a field.** Short or long, at the front or the back: the ticket sent a short front stub and showed
+  nothing. A long stub joins the odd period to the one beside it.
+- **The business day convention of the accrual dates.** ACCRUAL BDC is UNADJUSTED as before, or a convention
+  (modified following, following, preceding): every period date, the effective date and the maturity included,
+  is then moved to a business day on the leg's own calendar, interest accrues between the moved dates and a
+  floating rate fixes two business days before the moved start. Payment dates are made from the unmoved period
+  ends, as before, so they do not change. DETAILS and CASHFLOWS list the dates; the three terms are in the
+  ticket's words above the schedule, on the booked legs, in the signed record and on the paper confirmation.
+- **No figure moves unless a swap states one of them.** A leg that states neither is scheduled as before, and
+  its signed record is the same byte for byte: the two terms are written into a record only where they are
+  stated, as an option's style is. The default stays unadjusted period dates, which is not how a USD SOFR swap
+  is usually dealt (adjusted, modified following); changing the default would move every swap and has not been
+  done.
+- **Found on the way and mended:** DETAILS listed a leg's payment dates on New York's calendar whatever centre
+  the leg was on; it now sends the leg's own.
 - **Checked by** five joins against QuantLib's joint calendar over three years with no day missing or extra
-  (`tests/reference/test_ref_calendars.py`), `tests/test_joined_calendar.py`, `product-defaults.test.js` and the
-  journey `e2e/ticket-conventions.spec.js`. Methodology v1.51. No migration.
+  (`tests/reference/test_ref_calendars.py`); fourteen schedules under a roll or an accrual convention, every
+  period's dates against QuantLib's `Schedule` with none differing and the leg's value on them to 1e-6 bp
+  (`tests/reference/test_ref_swaps.py`); `tests/test_schedule_conventions.py`, `tests/test_joined_calendar.py`,
+  `product-defaults.test.js`, `booking.test.js`, `paper-confirmation.test.js` and the journeys in
+  `e2e/ticket-conventions.spec.js`. Methodology v1.51. No migration: the two terms are kept in a booked leg's
+  terms.
 - **Not done:** a calendar name that is no centre's is still not refused by the API (the leg rolls on its
   currency's calendar); the ticket lists seven centres; typed dates that make the tenor the field already shows
-  are made again only by choosing another tenor first.
+  are made again only by choosing another tenor first; the roll day, stub and accrual convention are on the swap
+  ticket only (not on a swaption's, cap's, floor's or collar's), apply to both legs, and are not offered on the
+  amend screen; a roll convention and typed stub dates are refused together; the making of the dates has a
+  QuantLib comparison and no workbook of its own.
 
 ## 0.67.2 · 25 November 2026
 
