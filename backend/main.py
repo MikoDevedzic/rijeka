@@ -71,6 +71,16 @@ app = FastAPI(
     version=VERSION,
 )
 
+from pricing.schedule import ScheduleError  # noqa: E402
+
+
+@app.exception_handler(ScheduleError)
+async def _schedule_refused(_request, exc):
+    """Terms that make no schedule (pricing/schedule.py), raised in a route that does not catch them itself: the
+    caller's to mend, so 422 with the reason and not a fault in the log."""
+    return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
 class _UnhandledToJson:
     """An exception no route handles becomes a JSON 500 here, inside the CORS layer, so the browser
     sees an error with a message instead of a blocked response it reports as a lost connection.

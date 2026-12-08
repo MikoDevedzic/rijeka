@@ -5,9 +5,9 @@ from decimal import Decimal
 
 import pytest
 
-from api.routes._leg_defaults import clean_schedule_terms
+from api.routes._leg_defaults import checked_schedule_terms, clean_schedule_terms
 from chain.canonical import canonical_payload, trade_hash
-from pricing.schedule import generate_schedule, normalise_accrual_bdc, normalise_roll, roll_date, schedule_terms
+from pricing.schedule import ScheduleError, generate_schedule, normalise_accrual_bdc, normalise_roll, roll_date, schedule_terms
 from tests.test_chain_confirmation import CP, OWN, _legs, _trade
 
 ONE = Decimal("1")
@@ -78,6 +78,68 @@ def test_a_roll_day_leaves_an_odd_period_at_each_end_the_dates_are_not_on():
     assert long[0][:2] == (date(2026, 12, 10), date(2027, 3, 15)) and long[-1][:2] == (date(2031, 9, 15), date(2031, 12, 15))
 
 
+def _ends(**kw):
+    return [e.isoformat() for _s, e, _p in _periods(**kw)]
+
+
+def test_the_odd_periods_are_where_a_hand_puts_them():
+    """Dates written out by hand from the rule (the roll dates of the anchor's month and of each whole period from
+    it, strictly between the two dates; a long stub joins the odd period at its own end to its neighbour). QuantLib's
+    Schedule is given an odd period's boundary as an input (tests/reference), so this is the check of the boundary."""
+    back = dict(effective_date=date(2027, 1, 11), maturity_date=date(2028, 1, 20), frequency="QUARTERLY", roll_convention="15")
+    assert _ends(**back, stub_type="SHORT_BACK") == ["2027-01-15", "2027-04-15", "2027-07-15", "2027-10-15", "2028-01-15", "2028-01-20"]
+    assert _ends(**back, stub_type="LONG_BACK") == ["2027-01-15", "2027-04-15", "2027-07-15", "2027-10-15", "2028-01-20"]
+    # the months are counted from the maturity's for a front stub: January again here, and the first period is odd
+    assert _ends(**back, stub_type="SHORT_FRONT") == ["2027-01-15", "2027-04-15", "2027-07-15", "2027-10-15", "2028-01-15", "2028-01-20"]
+    assert _ends(**back, stub_type="LONG_FRONT") == ["2027-04-15", "2027-07-15", "2027-10-15", "2028-01-15", "2028-01-20"]
+    # a maturity in another month of the cycle moves the months with it: front from February, back from January
+    feb = dict(effective_date=date(2027, 1, 11), maturity_date=date(2028, 2, 20), frequency="QUARTERLY", roll_convention="15")
+    assert _ends(**feb) == ["2027-02-15", "2027-05-15", "2027-08-15", "2027-11-15", "2028-02-15", "2028-02-20"]
+    assert _ends(**feb, stub_type="SHORT_BACK") == ["2027-01-15", "2027-04-15", "2027-07-15", "2027-10-15", "2028-01-15", "2028-02-20"]
+
+
+def test_month_end_the_thirtieth_and_imm_by_hand():
+    assert _ends(effective_date=date(2027, 2, 28), maturity_date=date(2028, 2, 29), frequency="QUARTERLY", roll_convention="EOM") == [
+        "2027-05-31", "2027-08-31", "2027-11-30", "2028-02-29"]
+    assert _ends(effective_date=date(2027, 1, 30), maturity_date=date(2027, 4, 30), frequency="MONTHLY", roll_convention="30") == [
+        "2027-02-28", "2027-03-30", "2027-04-30"]
+    # IMM is the third Wednesday of the leg's own roll months (here February, May, August, November: counted from the
+    # maturity's month), not of March, June, September and December only
+    assert _ends(effective_date=date(2027, 1, 5), maturity_date=date(2028, 2, 15), frequency="QUARTERLY", roll_convention="IMM") == [
+        "2027-02-17", "2027-05-19", "2027-08-18", "2027-11-17", "2028-02-15"]
+
+
+def test_terms_that_make_no_schedule_are_refused_and_not_valued_at_nothing():
+    # Saturday 2 to Sunday 3 January 2027: preceding moves both to Thursday 31 December (the 1st is a holiday)
+    weekend = dict(effective_date=date(2027, 1, 2), maturity_date=date(2027, 1, 3))
+    for freq in ("QUARTERLY", "ZERO_COUPON"):
+        assert len(_periods(**weekend, frequency=freq)) == 1, "with no convention the leg is the one period it was"
+        with pytest.raises(ScheduleError, match="leaves no period"):
+            _periods(**weekend, frequency=freq, accrual_bdc="PRECEDING")
+    # a zero-coupon leg has one period: a roll day places no date on it (and such a leg does not store one, below)
+    zero = dict(effective_date=date(2027, 1, 5), maturity_date=date(2029, 6, 30), frequency="ZERO_COUPON")
+    assert _periods(**zero, roll_convention="15") == _periods(**zero)
+    assert issubclass(ScheduleError, ValueError)
+
+
+def test_a_leg_about_to_be_stored_is_cleaned_and_its_schedule_made_once():
+    leg = {"effective_date": "2027-01-11", "maturity_date": date(2032, 1, 15), "payment_frequency": "QUARTERLY", "day_count": "ACT/360",
+           "currency": "USD", "stub_type": "LONG_FRONT", "terms": {"custom_cashflows": [], "roll_convention": 15, "accrual_bdc": "mod following"}}
+    assert checked_schedule_terms(leg) == {"custom_cashflows": [], "roll_convention": "15", "accrual_bdc": "MOD_FOLLOWING"}
+    assert checked_schedule_terms({**leg, "payment_frequency": "ZERO_COUPON"}) == {"custom_cashflows": [], "accrual_bdc": "MOD_FOLLOWING"}
+    with pytest.raises(ValueError, match="leaves no period"):
+        checked_schedule_terms({**leg, "effective_date": "2027-01-02", "maturity_date": "2027-01-03", "terms": {"accrual_bdc": "PRECEDING"}})
+    with pytest.raises(ValueError, match="Unknown accrual_bdc"):
+        checked_schedule_terms({**leg, "terms": {"accrual_bdc": "FOO"}})
+    # a leg that states neither is not scheduled here: whatever else it holds, it is the leg it was
+    assert checked_schedule_terms({"payment_frequency": "NOT A FREQUENCY", "effective_date": "2027-01-02", "maturity_date": "2027-01-03",
+                                   "terms": {"accrual_bdc": "unadjusted", "note": "x"}}) == {"note": "x"}
+
+    class Row:                      # a stored row is read by attribute
+        effective_date, maturity_date, payment_frequency, terms = date(2027, 1, 11), date(2032, 1, 15), "ANNUAL", {"roll_convention": "31"}
+    assert checked_schedule_terms(Row()) == {"roll_convention": "EOM"}
+
+
 def test_dates_already_on_the_roll_day_make_the_schedule_they_made_before():
     base = dict(effective_date=date(2026, 12, 15), maturity_date=date(2031, 12, 15), frequency="SEMI_ANNUAL")
     assert _periods(**base) == _periods(**base, roll_convention="15")
@@ -143,7 +205,7 @@ def test_the_record_states_a_leg_s_conventions_and_they_change_its_hash():
     assert len({base, trade_hash(p), trade_hash(only_roll)}) == 3
 
 
-@pytest.mark.parametrize("terms", [{"accrual_bdc": "NEAREST"}, {"roll_convention": "31"}, {"roll_convention": 15}, {"roll_convention": "eom"}])
+@pytest.mark.parametrize("terms", [{"accrual_bdc": "NEAREST"}, {"roll_convention": "31"}, {"roll_convention": 15}, {"roll_convention": "eom"}, {"roll_convention": "15\n"}])
 def test_the_record_refuses_a_convention_it_cannot_read(terms):
     with pytest.raises(ValueError):
         canonical_payload(_trade(), _with_terms(**terms), OWN, CP, version=2)

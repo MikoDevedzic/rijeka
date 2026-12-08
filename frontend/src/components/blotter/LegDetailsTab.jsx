@@ -28,9 +28,11 @@ const C = {
 
 const S = {
   root:{ flex:1, overflowY:'auto', padding:'12px 16px', display:'flex', flexDirection:'column', gap:'10px', fontFamily:'var(--sans)' },
-  banner:{ display:'flex', alignItems:'center', gap:'10px', background:C.panel, border:'1px solid '+C.border, borderRadius:'3px', padding:'7px 14px' },
+  banner:{ display:'flex', alignItems:'center', flexWrap:'wrap', gap:'10px', rowGap:'4px', background:C.panel, border:'1px solid '+C.border, borderRadius:'3px', padding:'7px 14px' },
   structLbl:{ fontSize:'12px', color:C.muted, letterSpacing:'0.08em' },
   structVal:{ fontSize:'13px', color:C.accent, fontFamily:'var(--mono)', fontWeight:600 },
+  // the schedule's terms in words: the interface face in the text colour (brass is not a typed value's: docs/design.md)
+  schedVal:{ fontSize:'12px', color:C.text, letterSpacing:'0.04em' },
   zcWrap:{ marginLeft:'auto', display:'flex', alignItems:'center', gap:'6px', cursor:'pointer', fontSize:'12px', color:C.muted, letterSpacing:'0.07em' },
   zcBox:(on)=>({ width:'13px', height:'13px', border:'1px solid '+(on?C.accent:'var(--border-hi)'), borderRadius:'2px', background:on?'rgba(217,178,92,0.15)':'transparent', display:'flex', alignItems:'center', justifyContent:'center', fontSize: '12px', color:C.accent }),
   grid:{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'10px' },
@@ -362,7 +364,7 @@ export default function LegDetailsTab({
         <span style={S.structVal}>{structLabel}</span>
         {scheduleWords && <>
           <span style={S.structLbl}>SCHEDULE</span>
-          <span style={S.structVal} data-testid="details-schedule-terms">{scheduleWords}</span>
+          <span style={S.schedVal} data-testid="details-schedule-terms">{scheduleWords}</span>
         </>}
         <div style={S.zcWrap} onClick={()=>{ if (!locked) setZcToggle(v=>!v) }}>
           <div style={S.zcBox(zcToggle)}>{zcToggle?'v':''}</div>

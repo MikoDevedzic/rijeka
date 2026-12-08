@@ -42,6 +42,7 @@ from pricing.curve import Curve
 from pricing.greeks import compute_greeks
 from pricing import fixings as _fixings
 from pricing.ir_swap import price_swap, price_leg
+from pricing.schedule import ScheduleError
 from pricing.swaption import price_swaption, _N
 from pricing.bermudan_swaption import price_bermudan_swaption_hw1f  # Sprint 13A/B
 
@@ -726,6 +727,8 @@ def price_trade(
         result = price_swap(
             trade_id=str(trade.id), legs=legs, curves=curves, valuation_date=val_date, fixing_lookup=fixing_lookup
         )
+    except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise internal(500, "Pricing error", exc)
     if getattr(result, "error", None):
@@ -954,6 +957,8 @@ def price_preview(
             valuation_date=val_date,
             fixing_lookup=fixing_lookup,
         )
+    except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise internal(500, "Pricing error", exc)
 
@@ -1402,6 +1407,8 @@ def _price_swaption_held(req: SwaptionRequest, db: Session, user: dict) -> dict:
             result = price_swaption(**terms, vol_bp=req.vol_bp, discount_curve=curve, db=db)
     except HTTPException:
         raise
+    except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise internal(500, "Pricing error", exc)
 
@@ -1535,6 +1542,8 @@ def generate_cashflows(
         result = price_swap(
             trade_id=str(trade.id), legs=legs, curves=curves, valuation_date=val_date, fixing_lookup=fixing_lookup
         )
+    except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+        raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise internal(500, "Schedule generation error", exc)
 
@@ -1735,6 +1744,8 @@ def _cap_like(req: CapFloorRequest, kind: str, db: Session, user: dict) -> dict:
         try:
             result = price_swap(trade_id="cap", legs=[priced_leg], curves={disc_id: on_curve}, valuation_date=val_date,
                                 fixing_lookup=fixing_lookup)
+        except ScheduleError as exc:          # terms that make no schedule: the caller's to mend, not a fault
+            raise HTTPException(status_code=422, detail=str(exc))
         except Exception as exc:
             raise internal(500, "Pricing error", exc)
         if result.error or not result.legs:

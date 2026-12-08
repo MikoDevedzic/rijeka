@@ -392,7 +392,7 @@ export function SwapTermsBody({ state, update, underlying = false }) {
         <Row cols={7}>
           <Field label="ROLL DAY">
             <select style={selStyle} value={sched.roll_convention || ''} data-testid="rates-roll"
-                    title="The day of the month the regular period dates fall on. \u2014: the dates' own day. EOM: the last day of the month. IMM: the third Wednesday."
+                    title="The day of the month the regular period dates fall on. DATES' DAY: the day of the maturity (of the effective date with a back stub). EOM: the last day of the month. IMM: the third Wednesday of the month."
                     onChange={e => update({ rollConv: e.target.value })}>
               {ROLL_CHOICES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>

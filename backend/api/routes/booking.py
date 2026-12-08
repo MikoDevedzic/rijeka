@@ -165,8 +165,8 @@ class LegInput(BaseModel):
     @model_validator(mode="after")
     def validate_schedule_terms(self):
         """`terms.accrual_bdc` and `terms.roll_convention` (0.68.0): one spelling, a default not stored."""
-        from api.routes._leg_defaults import clean_schedule_terms
-        self.terms = clean_schedule_terms(self.terms, self.first_period_start, self.last_period_end)
+        from api.routes._leg_defaults import checked_schedule_terms
+        self.terms = checked_schedule_terms(self)
         return self
 
     @model_validator(mode="after")

@@ -464,3 +464,16 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   spaces (`NEW_YORK + LONDON`) was mended in `parts()` and its two siblings, `leg_calendar` and `joint`, still
   turned the spaces into underscores before splitting; the independent review found them. Search for every place
   that parses the value, and give each a test with the awkward spelling.
+- A new term in a stored field is checked at every writer of that field, and a value the readers cannot take is
+  refused with words, not left to stop a valuation. A leg's roll and accrual conventions (0.68.0) were cleaned where
+  a leg is booked and created; the leg's update route and the amendment wrote `terms` as sent, and a value the
+  pricer could not read would have stopped every valuation of the trade. The standing rule says every writer of the
+  table: list them (grep the column's assignments) before the first test, and raise an error the routes answer as
+  422, never one that reaches the fault log.
+- A default kept in a prop becomes a fact the day something starts sending it. DETAILS was given a leg's calendar
+  "or New York" for years and sent neither; once it sent the calendar, a euro swap's dates were listed on New
+  York's holidays. Before sending a value that was not sent before, read where it is defaulted on the way.
+- A reference library checks only what it computes. Where the test hands it part of the answer (an odd period's
+  boundary given to QuantLib's schedule as its first date), say so in the methodology and the inventory, and check
+  that part another way (dates written out by hand); and try the inputs that make nothing (two dates a weekend
+  apart left a leg with no period, valued at zero without a word).

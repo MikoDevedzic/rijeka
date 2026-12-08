@@ -31,7 +31,9 @@ export const FREQ_PER_YEAR = { MONTHLY: 12, QUARTERLY: 4, SEMI_ANNUAL: 2, ANNUAL
 // goes and whether it is short or long. ACCRUAL BDC: the convention the period dates themselves take (UNADJUSTED,
 // as before: the accrual runs to the calendar date and only the payment moves). The API reads the same spellings
 // (pricing/schedule.py); one choice for the swap, carried by both legs, each on its own calendar.
-export const ROLL_CHOICES = [{ value: '', label: '\u2014' },
+// no roll day: the regular dates fall on the day of the date they are counted from (the maturity's, or the
+// effective date's with a back stub). Named, as the two fields beside it name their defaults.
+export const ROLL_CHOICES = [{ value: '', label: "DATES' DAY" },
   ...Array.from({ length: 30 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
   { value: 'EOM', label: 'EOM' }, { value: 'IMM', label: 'IMM' }]
 export const STUB_CHOICES = ['SHORT_FRONT', 'LONG_FRONT', 'SHORT_BACK', 'LONG_BACK']

@@ -97,6 +97,13 @@ _FREQ = {
 # default and what every leg booked before 0.68.0 has, accrues to the calendar dates and moves only the payment.
 
 BDCS = ("UNADJUSTED", "FOLLOWING", "MOD_FOLLOWING", "PRECEDING", "MOD_PRECEDING")
+ZERO_COUPON_FREQS = ("ZERO", "ZERO_COUPON", "ZEROCOUPON", "BULLET")
+
+
+class ScheduleError(ValueError):
+    """Terms that make no schedule: a roll convention with explicit stub dates, or an accrual convention that
+    leaves no period between the two dates. The routes answer it as 422, not as a fault."""
+
 STUBS = ("SHORT_FRONT", "LONG_FRONT", "SHORT_BACK", "LONG_BACK")
 
 
@@ -218,10 +225,14 @@ def generate_schedule(
     adj = (lambda d: d) if accr == "UNADJUSTED" else (lambda d: apply_bdc(d, accr, cal))
 
     # Zero coupon — single period
-    if freq_upper in ("ZERO", "ZERO_COUPON", "ZEROCOUPON", "BULLET"):
+    # (a roll convention names the day regular period dates fall on: a single period has none, so it is not read
+    # here, and a stored zero-coupon leg never holds one: api/routes/_leg_defaults.clean_schedule_terms)
+    if freq_upper in ZERO_COUPON_FREQS:
         start = first_period_start or effective_date
         end   = last_period_end or maturity_date
         pay   = _add_lag(apply_bdc(end, bdc, cal), payment_lag, cal)
+        if accr != "UNADJUSTED" and adj(start) >= adj(end) and start < end:
+            raise ScheduleError(_NO_PERIOD)
         start, end = adj(start), adj(end)
         fix   = _fixing_date(start, cal) if is_float else None
         return [CouponPeriod(
@@ -257,7 +268,7 @@ def generate_schedule(
     start0 = first_period_start or effective_date
     if roll:
         if first_period_start or last_period_end:
-            raise ValueError("a roll convention and explicit stub dates are not combined: state one or the other")
+            raise ScheduleError("a roll convention and explicit stub dates are not combined: state one or the other")
         end_dates = _rolled_end_dates(effective_date, maturity_date, _months(delta), roll, stub, start0)
     elif stub in ("SHORT_FRONT", "LONG_FRONT") or last_period_end:
         anchor = last_period_end if (last_period_end and last_period_end < maturity_date) else maturity_date
@@ -310,7 +321,13 @@ def generate_schedule(
             notional=notional,
         ))
 
+    # the adjustment closed every period (two dates a weekend apart): the leg would be valued at nothing, in silence
+    if not periods and accr != "UNADJUSTED" and start0 < (last_period_end or maturity_date):
+        raise ScheduleError(_NO_PERIOD)
     return periods
+
+
+_NO_PERIOD = "the accrual convention leaves no period between the effective date and the maturity: both fall on one business day"
 
 
 def _add_lag(d: date, lag: int, calendar: str = "NEW_YORK") -> date:

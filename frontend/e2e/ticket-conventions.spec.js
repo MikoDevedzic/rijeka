@@ -154,7 +154,7 @@ test('a swap rolls on a chosen day with a long first period and adjusted accrual
   const roll = win.getByTestId('rates-roll'), stub = win.getByTestId('rates-stub'), accrual = win.getByTestId('rates-accrual-bdc')
   // as every ticket was before: the dates' own day, a short first period, unadjusted accrual dates
   await expect(roll).toHaveValue('')
-  await expect(roll.locator('option:checked')).toHaveText('—')
+  await expect(roll.locator('option:checked'), 'the default is named, as the stub and the accrual convention beside it are').toHaveText("DATES' DAY")
   await expect(stub).toHaveValue('SHORT_FRONT')
   await expect(accrual).toHaveValue('UNADJUSTED')
   await eff.fill('2027-01-11')
@@ -192,7 +192,9 @@ test('a swap rolls on a chosen day with a long first period and adjusted accrual
   await win.screenshot({ path: `${SHOTS}/conventions-schedule-terms.png` })
 
   // DETAILS says the three and lists the periods the ticket priced
+  const listed = app.waitForRequest(r => r.url().endsWith('/price/preview') && r.method() === 'POST')
   await win.getByRole('button', { name: 'DETAILS', exact: true }).click()
+  expect((await listed).postDataJSON().legs.map(l => l.payment_calendar), 'DETAILS lists the dates on the calendar the ticket priced each leg on, and names none the leg does not have').toEqual(sent.legs.map(l => l.payment_calendar))
   await expect(win.getByTestId('details-schedule-terms')).toHaveText('ROLLS ON THE 15TH · LONG FRONT STUB · ACCRUALS MOD FOLLOWING')
   await expect(win.locator('.ldt-legs'), 'the long first period, as priced').toContainText('2028-01-18')
   await expect(win.locator('.ldt-legs')).not.toContainText('2027-01-15')

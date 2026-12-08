@@ -142,13 +142,15 @@ export default function DetailsPanel({
       fixedPayFreq={state.fixedPayFreq || 'ANNUAL'}
       fixedDc={state.fixedDc || 'ACT/360'}
       fixedBdc={state.fixedBdc || 'MOD_FOLLOWING'}
-      fixedCal={state.fixedCal || 'NEW_YORK'}
+      // the leg's own calendar, or none: the API then rolls the leg on its currency's, as the pricer does (a
+      // New York default here listed a euro swap's dates on New York's holidays once DETAILS sent the calendar)
+      fixedCal={state.fixedCal || null}
 
       // Float leg conventions
       floatPayFreq={state.floatPayFreq || 'ANNUAL'}
       floatDc={state.floatDc || 'ACT/360'}
       floatBdc={state.floatBdc || 'MOD_FOLLOWING'}
-      floatCal={state.floatCal || 'NEW_YORK'}
+      floatCal={state.floatCal || null}
       // the schedule's own terms (the stub, the roll day, the accrual convention), as the ticket prices and books them
       scheduleTerms={scheduleTerms(state)}
       scheduleWords={productKey === 'IR_SWAP' ? scheduleWords(state) : null}

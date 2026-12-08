@@ -201,7 +201,7 @@ LEG_FIELDS_V2 = (
 # period dates, rolling on the anchor date's own day: every leg booked before) keeps the record shape above byte for
 # byte, so records confirmed before the two terms still verify; the keys appear only where a leg states them.
 _ACCRUAL_BDCS = ("FOLLOWING", "MOD_FOLLOWING", "PRECEDING", "MOD_PRECEDING")
-_ROLL = re.compile(r"^(?:[1-9]|[12]\d|30|EOM|IMM)$")
+_ROLL = re.compile(r"(?:[1-9]|[12]\d|30|EOM|IMM)")
 
 
 def _schedule_terms_v2(leg: Any) -> dict:
@@ -213,7 +213,7 @@ def _schedule_terms_v2(leg: Any) -> dict:
             raise ValueError(f"a leg's accrual_bdc must be UNADJUSTED or one of {', '.join(_ACCRUAL_BDCS)}, got {accr!r}")
         out["accrual_bdc"] = accr
     if roll not in (None, ""):
-        if not isinstance(roll, str) or not _ROLL.match(roll):
+        if not isinstance(roll, str) or not _ROLL.fullmatch(roll):
             raise ValueError(f"a leg's roll_convention must be a day 1 to 30, EOM or IMM, got {roll!r}")
         out["roll_convention"] = roll
     return out

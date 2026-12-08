@@ -43,17 +43,25 @@ ticket, credited to Noel Grima.
   floating rate fixes two business days before the moved start. Payment dates are made from the unmoved period
   ends, as before, so they do not change. DETAILS and CASHFLOWS list the dates; the three terms are in the
   ticket's words above the schedule, on the booked legs, in the signed record and on the paper confirmation.
-- **No figure moves unless a swap states one of them.** A leg that states neither is scheduled as before, and
+- **No value moves unless a swap states one of them.** A leg that states neither is scheduled as before, and
   its signed record is the same byte for byte: the two terms are written into a record only where they are
   stated, as an option's style is. The default stays unadjusted period dates, which is not how a USD SOFR swap
   is usually dealt (adjusted, modified following); changing the default would move every swap and has not been
   done.
-- **Found on the way and mended:** DETAILS listed a leg's payment dates on New York's calendar whatever centre
-  the leg was on; it now sends the leg's own.
+- **Found on the way and mended:** DETAILS listed a leg's dates on its currency's calendar even where the leg
+  named another, and `POST /api/schedules/preview` listed every leg's on New York's. Each now uses the leg's own
+  calendar and, where it names none, its currency's, as the pricer does; a caller of that route who sent legs in
+  another currency sees those dates move. An edit of a leg and an amendment wrote a leg's `terms` as sent; they
+  now write the two conventions in one spelling or refuse them.
+- **Refused, with words:** a roll convention together with typed stub dates, and an accrual convention on dates so
+  close that it closes every period (a Saturday to the Sunday after), which would otherwise be valued at nothing.
+  A zero-coupon leg has one period: a roll day is not read on it and not kept in its booking or its record.
 - **Checked by** five joins against QuantLib's joint calendar over three years with no day missing or extra
   (`tests/reference/test_ref_calendars.py`); fourteen schedules under a roll or an accrual convention, every
   period's dates against QuantLib's `Schedule` with none differing and the leg's value on them to 1e-6 bp
-  (`tests/reference/test_ref_swaps.py`); `tests/test_schedule_conventions.py`, `tests/test_joined_calendar.py`,
+  (`tests/reference/test_ref_swaps.py`: QuantLib is told where an odd period ends, so that boundary and the long
+  stubs are checked against dates written out by hand); `tests/test_schedule_conventions.py`,
+  `tests/integration/test_schedule_terms.py`, `tests/test_joined_calendar.py`,
   `product-defaults.test.js`, `booking.test.js`, `paper-confirmation.test.js` and the journeys in
   `e2e/ticket-conventions.spec.js`. Methodology v1.51. No migration: the two terms are kept in a booked leg's
   terms.
@@ -61,8 +69,8 @@ ticket, credited to Noel Grima.
   currency's calendar); the ticket lists seven centres; typed dates that make the tenor the field already shows
   are made again only by choosing another tenor first; the roll day, stub and accrual convention are on the swap
   ticket only (not on a swaption's, cap's, floor's or collar's), apply to both legs, and are not offered on the
-  amend screen; a roll convention and typed stub dates are refused together; the making of the dates has a
-  QuantLib comparison and no workbook of its own.
+  amend screen; IMM is the third Wednesday of the leg's own roll months, not of March, June, September and
+  December only; the making of the dates has a QuantLib comparison and no workbook of its own.
 
 ## 0.67.2 · 25 November 2026
 
