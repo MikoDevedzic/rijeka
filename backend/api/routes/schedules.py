@@ -12,7 +12,7 @@ from dateutil.relativedelta import relativedelta
 from decimal import Decimal
 
 from middleware.auth import verify_token
-from pricing.calendars import add_business_days, next_business_day, ccy_to_calendar, index_calendar
+from pricing.calendars import add_business_days, next_business_day, ccy_to_calendar, leg_calendar, leg_fixing_calendar
 from pricing.schedule import generate_schedule, normalise_accrual_bdc, normalise_roll
 
 router = APIRouter(prefix="/api/schedules", tags=["schedules"])
@@ -44,6 +44,7 @@ class LegPreviewRequest(BaseModel):
     day_count:         str = 'ACT/360'
     bdc:               str = 'MOD_FOLLOWING'
     calendar:          Optional[str] = None
+    forecast_curve_id: Optional[str] = None      # the index a floating leg is projected on; left out, the currency's own
     notional:          float = 10_000_000
     payment_lag:       int = 0
     stub_type:         str = 'SHORT_FRONT'
@@ -108,6 +109,7 @@ async def preview_schedule(req: SchedulePreviewRequest, user: dict = Depends(ver
     # Generate leg schedules
     leg_previews = []
     for leg_req in req.legs:
+        as_leg = {'currency': ccy, 'payment_calendar': leg_req.calendar, 'forecast_curve_id': leg_req.forecast_curve_id}
         try:
             periods = generate_schedule(
                 effective_date=eff, maturity_date=mat,
@@ -118,9 +120,11 @@ async def preview_schedule(req: SchedulePreviewRequest, user: dict = Depends(ver
                 payment_lag=leg_req.payment_lag,
                 stub_type=leg_req.stub_type,
                 is_float=(leg_req.leg_type.upper() == 'FLOAT'),
-                calendar=leg_req.calendar or calendar,       # the leg's own; until 0.68.0 the preview rolled every leg on New York
-                # a floating leg's fixing dates on the days its index is published: a dollar leg's on SOFR's (0.68.1)
-                fixing_calendar=index_calendar(None, ccy, leg_req.calendar or calendar),
+                # the leg's own, read as the pricer reads it (a name that is no centre falls to the currency's);
+                # until 0.68.0 the preview rolled every leg on New York
+                calendar=leg_calendar(as_leg),
+                # a floating leg's fixing dates on the days its index is published, by the pricer's rule (0.68.1)
+                fixing_calendar=leg_fixing_calendar(as_leg),
                 accrual_bdc=normalise_accrual_bdc(leg_req.accrual_bdc),
                 roll_convention=normalise_roll(leg_req.roll_convention),
             )

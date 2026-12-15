@@ -44,17 +44,21 @@ leg's fixing dates are counted on the days SOFR is published.**
   each period, on SOFR's own days, whatever calendar its payments roll on; the reset ladder lists a SOFR reset on
   those days only (over Easter the Thursday's fixing counts for four days, and Good Friday is not listed).
 - **What that moves.** The fixing date shown on a cashflow and in the schedule preview, and the day a reset is
-  listed on. No value: a realised rate is looked up from the period's start, and the ladder's total is the same.
+  listed on. No value: a realised rate is looked up from the period's start. The ladder counts the same days in all; a
+  period's fixing 01 moves by a few thousandths of a percent (0.004 % over Easter 2027), since a rate that counts
+  for four days compounds once where it compounded twice.
   On a ten-year quarterly swap from 22 December 2026, two fixing dates move, each from Friday 18 June to Thursday
   17 June; its price is the same to the cent.
 - **Checked by** QuantLib's SOFR calendar, every weekday holiday from 2026 to the end of 2061, none missing and none
   extra, and the fixing date counted back from every calendar day of those years, none differing
   (`tests/reference/test_ref_calendars.py`); the days, the leg's rule, the swap and the ladder
   (`tests/test_fixing_calendar.py`).
-- **Not done.** The other currencies' fixing dates are counted on the leg's calendar, as before: their overnight
-  rates are published on their own centre's days, which is the leg's calendar unless the leg names another centre
-  or joins two. The securities market's days are a rule read from its past recommendations, which are made a year
-  or two ahead; an early close is not held. The other six centres are unchanged.
+- **Not done.** The other currencies' fixing dates are counted on the leg's calendar, as before. For the seven
+  centres held that is the rate's own centre, unless the leg names another or joins two. The currencies with no
+  calendar of their own here (Singapore dollar, Swedish and Norwegian krona and krone, New Zealand dollar, Hong
+  Kong dollar, Mexican peso) count on New York's days, which are not the days their rates are published. The
+  securities market's days are a rule read from its past recommendations, which are made a year or two ahead; an
+  early close is not held. The schedule preview and the reset ladder choose the calendar by the pricer's rule.
 
 ## 0.68.0 · 8 December 2026
 

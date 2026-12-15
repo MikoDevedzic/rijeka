@@ -137,5 +137,37 @@ def test_the_reset_ladder_lists_no_reset_on_a_day_with_no_sofr():
     assert as_before[GOOD_FRIDAY_2027] == 3 and as_before[date(2027, 3, 25)] == 1 and sum(as_before.values()) == 14
     # another index on the same dates keeps its currency's days
     legs["f"]["forecast_curve_id"] = "USD_LIBOR_3M"
-    other = {r["date"] for r in F.trade_resets(priced, legs, "USD_LIBOR_3M", date(2027, 3, 22), date(2027, 12, 31))}
-    assert GOOD_FRIDAY_2027 in other
+    other = F.trade_resets(priced, legs, "USD_LIBOR_3M", date(2027, 3, 22), date(2027, 12, 31))
+    assert GOOD_FRIDAY_2027 in {r["date"] for r in other}
+    # the days are the same fourteen; the fixing 01 is not quite, since a rate that counts for more days compounds
+    # less often: 0.004 % of the period's total here
+    new, old = sum(r["fixing01"] for r in rows), sum(r["fixing01"] for r in other)
+    assert new != old and abs(new / old - 1) < 1e-4
+
+
+def test_the_ladder_reads_the_index_as_the_pricer_does():
+    """From the leg's own curve, never the trade's: a euro leg that names none, on a trade whose curve is SOFR, resets
+    on TARGET's days; a dollar leg that names none fixes on SOFR's, whatever the trade's curve."""
+    cf = {"period_start": "2027-03-22", "period_end": "2027-04-05", "notional": 10_000_000, "dcf": 14 / 360, "df": 1.0, "rate": 0.036}
+    def listed(ccy, default):
+        priced = [{"leg_type": "FLOAT", "leg_id": "f", "currency": ccy, "direction": "RECEIVE", "cashflows": [cf]}]
+        return {r["date"] for r in F.trade_resets(priced, {"f": {"currency": ccy}}, default, date(2027, 3, 22), date(2027, 12, 31))}
+    assert date(2027, 3, 29) not in listed("EUR", "USD_SOFR") and GOOD_FRIDAY_2027 not in listed("EUR", "USD_SOFR")   # Easter Monday: TARGET
+    assert date(2027, 3, 29) in listed("USD", "USD_LIBOR_3M") and GOOD_FRIDAY_2027 not in listed("USD", "USD_LIBOR_3M")
+
+
+def test_the_preview_s_fixing_dates_are_the_pricer_s():
+    """The schedule preview names the leg's index and reads its calendars as the pricer does: a dollar leg on another
+    index fixes on its own calendar, and a calendar that is no centre falls to the currency's."""
+    import asyncio
+
+    from api.routes.schedules import LegPreviewRequest, SchedulePreviewRequest, preview_schedule
+
+    def first_fixing(**leg):
+        req = SchedulePreviewRequest(trade_date="2027-03-24", effective_date="2027-03-30", maturity_date="2028-03-30", currency="USD",
+                                     legs=[LegPreviewRequest(leg_type="FLOAT", payment_frequency="QUARTERLY", **leg)])
+        out = asyncio.run(preview_schedule(req, user={}))
+        return out.legs[0].cashflows[0].fixing_date, out.legs[0].cashflows[0].payment_date
+    assert first_fixing()[0] == "2027-03-25" and first_fixing(forecast_curve_id="USD_SOFR")[0] == "2027-03-25"
+    assert first_fixing(forecast_curve_id="USD_LIBOR_3M")[0] == "2027-03-26"
+    assert first_fixing(calendar="US_GOVT_SECURITIES") == first_fixing(calendar="NEW_YORK")

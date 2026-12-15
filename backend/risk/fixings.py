@@ -119,8 +119,9 @@ def trade_resets(priced_legs: list[dict], legs: dict[str, dict], default_index: 
             continue
         meta = legs.get(str(pl.get("leg_id"))) or {}
         index = str(meta.get("forecast_curve_id") or default_index or "").upper()
-        # the days the index is published (SOFR: US government securities business days), not the payment calendar's
-        cal = index_calendar(index, str(pl.get("currency") or meta.get("currency") or "USD"))
+        # the days the index is published (SOFR: US government securities business days), not the payment calendar's;
+        # the index read as the pricer reads it for a fixing date, from the leg's own curve and never the trade's
+        cal = index_calendar(meta.get("forecast_curve_id"), str(pl.get("currency") or meta.get("currency") or "USD"))
         lev = _number(meta.get("leverage"), 1.0) if meta.get("leverage") is not None else 1.0
         for cf in pl.get("cashflows") or []:
             if str(cf.get("cashflow_type") or "COUPON").upper() != "COUPON":
