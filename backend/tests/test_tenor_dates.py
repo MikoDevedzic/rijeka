@@ -142,7 +142,9 @@ def test_calendar_block_and_notes():
     b = TD.calendar_block("EURUSD", today)
     assert b["name"] == "NEW_YORK+TARGET" and b["weekend"] == ["SAT", "SUN"]
     # eleven years of holidays (three until 0.22.0): a date typed out to the ten-year tenor is rolled in the browser too
-    assert "2026-11-26" in b["holidays"] and "2027-12-24" in b["holidays"] and "2036-11-27" in b["holidays"]
+    assert "2026-11-26" in b["holidays"] and "2027-11-25" in b["holidays"] and "2036-11-27" in b["holidays"]
+    # Friday 24 Dec 2027 is not one: Christmas is a Saturday and Fedwire is open the Friday before (0.68.1)
+    assert "2027-12-24" not in b["holidays"] and "2027-07-05" in b["holidays"]
     assert "2029-11-09" < b["holidays"][-1] <= "2037-11-09"
     assert b["holidays"] == sorted(b["holidays"]) and all(date.fromisoformat(h).weekday() < 5 for h in b["holidays"])
     assert TD.calendar_block("BTCUSD", today)["name"] == "NEW_YORK"

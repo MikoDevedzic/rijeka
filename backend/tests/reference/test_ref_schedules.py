@@ -31,9 +31,9 @@ rule, two business days before the period's start, counted by QuantLib. A period
 with a roll convention or a long stub is left out by this file's rule alone: the one-call comparison covers that
 rule only for a leg with neither.
 
-New York is QuantLib's UnitedStates(Settlement): a holiday on a Saturday closes the Friday before, as Rijeka's
-calendar has it. (Fedwire, QuantLib's FederalReserve calendar, is open on those Fridays: 28 of them from 2026 to
-2061. The choice is stated in the model inventory.)"""
+New York is QuantLib's UnitedStates(FederalReserve), Fedwire's days, as Rijeka's calendar is since 0.68.1: the Friday
+before a holiday on a Saturday is a business day (28 of them from 2026 to 2061; before, both sides of this comparison
+closed it, on QuantLib's Settlement calendar)."""
 from __future__ import annotations
 
 import random

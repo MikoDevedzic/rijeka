@@ -2,7 +2,8 @@
 as a thirty-year swap dealt in 2030 reaches, which is the span tests/reference/test_ref_schedules.py draws from.
 
 Rijeka's calendars come from the `holidays` package at the financial centre's subdivision (England, Zurich, New South
-Wales), from a published rule (TARGET: ECB closing days; Toronto: the Canadian bank holidays), or from the national
+Wales), from the US federal list less the Fridays taken for a holiday on a Saturday (New York: Fedwire's days, against
+QuantLib's FederalReserve calendar), from a published rule (TARGET: ECB closing days; Toronto: the Canadian bank holidays), or from the national
 list plus the bank closures the list leaves out (Tokyo: 2 and 3 January, 31 December). QuantLib's are the market
 calendars its users price on. For each, every weekday QuantLib closes must be closed here (a missing holiday puts a
 settlement on a day the cash cannot move: Emmy found USDCHF spot on Good Friday, 9 Nov 2026), and every weekday
@@ -18,7 +19,7 @@ from tests.reference.refmarket import Row, assert_rows, pd_, qd
 
 START, END = date(2026, 1, 1), date(2061, 12, 31)
 QL_CALENDARS = {
-    "NEW_YORK": ql.UnitedStates(ql.UnitedStates.Settlement),
+    "NEW_YORK": ql.UnitedStates(ql.UnitedStates.FederalReserve),     # Fedwire; until 0.68.1 Settlement (a Saturday holiday closed the Friday)
     "TARGET": ql.TARGET(),
     "LONDON": ql.UnitedKingdom(ql.UnitedKingdom.Settlement),
     "ZURICH": ql.Switzerland(),

@@ -36,7 +36,12 @@ def _load(calendar: str, year: int) -> Set[date]:
     try:
         cal = calendar.upper().replace(' ','_')
         if cal == 'NEW_YORK':
-            hols = set(_holidays.US(years=year).keys())
+            # The days Fedwire and New York banks are closed (the Federal Reserve's holiday schedule, K.8): the US
+            # federal holidays, one on a Sunday taken on the Monday after, one on a Saturday not taken at all: the
+            # schedule says the Reserve Banks are open on the Friday before it.
+            # Until 0.68.1 the federal list was read as observed, which closes that Friday (18 June 2027, 24 and
+            # 31 December 2027: 28 Fridays from 2026 to 2061) and moved a payment off a day the cash moves on.
+            hols = {d for d, n in _holidays.US(years=year).items() if not _friday_for_a_saturday(d, n)}
         elif cal == 'TARGET':
             hols = set(target_holidays(year))
         elif cal == 'TORONTO':
@@ -57,6 +62,11 @@ def _load(calendar: str, year: int) -> Set[date]:
         pass
     _CACHE[key] = hols
     return hols
+
+def _friday_for_a_saturday(d: date, name) -> bool:
+    """A Friday the federal list holds only as the observed day of a holiday on the Saturday after."""
+    return d.weekday() == 4 and all("observed" in part.lower() for part in str(name).split(";"))
+
 
 def easter_sunday(year: int) -> date:
     """Western Easter by the anonymous Gregorian algorithm (Meeus/Jones/Butcher)."""

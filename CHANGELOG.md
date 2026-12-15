@@ -1,7 +1,31 @@
 # Changelog
 
 By date, newest first. The API reports its version and commit on `GET /api/ops/health`; the
-methodology document carries its own version (v1.51). Commits on `main` are the detail.
+methodology document carries its own version (v1.52). Commits on `main` are the detail.
+
+## 0.68.1 · 15 December 2026
+
+**New York's business days are Fedwire's: the Friday before a holiday on a Saturday is a business day.**
+
+- **What changed.** New York's calendar was the US federal holiday list as observed, which closes the Friday before
+  a holiday that falls on a Saturday. The Federal Reserve's holiday schedule (the Board's K.8 release) keeps the
+  Reserve Banks open on that Friday, so dollars move on it and a payment due then is paid then. The calendar now
+  holds the federal holidays on their own weekdays and the Monday after one on a Sunday, and not that Friday.
+- **Which days.** 28 Fridays from 2026 to 2061. The next are 18 June 2027, 24 and 31 December 2027 and
+  10 November 2028, the dates the schedule itself names.
+- **What moves.** A date that fell on one of them, on any product that counts New York's days: a swap's payment,
+  accrual or fixing date, a spot or value date of a dollar pair, a digital asset's dollar settlement. It was put
+  on the Monday after (or, at a month's end, the Thursday before) and now stays on the Friday. Four swaps built
+  to have such a date move by 0.002bp of notional at most; a swap with none does not move, and the first such Friday
+  ahead is 18 June 2027. A trade's stated dates are not rewritten, and a signed record, which holds the terms and
+  not the schedule, is the same byte for byte.
+- **Checked by** QuantLib's Federal Reserve calendar, every weekday holiday from 2026 to the end of 2061 with none
+  missing and none extra (`tests/reference/test_ref_calendars.py`; it was QuantLib's settlement calendar, which
+  closes those Fridays); the ten thousand generated schedules against QuantLib on that calendar, none differing
+  (`tests/reference/test_ref_schedules.py`); the Fridays and Mondays the schedule names
+  (`tests/test_new_york_calendar.py`). Methodology v1.52.
+- **Not done:** a compounded SOFR period's fixing dates are counted on the leg's calendar, as before, not on the
+  calendar SOFR is published on (which also closes Good Friday); the other six centres are unchanged.
 
 ## 0.68.0 · 8 December 2026
 
