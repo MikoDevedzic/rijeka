@@ -1,0 +1,223 @@
+"""The evidence card's contract (docs/evidence_cards.md): the rules that keep a card from claiming more than its
+evidence, each shown to bite, and every card run on its own check.
+"""
+from dataclasses import replace
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from evidence import CARDS, Card, Check, Level, Measurement, Proof, Run, Signoff, by_id, run, state
+from evidence.run import from_reference_row
+
+ROOT = Path(__file__).resolve().parents[2]
+GOOD = by_id("par-swap-reprices-its-quote")
+NOW = datetime(2026, 12, 15, tzinfo=timezone.utc)
+
+
+def _run(card, measurements, reference="QuantLib 1.44"):
+    return Run(card.id, NOW, "0.0.0", None, reference, "inputs", tuple(measurements))
+
+
+def _m(**over):
+    return replace(Measurement("case", "metric", 1.0, 1.0, 0.0, "bp", 0.1), **over)
+
+
+# ── the definitions ──────────────────────────────────────────────────────────────────────────────────────────────────
+def test_every_card_stands_and_ids_are_unique():
+    assert {c.id: c.problems() for c in CARDS if c.problems()} == {}
+    assert len({c.id for c in CARDS}) == len(CARDS)
+
+
+def test_every_level_but_proven_has_a_card_and_proven_is_empty_until_there_is_a_proof():
+    assert {c.level for c in CARDS} == {Level.BENCHMARKED, Level.CLOSED_FORM_CHECK, Level.MODEL_ASSUMPTION}
+
+
+def test_every_card_points_at_a_methodology_section_and_an_inventory_row_that_exist():
+    import json
+    sections = {str(s["n"]) for s in json.loads((ROOT / "frontend/src/components/docs/methodology/methodology.json").read_text())["sections"]}
+    models = [line.split("|")[1].strip() for line in (ROOT / "docs/model_inventory.md").read_text().splitlines() if line.startswith("| ")]
+    for c in CARDS:
+        assert c.methodology in sections, c.id
+        assert sum(m.startswith(c.inventory) for m in models) == 1, c.id
+        for path in c.module.split(", "):
+            assert (ROOT / "backend" / path).is_file(), (c.id, path)
+
+
+def test_a_card_holds_no_number_of_its_own():
+    """Tolerances and figures live with the check. The definition has nowhere to type one."""
+    numeric = {"tolerance", "tolerances", "result", "value", "measurements", "difference"}
+    assert not numeric & set(Card.__dataclass_fields__) and not numeric & set(Check.__dataclass_fields__)
+
+
+# ── the rules, each shown to bite ────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("claim", [
+    "This proves the swap is priced correctly.", "The price is proven against QuantLib.", "A theorem says the curve reprices.",
+    "The engine is guaranteed to match.", "The schedule is certified by QuantLib.",
+])
+def test_a_test_is_never_called_a_proof(claim):
+    for level in (Level.BENCHMARKED, Level.CLOSED_FORM_CHECK, Level.MODEL_ASSUMPTION):
+        assert any("not a proof" in p for p in replace(GOOD, level=level, claim=claim, rationale="why").problems())
+
+
+def test_the_same_word_is_caught_in_a_limit_an_input_and_a_measurement():
+    assert any("not a proof" in p for p in replace(GOOD, does_not_show=("It is not a proof of anything else.",)).problems())
+    assert any("not a proof" in p for p in replace(GOOD, check=replace(GOOD.check, inputs="Proved on the reference curve.")).problems())
+    assert any("not a proof" in p for p in _run(GOOD, [_m(note="proves the convention")]).problems(GOOD))
+
+
+def test_proven_needs_the_proof_and_only_proven_may_carry_one():
+    proof = Proof("par_swap_npv_zero", "A swap at its par rate has no value on any curve.", "Lean 4, Mathlib", "proofs/ParSwap.lean", "abc1234",
+                  "the engine is tested against the proved formula to 1e-9 of notional")
+    proven = replace(GOOD, level=Level.PROVEN, claim="A swap at its par rate is proven to have no value on any curve.", proof=proof)
+    assert proven.problems() == []
+    assert any("PROVEN needs a proof" in p for p in replace(proven, proof=None).problems())
+    assert any("PROVEN needs a proof" in p for p in replace(proven, proof=replace(proof, bridge="")).problems())
+    assert any("not PROVEN" in p for p in replace(GOOD, proof=proof).problems())
+
+
+def test_a_benchmark_names_what_it_was_compared_with_and_its_run_the_version():
+    assert any("does not name" in p for p in replace(GOOD, check=replace(GOOD.check, reference=None)).problems())
+    assert any("reference's version" in p for p in _run(GOOD, [_m()], reference="QuantLib").problems(GOOD))
+    assert any("reference's version" in p for p in _run(GOOD, [_m()], reference=None).problems(GOOD))
+    assert _run(GOOD, [_m()]).problems(GOOD) == []
+
+
+def test_a_check_is_required_where_the_level_rests_on_numbers_and_a_reason_where_it_rests_on_a_choice():
+    for level in (Level.BENCHMARKED, Level.CLOSED_FORM_CHECK):
+        assert any("needs a check" in p for p in replace(GOOD, level=level, check=None).problems())
+    assert any("does not say why" in p for p in replace(GOOD, level=Level.MODEL_ASSUMPTION, check=None).problems())
+    assert replace(GOOD, level=Level.MODEL_ASSUMPTION, check=None, rationale="Because it can be checked by hand.").problems() == []
+
+
+def test_every_card_says_what_it_does_not_show():
+    assert any("does not show" in p for p in replace(GOOD, does_not_show=()).problems())
+    assert any("does not show" in p for p in replace(GOOD, does_not_show=(" ",)).problems())
+
+
+@pytest.mark.parametrize("claim", ["Prices agree. And so do risks.", "No full stop", "", "Two\nlines."])
+def test_the_claim_is_one_plain_sentence(claim):
+    assert any("one plain sentence" in p for p in replace(GOOD, claim=claim).problems())
+
+
+@pytest.mark.parametrize("text, said", [("as Bloomberg shows", "names"), ("an estimate of SIMM", "names"), ("the swap's DV01", "IR01"),
+                                         ("PV01 of the leg", "IR01")])
+def test_public_wording(text, said):
+    assert any(said in p for p in replace(GOOD, does_not_show=(text,)).problems())
+    assert any(said in p for p in _run(GOOD, [_m(metric=text)]).problems(GOOD))
+
+
+def test_a_simulated_figure_carries_its_standard_error():
+    sim = replace(GOOD, check=replace(GOOD.check, simulated=True))
+    assert any("2 simulated figures without a standard error" in p for p in _run(sim, [_m(), _m(standard_error=0.0), _m(standard_error=0.2)]).problems(sim))
+    assert _run(sim, [_m(standard_error=0.2)]).problems(sim) == []
+    assert _run(GOOD, [_m()]).problems(GOOD) == []          # and is not asked of a figure that is not simulated
+
+
+def test_a_run_must_measure_something_in_a_unit_and_belong_to_its_card():
+    assert any("measured nothing" in p for p in _run(GOOD, []).problems(GOOD))
+    assert not _run(GOOD, []).passed
+    assert any("no unit" in p for p in _run(GOOD, [_m(unit="")]).problems(GOOD))
+    assert any("no unit" in p for p in _run(GOOD, [_m(tolerance=-1.0)]).problems(GOOD))
+    assert any("another card" in p for p in replace(_run(GOOD, [_m()]), card_id="other").problems(GOOD))
+
+
+def test_a_card_is_held_until_it_is_run_passes_and_its_tolerances_are_signed():
+    signed = replace(GOOD, check=replace(GOOD.check, tolerances_signed=Signoff("the owner", date(2026, 12, 15))))
+    ok, fail = _run(GOOD, [_m()]), _run(GOOD, [_m(difference=0.2)])
+    assert state(GOOD, ok) == ("HELD", ["the tolerances are not signed"])
+    assert state(signed) == ("HELD", ["the check has not been run"])
+    assert state(signed, fail) == ("HELD", ["the check fails"])
+    assert state(signed, ok) == ("READY", [])
+    assumption = by_id("rates-follow-one-factor")
+    assert state(assumption) == ("READY", [])               # nothing to run, nothing to sign
+
+
+def test_worst_is_the_measurement_that_uses_most_of_its_tolerance():
+    r = _run(GOOD, [_m(case="a", difference=0.05), _m(case="b", difference=-0.09), _m(case="c", difference=0.5, tolerance=10.0)])
+    assert r.worst.case == "b" and r.passed
+    assert _run(GOOD, [_m(case="a"), _m(case="z", difference=1e-9, tolerance=0.0)]).worst.case == "z"
+    d = r.as_dict()
+    assert d["passed"] is True and d["ran_at"] == NOW.isoformat() and d["measurements"][1]["passed"] is True
+
+
+# ── from the reference suite's rows ──────────────────────────────────────────────────────────────────────────────────
+def test_a_reference_row_becomes_a_measurement_with_nothing_changed():
+    from tests.reference.refmarket import Row
+    row = Row("IRS", "5Y", "par rate, replica", 3.4810001, 3.481, "bp", 1e-3, scale=100, cause="a stated convention", kind="convention")
+    m = from_reference_row(row)
+    assert (m.case, m.metric, m.ours, m.against, m.unit, m.tolerance, m.kind, m.note) == ("5Y", "par rate, replica", 3.4810001, 3.481, "bp", 1e-3,
+                                                                                         "convention", "a stated convention")
+    assert m.difference == pytest.approx(1e-5) and m.passed == row.ok and m.standard_error is None
+
+
+def test_a_row_counted_in_standard_errors_gives_the_standard_error_back():
+    from tests.reference.refmarket import Row
+    se = 0.25
+    m = from_reference_row(Row("CCR paths", "t=1 T=2", "martingale", 100.5, 100.0, "standard errors", 4.0, scale=1.0 / se))
+    assert m.standard_error == pytest.approx(se) and m.difference == pytest.approx(2.0)
+
+
+# ── the cards, run ───────────────────────────────────────────────────────────────────────────────────────────────────
+def test_the_curve_reprices_every_quote_from_one_week_to_fifty_years():
+    card = by_id("par-swap-reprices-its-quote")
+    r = run(card, NOW)
+    assert r.problems(card) == [] and r.passed and r.reference.startswith("QuantLib 1.")
+    tenors = [m.case.split()[1] for m in r.measurements if m.metric == "par rate on Rijeka DFs"]
+    assert len(tenors) == 32 and tenors[0] == "1W" and tenors[-1] == "50Y"
+    assert sum(m.metric == "par rate, replica" for m in r.measurements) == 4 and len(r.measurements) == 37
+    assert abs(r.worst.difference) < 1e-6 and r.worst.unit == "bp"
+
+
+def test_the_calibration_gives_back_the_parameters_it_was_made_from():
+    card = by_id("hull-white-calibration-round-trip")
+    r = run(card, NOW)
+    assert r.problems(card) == [] and r.passed and r.reference is None and len(r.measurements) == 3
+    assert {m.metric: m.unit for m in r.measurements} == {"mean reversion recovered": "per year", "volatility recovered": "bp",
+                                                         "root mean square error of the fit": "bp of vol"}
+
+
+def test_caps_and_floors_and_the_convention_the_card_states():
+    card = by_id("cap-floor-against-bachelier")
+    r = run(card, NOW)
+    assert r.problems(card) == [] and r.passed and len(r.measurements) == 21
+    stated = [m for m in r.measurements if m.kind == "convention"]
+    assert len(stated) == 4 and all(m.note for m in stated) and max(abs(m.difference) for m in stated) < 2.5 + 0.01
+
+
+def test_ten_thousand_schedules_on_the_card():
+    card = by_id("schedule-dates-against-quantlib")
+    r = run(card, NOW)
+    assert r.problems(card) == [] and r.passed and len(r.measurements) == 17
+    assert all(m.difference == 0 and m.tolerance == 0 and m.unit == "schedules" for m in r.measurements)
+
+
+def test_the_cva_card_is_held_for_want_of_a_standard_error():
+    """The suite compares the simulated CVA and DVA with the strip in percent of the reference and carries no standard
+    error of the simulated figure. The card says it is simulated, so its run is not fit to show until one is added."""
+    card = by_id("cva-against-a-strip-of-swaptions")
+    r = run(card, NOW)
+    assert r.passed and len(r.measurements) == 2 and [m.case.split(", ")[1] for m in r.measurements] == ["unilateral CVA", "unilateral DVA"]
+    assert r.problems(card) == ["2 simulated figures without a standard error"]
+    assert state(card, r) == ("HELD", ["the tolerances are not signed", "2 simulated figures without a standard error"])
+
+
+def test_no_card_with_a_check_is_ready_before_its_tolerances_are_signed():
+    """As it stands on 15 December 2026: no tolerance has been signed. When one is, this list shortens."""
+    assert [c.id for c in CARDS if c.check and c.check.tolerances_signed is None] == [
+        "par-swap-reprices-its-quote", "hull-white-calibration-round-trip", "cap-floor-against-bachelier", "schedule-dates-against-quantlib",
+        "cva-against-a-strip-of-swaptions"]
+
+
+def test_reading_the_cards_needs_neither_the_reference_suite_nor_quantlib():
+    import subprocess
+    import sys
+    code = ("import sys, evidence; from evidence import CARDS; [c.problems() for c in CARDS]; "
+            "bad = [m for m in sys.modules if m.startswith(('QuantLib', 'tests.reference', 'numpy'))]; print(bad); sys.exit(1 if bad else 0)")
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT / "backend", capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_a_model_assumption_has_nothing_to_run():
+    with pytest.raises(ValueError):
+        run(by_id("rates-follow-one-factor"))

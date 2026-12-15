@@ -1,0 +1,124 @@
+# Evidence cards
+
+An evidence card is one claim about a calculation, the kind of evidence that stands behind it, and a run of the
+check that produces its numbers. The cards are meant to become a ledger in the app, one card per claim, each of
+which anyone can run again.
+
+This page is the contract for the card's data. The code is `backend/evidence/`. Nothing is served or stored yet:
+there is no page, no route and no table. The cards are defined in code and their numbers are computed.
+
+## Why a card and not a table of test results
+
+The reference suite already compares the engine with QuantLib on every commit (`backend/tests/reference`, 594
+comparisons) and the [model inventory](model_inventory.md) lists every model with what checks it. Both are written
+for someone who reads code. A card says the same thing to someone who does not: a sentence, how strong the
+evidence is, the figures, and what the figures do not show.
+
+A card adds no number of its own. It points at a check that exists and shows what that check returns.
+
+## The four levels
+
+The levels are different in kind. They are not steps of one ladder, and a higher one does not replace a lower one.
+
+| Level | What stands behind the card | What it cannot say |
+|---|---|---|
+| `PROVEN` | A machine-checked proof of a stated theorem about the formula. | That the shipped code computes the formula. The card states that link, and its bound, separately. |
+| `CLOSED_FORM_CHECK` | The engine's figure against an identity or a closed form it must satisfy, computed in the engine: a par swap is worth nothing, a calibration gives back its parameters, a simulated price equals its closed form within the simulation's error. | That the closed form is the right one. An error the formula and the engine share does not show. |
+| `BENCHMARKED` | The engine's figure against an independent implementation on the same inputs. The card names it and the run states its version. | That both are right. Two libraries can share a convention. |
+| `MODEL_ASSUMPTION` | Nothing computed. A choice no test settles, stated with the reason for it. | Anything about whether the choice is right for a given trade. |
+
+No card is `PROVEN` today. The level stays empty until a proof exists.
+
+## What a card holds
+
+A card is a definition and, when it has a check, a run. The definition is written by hand and reviewed like code.
+The run is computed.
+
+**Definition** (`evidence.model.Card`)
+
+| Field | Meaning |
+|---|---|
+| `id` | A stable name, lower-case words joined by hyphens. |
+| `claim` | One plain sentence. |
+| `level` | One of the four. |
+| `product`, `module` | What is calculated and where in the code. |
+| `methodology` | The section of the methodology that describes it. |
+| `inventory` | The model's row in the model inventory. |
+| `does_not_show` | What a reader must not conclude from the card. Required on every card. |
+| `check` | How the numbers are produced (below). Required for `CLOSED_FORM_CHECK` and `BENCHMARKED`. |
+| `proof` | Theorem, statement, checker, source, commit, and how the code is tied to what was proved. Required for `PROVEN`, refused elsewhere. |
+| `rationale` | Why the choice was made. Required for `MODEL_ASSUMPTION`. |
+
+**Check** (`evidence.model.Check`)
+
+| Field | Meaning |
+|---|---|
+| `sources` | The functions that return the comparisons, named `package.module:function`. |
+| `metrics` | Which of a source's comparisons belong on the card. Empty takes them all. |
+| `reference` | The independent implementation, by name. Empty for an identity. |
+| `simulated` | The engine's figure comes from Monte Carlo. |
+| `inputs` | The market and the cases, in a sentence. |
+| `tolerances_signed` | Who accepted the tolerances and when. Empty until someone has. |
+
+**Run** (`evidence.model.Run`)
+
+| Field | Meaning |
+|---|---|
+| `ran_at` | When the check ran. |
+| `version`, `commit` | The engine's version, and the commit where the host gives it. |
+| `reference` | The reference with its version, for example `QuantLib 1.44`. |
+| `inputs` | As on the check. |
+| `measurements` | One per comparison: the case, the metric, the engine's figure, what it is held against, the difference, the unit, the tolerance, whether it is a replica or a stated convention, the standard error of a simulated figure, and the note that explains a difference. |
+
+A measurement is a *replica* when both sides use the same conventions and must agree, and a *convention* when the
+two differ for a stated reason and the difference is bounded and explained.
+
+## Rules
+
+The model refuses a card that breaks one. Each rule has a test in `backend/tests/test_evidence_cards.py`.
+
+1. A test is never called a proof. Below `PROVEN`, the words proof, proven, theorem, guarantee and certify are
+   refused in the claim, the limits, the inputs and the measurements.
+2. A card holds no number. A tolerance lives with the check that asserts it, and a figure comes from a run.
+3. Every card says what it does not show.
+4. A benchmark names what it was compared with, and its run states that reference's version.
+5. A simulated figure carries its standard error. A difference without one cannot be told from noise.
+6. A run that measured nothing has not passed.
+7. Public wording: the sensitivity to rates is called IR01, and licensed products and vendors the project does not
+   compare itself with are not named.
+
+## When a card may be shown
+
+`evidence.model.state` gives `READY` or `HELD` with the reasons. A card with a check is held until its definition
+and its run break no rule, the check passes, and the tolerances are signed. A model assumption has nothing to run
+and is ready when it is well formed.
+
+A tolerance changes only in the check, through a reviewed commit, and the signature is given again.
+
+## The cards today
+
+Six, on 15 December 2026. None with a check is signed, so none is ready to show.
+
+| Card | Level | Measurements | Held for |
+|---|---|---|---|
+| `par-swap-reprices-its-quote` | BENCHMARKED | 37: the 32 quoted tenors from one week to fifty years and the overnight deposit repriced by QuantLib on the engine's discount factors, and four par rates | signature |
+| `hull-white-calibration-round-trip` | CLOSED_FORM_CHECK | 3: mean reversion, volatility and the fit's error, from vols the model made | signature |
+| `cap-floor-against-bachelier` | BENCHMARKED | 21: value and the effect of a basis point of volatility on seven caps and floors, four of them also against a model of the compounding rate as a stated convention | signature |
+| `schedule-dates-against-quantlib` | BENCHMARKED | 17: ten thousand generated schedules, by kind of date | signature |
+| `cva-against-a-strip-of-swaptions` | BENCHMARKED | 2: simulated CVA and DVA of a swap against a strip of QuantLib swaptions | signature, and no standard error on the simulated figures |
+| `rates-follow-one-factor` | MODEL_ASSUMPTION | none | nothing |
+
+## What is not decided or not built
+
+- **The page and the route.** No screen shows a card and no endpoint serves one.
+- **Running a card in production.** QuantLib and the reference suite are development dependencies and are not
+  installed on the hosted API. A benchmarked card can be run in a checkout and in CI today, and not from the
+  hosted app. Whether the hosted API installs the reference, or shows the run its last build made, is open.
+- **History of runs.** A run is not stored. A convergence chart over runs would need somewhere to keep them.
+- **The CVA card's standard error.** The suite compares the simulated figure in percent of the reference. The
+  standard error of the simulated figure has to be carried before the card can be shown.
+- **A calibration's fit to a market.** How well Hull-White fits a market's swaption volatilities is a property of
+  a model on a date, not a check of the code, and has no card yet.
+- **Other currencies and products.** The cards cover the dollar reference curve and five calculations. The
+  reference suite's other comparisons are not yet cards.
+- **A proof.** None exists.
