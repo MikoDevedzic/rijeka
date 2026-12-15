@@ -28,8 +28,9 @@ snapshot, on every commit, in CI:
   step-up, stubs, month-end roll, payment lag over a holiday, zero coupon), FX and crypto forwards,
   European swaptions, caps and floors, FX options (Garman-Kohlhagen and the smile; American, digital, barrier, double barrier and touch against their QuantLib engines), Bermudans on the Hull-White tree, the Jamshidian closed form,
   exposure paths (martingale, swaption and caplet at expiry), DV01.
-- **Convention:** QuantLib's own bootstrap and market SOFR conventions, its compounded-SOFR caplet
-  pricer, and alternative definitions of a sensitivity. Reported with the cause, bounded by a tolerance.
+- **Convention:** QuantLib's own bootstrap and market SOFR conventions, and alternative definitions of a
+  sensitivity. (The cap's comparison with QuantLib's compounded-rate caplet pricer is no longer one of these: its
+  whole difference is the option time, and the row reconciles it.) Reported with the cause, bounded by a tolerance.
 
 Every comparison has a tolerance; a difference that grows past it fails the build. Run it and print the table:
 

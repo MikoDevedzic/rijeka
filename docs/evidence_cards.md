@@ -118,10 +118,12 @@ are ready. Two tolerances changed on signing and one comparison left its card:
   the rounding of what the calibration reports. Thirty-six runs returned no difference at that rounding.
 - The simulated CVA and DVA went from 1.5% on 40,000 paths, which was 2.3 standard errors, to 1.1% on 160,000 paths
   in sixteen batches, which is three. The card now gives the standard error (0.37% and 0.35%).
-- The cap card no longer carries the comparison with QuantLib's pricer of a caplet on the compounded rate. That
-  was a bound of 3% of premium on a difference of convention of 0.6% to 2.5%, higher on the caps and lower on the
-  floor, which is not reconciled; a bound fitted to what was seen is not a tolerance. The comparison stays in the
-  reference suite, and the card says it is not on it.
+- The cap card does not carry the comparison with QuantLib's pricer of a caplet on the compounded rate. When the
+  tolerances were accepted that row was a 3% bound on an unexplained difference. It has since been reconciled: the
+  row had compared with a cap on each overnight fixing, which is another instrument; against a cap on the period's
+  rate the engine is 0.7% to 3.2% of premium higher, and all of it is the option time (the engine's half of the
+  period against the published third). The reconciled row is in the reference suite at 0.001% of premium; it goes
+  on the card when its tolerance is accepted.
 
 The rules: the same formula on the same inputs twice, a small multiple of the arithmetic's noise; a count that must
 be nothing, nothing; a simulated figure against an exact one, three standard errors; a calibration given its own

@@ -61,7 +61,12 @@ def bachelier_put(F: float, K: float, T: float, sigma: float) -> float:
 
 def option_time(valuation_date: date, start: date, end: date) -> float:
     """Option time of a SOFR caplet in years: from the valuation date to the middle of its
-    accrual period (the in-arrears convention this module states), on ACT/365F. A normal vol
+    accrual period (the in-arrears convention this module states), on ACT/365F. The treatment
+    published for a rate that compounds through its period damps the volatility in a straight
+    line across the period, which is a third of the period and not a half (Lyashenko and
+    Mercurio 2019, section 6.3; QuantLib's pricer). The half prices 0.7% to 3.2% of premium
+    above it on the reference caps, and all of that is this option time
+    (tests/reference/test_ref_options.py). A normal vol
     is quoted per 365-day year, so time must be too; measuring it on ACT/360 overstated the
     variance by 365/360 (≈ +0.7% of an at-the-money premium) until 2026-11."""
     return max((start - valuation_date).days + 0.5 * (end - start).days, 0.0) / 365.0
@@ -341,7 +346,7 @@ def price_cap(
         F   = fwd_rates[i]
         df  = dfs[i]
         tau = cp['tau']
-        T   = option_time(valuation_date, cp['start_date'], cp['end_date'])   # T_mid: midpoint of accrual period (the market's convention)
+        T   = option_time(valuation_date, cp['start_date'], cp['end_date'])   # T_mid: midpoint of accrual period (this module's convention, see option_time)
         pv  = notional * tau * df * bachelier_call(F, cap_rate, T, sigma)
         npv += pv
         caplets.append({
@@ -437,7 +442,7 @@ def price_floor(
     npv, caplets = 0.0, []
     for i, cp in enumerate(sched):
         F  = fwd_rates[i]; df = dfs[i]; tau = cp['tau']
-        T  = option_time(valuation_date, cp['start_date'], cp['end_date'])   # T_mid: midpoint (the market's convention)
+        T  = option_time(valuation_date, cp['start_date'], cp['end_date'])   # T_mid: midpoint (this module's convention, see option_time)
         pv = notional * tau * df * bachelier_put(F, floor_rate, T, sigma)
         npv += pv
         caplets.append({'period':cp['period'],

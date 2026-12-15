@@ -405,7 +405,7 @@
    "product": "capfloor",
    "measure": "npv",
    "reference": [
-    "test_ref_options.py::cap_rows: 4 caps/floors (2Y, 5Y cap; 5Y floor; 10Y cap) metric 'NPV, replica' tol 0.001 % of premium; metric 'NPV vs QuantLib compounded-SOFR caplet pricer' kind=convention tol 3.0 % (caps +0.6 to +2.0 %, floor -2.5 %)",
+    "test_ref_options.py::cap_rows: 4 caps/floors (2Y, 5Y cap; 5Y floor; 10Y cap) metric 'NPV, replica' tol 0.001 % of premium; metric 'NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer' tol 0.001 % of premium (the engine is +0.7 to +3.2 % above QuantLib, all of it the option time)",
     "test_ref_options.py::booked_cap_rows: 3 booked tickets (BUY CAP 5Y, SELL FLOOR 3Y, BUY CAP 3Y month-end-ish roll): 'NPV through the swap pricer, replica' and 'option value on the leg (option_pv), replica' tol 1e-6 % of premium; test_booked_caps_through_the_swap_pricer, test_caps_and_floors_against_quantlib"
    ],
    "replication": [
@@ -416,7 +416,7 @@
     "tests/test_ccr_options.py::test_cap_minus_floor_is_the_forward_swaplet_strip_today",
     "tests/test_capped_floored_floater.py (symmetry and sign tests; not all read)"
    ],
-   "limits": "NO collar row in tests/reference: a collar is evidenced only through the cap/floor rows (cap less floor), the collar workbook and by-hand identities. Cap/floor reference is at a flat typed vol (75-85 bp); the vol read off the surface and its interpolation between maturities is not in the reference. The compounded-SOFR convention row is bounded at 3 %, i.e. Rijeka's Bachelier-on-period-forward and QuantLib's backward-looking model are not matched. USD SOFR only. Cell-evaluation tests skip without pycel.",
+   "limits": "NO collar row in tests/reference: a collar is evidenced only through the cap/floor rows (cap less floor), the collar workbook and by-hand identities. Cap/floor reference is at a flat typed vol (75-85 bp); the vol read off the surface and its interpolation between maturities is not in the reference. The engine's option time runs to the middle of each period; the published treatment of a compounding rate, which QuantLib's pricer follows, gives a third. The engine is 0.7 to 3.2 % of premium above it on the four reference cases, most on the shortest cap, and that difference is reconciled, not removed. USD SOFR only. Cell-evaluation tests skip without pycel.",
    "cards": [
     "cap-floor-against-bachelier"
    ]

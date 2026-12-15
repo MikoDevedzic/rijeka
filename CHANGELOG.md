@@ -1,7 +1,23 @@
 # Changelog
 
 By date, newest first. The API reports its version and commit on `GET /api/ops/health`; the
-methodology document carries its own version (v1.52). Commits on `main` are the detail.
+methodology document carries its own version (v1.53). Commits on `main` are the detail.
+
+## Not yet released
+
+**A cap's option time is the engine's convention, not the market's, and its comparison with QuantLib is reconciled.**
+
+- **What was wrong.** The reference suite compared a cap with QuantLib's pricer of the compounded rate by capping
+  each overnight fixing, which is another instrument. It showed the caps 0.6% to 2.0% of premium higher and the
+  floor 2.5% lower, bounded the difference at 3% and called the engine's option time the market's convention.
+- **What is known now.** Against a cap on the period's rate the engine is higher on every case: 3.2% of premium on
+  a two-year cap, 2.0% and 1.4% on a five-year cap and floor, 0.7% on a ten-year cap. All of it is the option time:
+  the engine's runs to the middle of each period, the published treatment of a rate that compounds through its
+  period (Lyashenko and Mercurio 2019, section 6.3, which QuantLib follows) to a third. Less that difference the
+  engine agrees with QuantLib to a thousandth of a percent of premium (`tests/reference/test_ref_options.py`).
+- **No figure changes.** The engine's convention is stated as its own with what it is worth. Whether it moves to
+  the third is a decision not taken here. Methodology v1.53; the model inventory, the validation note and the
+  evidence cards say the same.
 
 ## 0.68.1 · 15 December 2026
 

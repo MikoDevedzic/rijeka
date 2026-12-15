@@ -103,7 +103,7 @@ CARDS: tuple[Card, ...] = (
             metrics=("NPV, replica", "vega (1bp vol), replica", "NPV through the swap pricer, replica",
                      "option value on the leg (option_pv), replica", "vega on the leg (1bp vol), replica"),
             tolerances_signed=Signoff(_OWNER, _SIGNED, "the rows that are the same formula; the comparison with a pricer of the "
-                                                       "compounded rate is off the card until its difference is reconciled"),
+                                                       "compounded rate, since reconciled, is not among them"),
             basis=(
                 _same_formula("On 15 December 2026 the largest differences were 4.4e-6% of premium against 0.001%, and 6e-8% against "
                               "1e-6% for a booked trade: each tolerance is ten to some hundreds of times the noise.",
@@ -120,9 +120,10 @@ CARDS: tuple[Card, ...] = (
         does_not_show=(
             "No collar is on this card. A collar is a bought cap and a sold floor priced by the same code.",
             "The volatility is given. Reading it from a surface, and the surface itself, are not on this card.",
-            "The option's time runs to the middle of the period. QuantLib's pricer of a caplet on the rate as it compounds through the "
-            "period differs by 0.6% to 2.5% of premium on four cases, higher on the caps and lower on the floor. That difference is "
-            "not reconciled, and the comparison is not on this card.",
+            "The option's time runs to the middle of the period, and the card compares at that time. The published treatment of a "
+            "rate that compounds through its period, which QuantLib's own pricer follows, gives a third of the period: against it "
+            "the engine is 0.7% to 3.2% of premium higher on four cases, all of it the option time. That comparison is in the "
+            "reference suite and not on this card.",
         ),
     ),
     Card(

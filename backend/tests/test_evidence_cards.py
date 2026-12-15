@@ -224,18 +224,23 @@ def test_the_calibration_gives_back_the_parameters_it_was_made_from():
                                                          "root mean square error of the fit": "bp of vol"}
 
 
-def test_caps_and_floors_and_the_convention_the_card_leaves_off():
-    """The card holds the rows that are the same formula. The suite's comparison with QuantLib's pricer of the
-    compounded rate is a bound on a difference of convention that is not reconciled (the caps higher, the floor
-    lower), so it is off the card and the card says so with the figures."""
+def test_caps_and_floors_and_the_comparison_the_card_leaves_off():
+    """The card holds the rows that are the same formula at the engine's own option time. The suite also compares
+    with QuantLib's pricer of a cap on the period's compounded rate, whose option time is a third of the period and
+    not a half: the engine is 0.7% to 3.2% of premium higher, and less that option-time difference it agrees to a
+    thousandth of a percent. That row's tolerance has not been accepted, so it is off the card, and the card says
+    what it shows."""
     card = by_id("cap-floor-against-bachelier")
     r = run(card, NOW)
     assert r.problems(card) == [] and r.passed and len(r.measurements) == 17 and all(m.kind == "replica" for m in r.measurements)
-    whole = replace(card, check=replace(card.check, metrics=()))
-    stated = [m for m in run(whole, NOW).measurements if m.kind == "convention"]
-    gaps = sorted(round(m.difference, 2) for m in stated)
-    assert len(stated) == 4 and gaps[0] == pytest.approx(-2.48, abs=0.01) and gaps[1:] == pytest.approx([0.57, 0.91, 1.96], abs=0.01)
-    assert any("0.6% to 2.5%" in t and "higher on the caps and lower on the floor" in t for t in card.does_not_show)
+    whole = run(replace(card, check=replace(card.check, metrics=(), basis=())), NOW)
+    assert all(m.kind == "replica" for m in whole.measurements)                    # no bounded convention is left among the cap rows
+    rec = [m for m in whole.measurements if m.metric.startswith("NPV less the option-time difference")]
+    assert len(rec) == 4 and all(m.passed and m.tolerance == 0.001 for m in rec)
+    gaps = sorted(round(m.detail["engine_vs_quantlib_pct"], 2) for m in rec)
+    assert gaps == pytest.approx([0.75, 1.37, 2.01, 3.21], abs=0.01)
+    assert all(abs(m.detail["engine_vs_quantlib_pct"] - m.detail["option_time_difference_pct"]) < 1e-4 for m in rec)
+    assert any("0.7% to 3.2%" in t and "all of it the option time" in t for t in card.does_not_show)
 
 
 def test_ten_thousand_schedules_on_the_card():
@@ -271,7 +276,7 @@ def test_the_cva_card_carries_the_standard_error_its_tolerance_is_counted_in():
 def test_every_tolerance_says_where_it_comes_from_and_who_accepted_it():
     """As accepted on 15 December 2026: each card with a check is signed, and every metric it measures has a basis
     with its rule, what was measured and a source. The comparison of a cap with a pricer of the compounded rate is
-    not on the cap card: its difference is not reconciled, so no tolerance for it was accepted."""
+    not on the cap card: no tolerance for it was accepted (it was reconciled afterwards)."""
     assert [c.id for c in CARDS if c.check and c.check.tolerances_signed is None] == []
     for c in (c for c in CARDS if c.check):
         signed = c.check.tolerances_signed
@@ -284,7 +289,6 @@ def test_every_tolerance_says_where_it_comes_from_and_who_accepted_it():
         assert all(m.kind != "convention" for m in r.measurements) or c.id != "cap-floor-against-bachelier"
     cap = run(by_id("cap-floor-against-bachelier"), NOW)
     assert len(cap.measurements) == 17 and not any("compounded" in m.metric for m in cap.measurements)
-    assert any("not reconciled" in t for t in by_id("cap-floor-against-bachelier").does_not_show)
     hw = {m.metric: m.tolerance for m in run(by_id("hull-white-calibration-round-trip"), NOW).measurements}
     assert hw == {"mean reversion recovered": 1e-5, "volatility recovered": 0.01, "root mean square error of the fit": 0.001}
 
