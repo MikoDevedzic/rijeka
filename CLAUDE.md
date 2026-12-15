@@ -495,3 +495,9 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   publication days by accident on 17 of those Fridays. When a list, a curve or a calendar changes, search for every
   name it is read under (the constant, the default argument, the map from a currency) and state each reader, and ask
   what the old value agreed with by coincidence.
+- **A rule that chooses lives in one function that every reader calls; and "unchanged" is said only of what was
+  measured (15 Dec 2026, 0.68.1).** The pricer chose a leg's fixing calendar from the leg's own index. The schedule
+  preview and the reset ladder each chose it beside that, one without the index and one from the trade's curve, so
+  two screens could show different days for the same leg. Give the rule one function and have each reader pass it
+  the leg. The write-up also said the ladder's total was the same: the days were counted and are; the fixing 01
+  depends on how they are split and moves by 0.004 %. Say unchanged of the quantity the test compares.
