@@ -528,7 +528,7 @@
    ],
    "by_hand": [
     "tests/test_ccr_options.py::test_cap_minus_floor_is_the_forward_swaplet_strip_today",
-    "tests/test_capped_floored_floater.py (symmetry and sign tests; not all read)"
+    "tests/test_capped_floored_floater.py (symmetry and sign tests)"
    ],
    "limits": "NO collar row in tests/reference: a collar is evidenced only through the cap/floor rows (cap less floor), the collar workbook and by-hand identities. Cap/floor reference is at a flat typed vol (75-85 bp); the vol read off the surface and its interpolation between maturities is not in the reference. The option time is the period's start plus a third of the period: a published model of how a compounding rate's volatility falls away, not a measurement. USD SOFR only. Cell-evaluation tests skip without pycel.",
    "cards": [

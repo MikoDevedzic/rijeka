@@ -108,7 +108,8 @@
   .ev-matrix tr { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; margin-bottom: 12px; }
   .ev-matrix th[scope="row"] { grid-column: 1 / -1; padding: 0 0 2px; white-space: normal; }
   .ev-matrix td { display: block; min-width: 0; }
-  .ev-cell { min-height: 44px; padding: 0; justify-content: center; border-left-width: 1px; border-top-width: 3px; }
+  .ev-cell { min-height: 44px; padding: 0; justify-content: center; border-left-width: 1px; border-left-color: var(--border); border-top-width: 3px; }
+  .ev-cell.benchmarked, .ev-cell.replicated, .ev-cell.by-hand { border-left-color: var(--border); }
   .ev-cell.benchmarked { border-top-color: var(--text-hi); }
   /* told apart without colour: a thick edge is an independent implementation, a thin one a workbook, a dotted one a
      hand calculation, a dashed box nothing */
