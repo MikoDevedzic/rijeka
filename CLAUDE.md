@@ -495,3 +495,9 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   publication days by accident on 17 of those Fridays. When a list, a curve or a calendar changes, search for every
   name it is read under (the constant, the default argument, the map from a currency) and state each reader, and ask
   what the old value agreed with by coincidence.
+- **A rule that refuses is tested with what slips past it (15 Dec 2026, the evidence cards).** The card model's
+  rules each had a test of the input the rule was written for, and all passed. The review found what they let
+  through: a metric the card names and no check returns any more (fewer cases measured, still passing), a
+  tolerance of infinity, a standard error of infinity, a "version" that was any digit, the other forms of a
+  barred word, and an honest sentence the rule refused. For every rule that says no, try the empty, the
+  not-a-number, the unbounded, the renamed and the near-miss spelling, and one honest input it must let through.
