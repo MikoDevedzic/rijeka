@@ -58,6 +58,7 @@ const LegalEntities     = lazy(() => import('./components/onboarding/LegalEntiti
 const Counterparties    = lazy(() => import('./components/onboarding/Counterparties'))
 const Methodology       = lazy(() => import('./components/docs/Methodology'))
 const Roadmap           = lazy(() => import('./components/docs/Roadmap'))
+const Evidence          = lazy(() => import('./components/docs/evidence/Evidence'))
 const Terms             = named(() => import('./components/docs/Legal'), 'Terms')
 const Privacy           = named(() => import('./components/docs/Legal'), 'Privacy')
 const Users             = lazy(() => import('./components/admin/Users'))
@@ -146,6 +147,15 @@ function AdminOnly({ children }) {
   return children
 }
 
+// The evidence page is the owner's while its cards are unsigned. Opened by its address the profile is still on its
+// way, so wait for it rather than send the owner away (AdminOnly above is reached from inside Configurations).
+function OwnerOnly({ children }) {
+  const { profile } = useAuthStore()
+  if (profile?.role === 'admin') return children
+  if (!profile) return <Loading />
+  return <Navigate to="/configurations" replace />
+}
+
 // The Modules page is for whoever may switch the firm's modules: an admin, or the user GET /api/modules marks
 // can_edit (the owner of a sandbox workspace). On a reload the answer is still on its way, so wait for it
 // rather than send away someone who is allowed in.
@@ -222,6 +232,8 @@ export default function App() {
             <Route path="/methodology" element={<Methodology />} />
             <Route path="/methodology/:section" element={<Methodology />} />
             <Route path="/roadmap"     element={<Roadmap />} />
+            {/* evidence by product and measure, and the cards: the owner's until the cards' tolerances are signed (docs/evidence_cards.md) */}
+            <Route path="/evidence"    element={<OwnerOnly><Evidence /></OwnerOnly>} />
           </Route>
           <Route element={<ConfigLayout />}>
             <Route path="/configurations">

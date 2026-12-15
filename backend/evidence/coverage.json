@@ -768,7 +768,7 @@
    ],
    "by_hand": [
     "tests/test_fx_option_styles.py::test_identities_across_styles",
-    "tests/test_fx_exotic_limits.py (quadrature, 120-digit arithmetic per inventory)"
+    "tests/test_fx_exotic_limits.py (quadrature, 120-digit arithmetic)"
    ],
    "limits": "Open findings #32 (a flat smile vol across the barrier, no smile for barriers) and #33 (barrier monitoring on grid dates on the paths). The reference table has no rows at the extreme limits (170 sigma out strikes; 1-2 % vol hit payments); double barriers not checked at those limits. American has no spreadsheet form and a tolerance of 0.02 bp vs QD+. The reference is NPV only.",
    "cards": []
@@ -889,7 +889,7 @@
     "test_ref_vol_regimes.py::test_the_tails_the_methodology_quotes (regime tails, validator's own model, abs 0.004)"
    ],
    "replication": [
-    "workbook 'xva_crypto' (buy 10 BTC 18M, regimes clock given as values U and Omega): EE/ENE/PFE; 51 of 51 checks per preset per inventory; tests/integration/test_xva_workbook.py (route equality, pycel cells)"
+    "workbook 'xva_crypto' (buy 10 BTC 18M, regimes clock given as values U and Omega): EE/ENE/PFE; 51 of 51 checks per preset; tests/integration/test_xva_workbook.py (route equality, pycel cells)"
    ],
    "by_hand": [
     "tests/test_vol_regimes.py (each chain is the chain it says it is; level is a martingale)",

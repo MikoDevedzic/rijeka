@@ -66,3 +66,21 @@ def test_no_cell_names_what_the_project_does_not_compare_itself_with():
     text = json.dumps(C.matrix())
     assert not re.search(r"\b(bloomberg|swpm|refinitiv|simm|murex|numerix|calypso)\b", text, re.I)
     assert not re.search(r"\b(dv[\s-]?01|pv[\s-]?01|pvbp)\b", text, re.I)
+
+
+def test_the_page_s_file_is_the_code_s():
+    """The evidence page reads a file written by scripts/build_evidence.py and committed with it. Everything in it
+    that is not a run's figure must equal the cards and the matrix as they stand: a card or a cell cannot change
+    without the page changing. Rebuild with `python -m scripts.build_evidence`."""
+    from scripts.build_evidence import OUT, definitions
+    held = json.loads(OUT.read_text())
+    want = json.loads(json.dumps(definitions()))
+    assert {k: held.get(k) == v for k, v in want.items()} == {k: True for k in want}
+    from evidence.cards import CARDS
+    assert set(held["runs"]) == {c.id for c in CARDS}
+    for c in CARDS:
+        run = held["runs"][c.id]
+        assert (run["state"] == "HELD") == bool(run["held_for"])
+        if c.check is not None:
+            assert run["measured"] == len(run["measurements"]) > 0 and run["within"] == run["measured"], c.id
+            assert c.check.tolerances_signed is not None or "the tolerances are not signed" in run["held_for"]

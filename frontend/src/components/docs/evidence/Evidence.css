@@ -1,0 +1,71 @@
+/* EVIDENCE page. Sizes are steps of the scale in px; colours are tokens (docs/design.md). */
+.ev h2 { font-family: var(--mono); font-size: 12px; letter-spacing: .2em; color: var(--text); margin: 0 0 10px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.ev h4 { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; color: var(--text-mute); margin: 0 0 6px; font-weight: 500; }
+.ev p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text); }
+.ev-legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 22px 0 18px; }
+.ev-kind { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--border-hi); border-radius: 3px; }
+.ev-kind p { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+.ev-kind-name { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; color: var(--text); }
+.ev-count { font-family: var(--mono); font-size: 20px; color: var(--text-hi); min-width: 28px; }
+.ev-kind.benchmarked { border-left-color: var(--text-hi); }
+.ev-kind.replicated { border-left-color: var(--text-mute); }
+.ev-kind.by-hand { border-left-color: var(--amber); }
+.ev-kind.not-covered { border-left-style: dashed; }
+.ev-table-wrap { overflow-x: auto; }
+.ev-matrix { border-collapse: separate; border-spacing: 4px; width: 100%; min-width: 980px; }
+.ev-matrix th { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: var(--text-mute); font-weight: 500; text-align: left; padding: 4px 6px; white-space: nowrap; }
+.ev-matrix th[scope="row"] { font-family: var(--sans); font-size: 13px; letter-spacing: 0; color: var(--text); padding-right: 14px; }
+.ev-matrix td { padding: 0; }
+.ev-cell { width: 100%; min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 10px; cursor: pointer;
+  font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--border-hi); border-radius: 3px; }
+.ev-cell:hover { border-color: var(--border-glow); background: var(--row-hover); }
+.ev-cell.benchmarked { border-left-color: var(--text-hi); color: var(--text-hi); }
+.ev-cell.replicated { border-left-color: var(--text-mute); color: var(--text-dim); }
+.ev-cell.by-hand { border-left-color: var(--amber); color: var(--amber); }
+.ev-cell.not-covered { background: transparent; border-style: dashed; color: var(--text-mute); }
+.ev-cell.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ev-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ev-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+.ev-detail { margin-top: 20px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: 3px; }
+.ev-lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-bottom: 14px; }
+.ev-list ul, .ev-limits ul { margin: 0; padding-left: 16px; }
+.ev-list li, .ev-limits li { font-size: 12.5px; line-height: 1.5; color: var(--text); margin-bottom: 6px; overflow-wrap: anywhere; }
+.ev-none { color: var(--text-mute) !important; font-size: 12.5px !important; }
+.ev-limits { padding: 10px 12px; border-left: 2px solid var(--amber-dim); background: var(--bg-deep); margin: 10px 0; }
+.ev-limits p { font-size: 12.5px; }
+.ev-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; margin-top: 14px; }
+.ev-card { background: var(--bg-deep); border: 1px solid var(--border); border-radius: 3px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ev-card.proven { border-color: var(--accent-dim); }
+.ev-card header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.ev-level, .ev-state { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; padding: 2px 7px; border: 1px solid var(--border-hi); border-radius: 2px; color: var(--text-dim); white-space: nowrap; }
+.ev-level.proven { color: var(--accent); border-color: var(--accent-dim); }
+.ev-level.benchmarked, .ev-level.closed-form-check { color: var(--text-hi); }
+.ev-level.by-hand, .ev-level.model-assumption { color: var(--amber); border-color: var(--amber-dim); }
+.ev-level.not-covered { border-style: dashed; color: var(--text-mute); }
+.ev-state.held { color: var(--amber); border-color: var(--amber-dim); }
+.ev-state.ready { color: var(--green); }
+.ev-claim { font-size: 14px !important; color: var(--text-hi) !important; }
+.ev-held { font-size: 12px !important; color: var(--amber) !important; }
+.ev-run { font-size: 12.5px !important; color: var(--text-dim) !important; }
+.ev-run b { color: var(--text-hi); font-family: var(--mono); font-weight: 500; }
+.ev-fig { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+.ev-proof p { font-size: 12.5px; margin-bottom: 8px; }
+.ev-meta { font-family: var(--mono); font-size: 11px !important; color: var(--text-mute) !important; letter-spacing: .04em; overflow-wrap: anywhere; }
+.ev-meta a { color: var(--accent); text-decoration: none; }
+.ev-more { align-self: flex-start; }
+.ev-table { border-collapse: collapse; width: 100%; }
+.ev-table th { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: var(--text-mute); text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border-hi); font-weight: 500; white-space: nowrap; }
+.ev-table td { font-size: 12px; padding: 5px 8px; border-bottom: 1px solid var(--border); color: var(--text); vertical-align: top; }
+.ev-table tr:hover td { background: var(--row-hover); }
+.ev-table .r { text-align: right; white-space: nowrap; }
+.ev-ok, .ev-bad { font-family: var(--mono); font-size: 11px !important; letter-spacing: .1em; }
+.ev-ok { color: var(--green) !important; } .ev-bad { color: var(--red) !important; }
+.ev-all { margin-top: 30px; }
+.ev-note { color: var(--text-dim) !important; max-width: 860px; }
+.ev-levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.ev-levels p { font-size: 12px; color: var(--text-dim); margin-top: 6px; }
+@media (max-width: 900px) {
+  .ev-legend, .ev-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ev-lists { grid-template-columns: 1fr; }
+  .ev-cards { grid-template-columns: 1fr; }
+}
