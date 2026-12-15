@@ -496,7 +496,7 @@ def _cap_like_workbook(mkt: Market, kind: str):
     ws["G2"] = "PV on that side"; ws["H2"] = "=H1*E1"; ws["H2"].number_format = "#,##0.00"
     if collar:
         ws["G3"] = "Floor strike"; ws["H3"] = strikes["FLOOR"]; ws["H3"].fill = IN; ws["H3"].number_format = "0.000000%"
-    head = ["Start", "End", "Pays", "τ", "T to mid-period (y)", "DF(start)", "DF(end)", "DF(pays)", "Forward", "d"]
+    head = ["Start", "End", "Pays", "τ", "Option time (y)", "DF(start)", "DF(end)", "DF(pays)", "Forward", "d"]
     head += {"CAP": ["Caplet PV", "Rijeka PV"], "FLOOR": ["Floorlet PV", "Rijeka PV"],
              "COLLAR": ["Caplet PV", "Rijeka caplet", "d (floor)", "Floorlet PV", "Rijeka floorlet", "Net (cap less floor)"]}[kind]
     _hdr(ws, 5, head)
@@ -509,7 +509,7 @@ def _cap_like_workbook(mkt: Market, kind: str):
         for col, key in ((1, "start_date"), (2, "end_date"), (3, "payment_date")):
             ws.cell(row=r, column=col, value=_d(cp[key])).number_format = "yyyy-mm-dd"
         ws.cell(row=r, column=4, value=f"=YEARFRAC(A{r},B{r},2)")
-        ws.cell(row=r, column=5, value=f"=MAX((A{r}-ValDate)+(B{r}-A{r})/2,0)/365")
+        ws.cell(row=r, column=5, value=f"=IF(B{r}<=ValDate,0,(MAX(A{r}-ValDate,0)+(B{r}-MAX(A{r},ValDate))^3/(B{r}-A{r})^2/3)/365)")      # start plus a third of the period
         ws.cell(row=r, column=6, value=f"={DF(f'A{r}')}").number_format = "0.000000"
         ws.cell(row=r, column=7, value=f"={DF(f'B{r}')}").number_format = "0.000000"
         ws.cell(row=r, column=8, value=f"={DF(f'C{r}')}").number_format = "0.000000"

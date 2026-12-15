@@ -33,7 +33,7 @@ def test_a_cap_booked_as_a_zero_participation_leg_is_worth_its_caplets_only():
     leg = _flt(leverage=0.0, embedded_options=[{"type": "CAP", "direction": "BUY", "default_strike": 0.04}])
     r = price_leg(leg, c, c, VAL)
     assert r.pv > 0 and all(cf.cashflow_type == "CAPLET" or cf.amount == 0.0 for cf in r.cashflows)
-    assert r.pv == pytest.approx(sum(cf.pv for cf in r.cashflows if cf.cashflow_type == "CAPLET"), rel=1e-12)
+    assert r.pv == pytest.approx(sum(cf.pv for cf in r.cashflows if cf.cashflow_type == "CAPLET"), abs=0.01)      # each is rounded
     sold = price_leg({**leg, "embedded_options": [{"type": "CAP", "direction": "SELL", "default_strike": 0.04}]}, c, c, VAL)
     assert sold.pv == pytest.approx(-r.pv, rel=1e-12)
 

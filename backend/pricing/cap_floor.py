@@ -60,16 +60,27 @@ def bachelier_put(F: float, K: float, T: float, sigma: float) -> float:
 
 
 def option_time(valuation_date: date, start: date, end: date) -> float:
-    """Option time of a SOFR caplet in years: from the valuation date to the middle of its
-    accrual period (the in-arrears convention this module states), on ACT/365F. The treatment
-    published for a rate that compounds through its period damps the volatility in a straight
-    line across the period, which is a third of the period and not a half (Lyashenko and
-    Mercurio 2019, section 6.3; QuantLib's pricer). The half prices 0.7% to 3.2% of premium
-    above it on the reference caps, and all of that is this option time
-    (tests/reference/test_ref_options.py). A normal vol
-    is quoted per 365-day year, so time must be too; measuring it on ACT/360 overstated the
-    variance by 365/360 (≈ +0.7% of an at-the-money premium) until 2026-11."""
-    return max((start - valuation_date).days + 0.5 * (end - start).days, 0.0) / 365.0
+    """Option time of a caplet on a rate that compounds through its period, in years on ACT/365F.
+
+    The rate is known a little more each day of its period, so its volatility falls away through the period. With
+    the fall a straight line from the period's start to its end (Lyashenko and Mercurio, Looking forward to
+    backward-looking rates, 2019, section 6.3) the variance of the period's rate, seen from the valuation date, is
+    that of a rate fixed at
+
+        T = max(ts, 0) + (te − max(ts, 0))³ / (te − ts)² / 3
+
+    with ts and te the times to the period's start and end. Before the period starts this is the start plus a third
+    of the period; inside it, what is left of the same integral; after it, nothing. QuantLib's pricer of a cap on
+    the compounded rate uses the same formula on the period's first and last fixing dates, a day or so shorter.
+
+    Until 15 December 2026 the time ran to the middle of the period (start plus a half), which priced the reference
+    caps and floor 0.7% to 3.2% of premium above this. A normal vol is quoted per 365-day year, so time is on
+    ACT/365F; measuring it on ACT/360 overstated the variance by 365/360 until 2026-11."""
+    ts, te = (start - valuation_date).days, (end - valuation_date).days
+    if te <= 0 or te <= ts:
+        return 0.0
+    t0 = max(ts, 0)
+    return (t0 + (te - t0) ** 3 / (te - ts) ** 2 / 3.0) / 365.0
 
 
 # ── Caplet schedule ───────────────────────────────────────────────────────────
@@ -346,7 +357,7 @@ def price_cap(
         F   = fwd_rates[i]
         df  = dfs[i]
         tau = cp['tau']
-        T   = option_time(valuation_date, cp['start_date'], cp['end_date'])   # T_mid: midpoint of accrual period (this module's convention, see option_time)
+        T   = option_time(valuation_date, cp['start_date'], cp['end_date'])   # the start plus a third of the period (option_time)
         pv  = notional * tau * df * bachelier_call(F, cap_rate, T, sigma)
         npv += pv
         caplets.append({
@@ -442,7 +453,7 @@ def price_floor(
     npv, caplets = 0.0, []
     for i, cp in enumerate(sched):
         F  = fwd_rates[i]; df = dfs[i]; tau = cp['tau']
-        T  = option_time(valuation_date, cp['start_date'], cp['end_date'])   # T_mid: midpoint (this module's convention, see option_time)
+        T  = option_time(valuation_date, cp['start_date'], cp['end_date'])   # the start plus a third of the period (option_time)
         pv = notional * tau * df * bachelier_put(F, floor_rate, T, sigma)
         npv += pv
         caplets.append({'period':cp['period'],

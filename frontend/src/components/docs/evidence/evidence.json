@@ -441,7 +441,7 @@
    "product": "capfloor",
    "measure": "npv",
    "reference": [
-    "test_ref_options.py::cap_rows: 4 caps/floors (2Y, 5Y cap; 5Y floor; 10Y cap) metric 'NPV, replica' tol 0.001 % of premium; metric 'NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer' tol 0.001 % of premium (the engine is +0.7 to +3.2 % above QuantLib, all of it the option time)",
+    "test_ref_options.py::cap_rows: 4 caps/floors (2Y, 5Y cap; 5Y floor; 10Y cap) metric 'NPV, replica' tol 0.001 % of premium; metric 'NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer' tol 0.001 % of premium (the engine is 0.02 to 0.07 % above QuantLib, all of it the day between the period's end and its last fixing)",
     "test_ref_options.py::booked_cap_rows: 3 booked tickets (BUY CAP 5Y, SELL FLOOR 3Y, BUY CAP 3Y month-end-ish roll): 'NPV through the swap pricer, replica' and 'option value on the leg (option_pv), replica' tol 1e-6 % of premium; test_booked_caps_through_the_swap_pricer, test_caps_and_floors_against_quantlib"
    ],
    "replication": [
@@ -452,7 +452,7 @@
     "tests/test_ccr_options.py::test_cap_minus_floor_is_the_forward_swaplet_strip_today",
     "tests/test_capped_floored_floater.py (symmetry and sign tests; not all read)"
    ],
-   "limits": "NO collar row in tests/reference: a collar is evidenced only through the cap/floor rows (cap less floor), the collar workbook and by-hand identities. Cap/floor reference is at a flat typed vol (75-85 bp); the vol read off the surface and its interpolation between maturities is not in the reference. The engine's option time runs to the middle of each period; the published treatment of a compounding rate, which QuantLib's pricer follows, gives a third. The engine is 0.7 to 3.2 % of premium above it on the four reference cases, most on the shortest cap, and that difference is reconciled, not removed. USD SOFR only. Cell-evaluation tests skip without pycel.",
+   "limits": "NO collar row in tests/reference: a collar is evidenced only through the cap/floor rows (cap less floor), the collar workbook and by-hand identities. Cap/floor reference is at a flat typed vol (75-85 bp); the vol read off the surface and its interpolation between maturities is not in the reference. The option time is the period's start plus a third of the period: a published model of how a compounding rate's volatility falls away, not a measurement. USD SOFR only. Cell-evaluation tests skip without pycel.",
    "cards": [
     "cap-floor-against-bachelier"
    ],
@@ -1268,7 +1268,8 @@
    "does_not_show": [
     "No collar is on this card. A collar is a bought cap and a sold floor priced by the same code.",
     "The volatility is given. Reading it from a surface, and the surface itself, are not on this card.",
-    "The option's time runs to the middle of the period, and the card compares at that time. The published treatment of a rate that compounds through its period, which QuantLib's own pricer follows, gives a third of the period: against it the engine is 0.7% to 3.2% of premium higher on four cases, all of it the option time. That comparison is in the reference suite and not on this card."
+    "The option's time is the start of each period plus a third of it, the treatment published for a rate that compounds through its period. That is a model of how the rate's volatility falls away, in a straight line; no test says the line is right.",
+    "QuantLib's own pricer ends the period at its last fixing, a day before the engine does, and is 0.02% to 0.07% of premium lower for it; the card compares after allowing for that day."
    ],
    "check": {
     "sources": [
@@ -1279,6 +1280,7 @@
     "metrics": [
      "NPV, replica",
      "vega (1bp vol), replica",
+     "NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer",
      "NPV through the swap pricer, replica",
      "option value on the leg (option_pv), replica",
      "vega on the leg (1bp vol), replica"
@@ -1288,7 +1290,7 @@
     "tolerances_signed": {
      "by": "Miko Devedzic",
      "on": "2026-12-15",
-     "note": "the rows that are the same formula; the comparison with a pricer of the compounded rate, since reconciled, is not among them"
+     "note": "the comparison with QuantLib's pricer of the compounded rate was added the same day at 0.001% of premium, once reconciled"
     },
     "basis": [
      {
@@ -1299,6 +1301,14 @@
        "NPV, replica",
        "NPV through the swap pricer, replica",
        "option value on the leg (option_pv), replica"
+      ]
+     },
+     {
+      "rule": "Against QuantLib's own pricer of a cap on the compounded rate, which uses the same formula between the period's first and last fixing dates: the engine's value less the formula's difference between the two ends is the same formula on the same inputs, and is held to the tolerance of a value.",
+      "measured": "On 15 December 2026 the largest of the four differences was 1.2e-6% of premium against 0.001%. Before the day is allowed for, the engine is 0.02% to 0.07% of premium above QuantLib.",
+      "source": "P. Lyashenko and F. Mercurio, Looking forward to backward-looking rates, 2019, section 6.3, as cited in QuantLib's source (ql/cashflows/blackovernightindexedcouponpricer.cpp); IEEE Std 754-2019, binary64: about sixteen significant digits; N. J. Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., SIAM 2002, on how rounding errors build up over a calculation",
+      "metrics": [
+       "NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer"
       ]
      },
      {
@@ -2063,15 +2073,15 @@
    "version": "0.68.1",
    "reference": "QuantLib 1.44",
    "passed": true,
-   "measured": 17,
-   "within": 17,
+   "measured": 21,
+   "within": 21,
    "measurements": [
     {
      "case": "2Y SOFR cap K=3.60% 85bp",
      "metric": "NPV, replica",
-     "ours": 53459.4,
-     "against": 53459.4,
-     "difference": 4.39222e-06,
+     "ours": 51831.2,
+     "against": 51831.2,
+     "difference": 7.43827e-06,
      "unit": "% of premium",
      "tolerance": 0.001,
      "kind": "replica",
@@ -2082,9 +2092,48 @@
     {
      "case": "2Y SOFR cap K=3.60% 85bp",
      "metric": "vega (1bp vol), replica",
-     "ours": 708.13,
-     "against": 708.135,
-     "difference": -0.000698862,
+     "ours": 685.34,
+     "against": 685.344,
+     "difference": -0.000571446,
+     "unit": "% of vega",
+     "tolerance": 0.05,
+     "kind": "replica",
+     "passed": true,
+     "note": "",
+     "standard_error": null
+    },
+    {
+     "case": "2Y SOFR cap K=3.60% 85bp",
+     "metric": "NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer",
+     "ours": 51794.9,
+     "against": 51794.9,
+     "difference": 7.44348e-06,
+     "unit": "% of premium",
+     "tolerance": 0.001,
+     "kind": "replica",
+     "passed": true,
+     "note": "both use a third of the period (Lyashenko and Mercurio 2019, section 6.3): the engine to the period's end, QuantLib to its last fixing, the day before; on this case the engine is +0.070% of premium above QuantLib, and all of it is that day",
+     "standard_error": null
+    },
+    {
+     "case": "5Y SOFR cap K=4.00% 85bp",
+     "metric": "NPV, replica",
+     "ours": 123555.0,
+     "against": 123555.0,
+     "difference": 3.71632e-08,
+     "unit": "% of premium",
+     "tolerance": 0.001,
+     "kind": "replica",
+     "passed": true,
+     "note": "",
+     "standard_error": null
+    },
+    {
+     "case": "5Y SOFR cap K=4.00% 85bp",
+     "metric": "vega (1bp vol), replica",
+     "ours": 2402.22,
+     "against": 2402.22,
+     "difference": -0.000171188,
      "unit": "% of vega",
      "tolerance": 0.05,
      "kind": "replica",
@@ -2094,36 +2143,23 @@
     },
     {
      "case": "5Y SOFR cap K=4.00% 85bp",
-     "metric": "NPV, replica",
-     "ours": 125983.0,
-     "against": 125983.0,
-     "difference": -1.23919e-07,
+     "metric": "NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer",
+     "ours": 123501.0,
+     "against": 123501.0,
+     "difference": 3.71795e-08,
      "unit": "% of premium",
      "tolerance": 0.001,
      "kind": "replica",
      "passed": true,
-     "note": "",
-     "standard_error": null
-    },
-    {
-     "case": "5Y SOFR cap K=4.00% 85bp",
-     "metric": "vega (1bp vol), replica",
-     "ours": 2439.89,
-     "against": 2439.89,
-     "difference": 1.08319e-05,
-     "unit": "% of vega",
-     "tolerance": 0.05,
-     "kind": "replica",
-     "passed": true,
-     "note": "",
+     "note": "both use a third of the period (Lyashenko and Mercurio 2019, section 6.3): the engine to the period's end, QuantLib to its last fixing, the day before; on this case the engine is +0.044% of premium above QuantLib, and all of it is that day",
      "standard_error": null
     },
     {
      "case": "5Y SOFR floor K=3.00% 80bp",
      "metric": "NPV, replica",
-     "ours": 139519.0,
-     "against": 139519.0,
-     "difference": 5.9103e-07,
+     "ours": 137677.0,
+     "against": 137677.0,
+     "difference": -1.19021e-06,
      "unit": "% of premium",
      "tolerance": 0.001,
      "kind": "replica",
@@ -2134,9 +2170,9 @@
     {
      "case": "5Y SOFR floor K=3.00% 80bp",
      "metric": "vega (1bp vol), replica",
-     "ours": 2509.35,
-     "against": 2509.35,
-     "difference": 0.000161396,
+     "ours": 2479.58,
+     "against": 2479.58,
+     "difference": 5.76408e-05,
      "unit": "% of vega",
      "tolerance": 0.05,
      "kind": "replica",
@@ -2145,11 +2181,24 @@
      "standard_error": null
     },
     {
+     "case": "5Y SOFR floor K=3.00% 80bp",
+     "metric": "NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer",
+     "ours": 137637.0,
+     "against": 137637.0,
+     "difference": -1.19056e-06,
+     "unit": "% of premium",
+     "tolerance": 0.001,
+     "kind": "replica",
+     "passed": true,
+     "note": "both use a third of the period (Lyashenko and Mercurio 2019, section 6.3): the engine to the period's end, QuantLib to its last fixing, the day before; on this case the engine is +0.029% of premium above QuantLib, and all of it is that day",
+     "standard_error": null
+    },
+    {
      "case": "10Y SOFR cap K=4.50% 75bp",
      "metric": "NPV, replica",
-     "ours": 257967.0,
-     "against": 257967.0,
-     "difference": 1.26738e-06,
+     "ours": 256091.0,
+     "against": 256091.0,
+     "difference": -9.09245e-07,
      "unit": "% of premium",
      "tolerance": 0.001,
      "kind": "replica",
@@ -2160,22 +2209,35 @@
     {
      "case": "10Y SOFR cap K=4.50% 75bp",
      "metric": "vega (1bp vol), replica",
-     "ours": 5693.43,
-     "against": 5693.43,
-     "difference": -6.5539e-05,
+     "ours": 5649.4,
+     "against": 5649.4,
+     "difference": 4.47035e-05,
      "unit": "% of vega",
      "tolerance": 0.05,
      "kind": "replica",
      "passed": true,
      "note": "",
+     "standard_error": null
+    },
+    {
+     "case": "10Y SOFR cap K=4.50% 75bp",
+     "metric": "NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer",
+     "ours": 256050.0,
+     "against": 256050.0,
+     "difference": -9.0939e-07,
+     "unit": "% of premium",
+     "tolerance": 0.001,
+     "kind": "replica",
+     "passed": true,
+     "note": "both use a third of the period (Lyashenko and Mercurio 2019, section 6.3): the engine to the period's end, QuantLib to its last fixing, the day before; on this case the engine is +0.016% of premium above QuantLib, and all of it is that day",
      "standard_error": null
     },
     {
      "case": "booked BUY CAP K=4.00% 2026-11-03-2031-11-03 (leverage-0 float leg)",
      "metric": "NPV through the swap pricer, replica",
-     "ours": 125964.0,
-     "against": 125964.0,
-     "difference": 1.02123e-11,
+     "ours": 123555.0,
+     "against": 123555.0,
+     "difference": 1.25873e-09,
      "unit": "% of premium",
      "tolerance": 1e-06,
      "kind": "replica",
@@ -2186,9 +2248,9 @@
     {
      "case": "booked BUY CAP K=4.00% 2026-11-03-2031-11-03 (leverage-0 float leg)",
      "metric": "option value on the leg (option_pv), replica",
-     "ours": 125964.0,
-     "against": 125964.0,
-     "difference": 1.02123e-11,
+     "ours": 123555.0,
+     "against": 123555.0,
+     "difference": 1.25873e-09,
      "unit": "% of premium",
      "tolerance": 1e-06,
      "kind": "replica",
@@ -2199,9 +2261,9 @@
     {
      "case": "booked BUY CAP K=4.00% 2026-11-03-2031-11-03 (leverage-0 float leg)",
      "metric": "vega on the leg (1bp vol), replica",
-     "ours": 2439.42,
-     "against": 2439.42,
-     "difference": 1.59797e-07,
+     "ours": 2402.09,
+     "against": 2402.09,
+     "difference": 1.40664e-08,
      "unit": "% of vega",
      "tolerance": 0.0001,
      "kind": "replica",
@@ -2212,9 +2274,9 @@
     {
      "case": "booked SELL FLOOR K=3.00% 2026-11-03-2029-11-03 (leverage-0 float leg)",
      "metric": "NPV through the swap pricer, replica",
-     "ours": -68763.3,
-     "against": -68763.3,
-     "difference": -5.9461e-08,
+     "ours": -67378.2,
+     "against": -67378.2,
+     "difference": -6.14592e-08,
      "unit": "% of premium",
      "tolerance": 1e-06,
      "kind": "replica",
@@ -2225,9 +2287,9 @@
     {
      "case": "booked SELL FLOOR K=3.00% 2026-11-03-2029-11-03 (leverage-0 float leg)",
      "metric": "option value on the leg (option_pv), replica",
-     "ours": -68763.3,
-     "against": -68763.3,
-     "difference": -5.9461e-08,
+     "ours": -67378.2,
+     "against": -67378.2,
+     "difference": -6.14592e-08,
      "unit": "% of premium",
      "tolerance": 1e-06,
      "kind": "replica",
@@ -2238,9 +2300,9 @@
     {
      "case": "booked SELL FLOOR K=3.00% 2026-11-03-2029-11-03 (leverage-0 float leg)",
      "metric": "vega on the leg (1bp vol), replica",
-     "ours": -1176.82,
-     "against": -1176.82,
-     "difference": 3.4022e-07,
+     "ours": -1154.38,
+     "against": -1154.38,
+     "difference": 2.16977e-06,
      "unit": "% of vega",
      "tolerance": 0.0001,
      "kind": "replica",
@@ -2251,9 +2313,9 @@
     {
      "case": "booked BUY CAP K=3.80% 2027-02-26-2030-02-26 (leverage-0 float leg)",
      "metric": "NPV through the swap pricer, replica",
-     "ours": 74630.6,
-     "against": 74630.6,
-     "difference": -3.91113e-08,
+     "ours": 73054.0,
+     "against": 73054.0,
+     "difference": -4.59193e-08,
      "unit": "% of premium",
      "tolerance": 1e-06,
      "kind": "replica",
@@ -2264,9 +2326,9 @@
     {
      "case": "booked BUY CAP K=3.80% 2027-02-26-2030-02-26 (leverage-0 float leg)",
      "metric": "option value on the leg (option_pv), replica",
-     "ours": 74630.6,
-     "against": 74630.6,
-     "difference": -3.91113e-08,
+     "ours": 73054.0,
+     "against": 73054.0,
+     "difference": -4.59193e-08,
      "unit": "% of premium",
      "tolerance": 1e-06,
      "kind": "replica",
@@ -2277,9 +2339,9 @@
     {
      "case": "booked BUY CAP K=3.80% 2027-02-26-2030-02-26 (leverage-0 float leg)",
      "metric": "vega on the leg (1bp vol), replica",
-     "ours": 1368.04,
-     "against": 1368.04,
-     "difference": 2.61334e-07,
+     "ours": 1346.63,
+     "against": 1346.63,
+     "difference": -5.5318e-07,
      "unit": "% of vega",
      "tolerance": 0.0001,
      "kind": "replica",

@@ -10,21 +10,22 @@ a parallel +1bp bump of the curve also moves the annuity and the forward differe
 are different definitions, both reported; the risk ladder uses bump-and-reprice.
 
 Caps and floors (pricing/cap_floor.py): Rijeka prices each SOFR caplet with Bachelier on the period's
-compounded forward, option time to the middle of the accrual period on ACT/365F (option_time). The
-replica rebuilds the same caplets with QuantLib's bachelierBlackFormula on the replica curve, so the
-schedule, forwards, discounting and the formula are checked.
+compounded forward, at the option time published for a rate that compounds through its period: the start plus a
+third of the period, on ACT/365F (Lyashenko and Mercurio, Looking forward to backward-looking rates, 2019,
+section 6.3). The replica rebuilds the same caplets with QuantLib's bachelierBlackFormula on the replica curve
+at that time written out here, so the schedule, forwards, discounting, the option time and the formula are checked.
 
 The same caplets are also priced by QuantLib's BlackCompoundingOvernightIndexedCouponPricer on a
-CappedFlooredOvernightIndexedCoupon whose cap is on the period's compounded rate. That pricer damps the
-volatility in a straight line from the period's first fixing to its last (Lyashenko and Mercurio, Looking forward
-to backward-looking rates, 2019, section 6.3, as its source cites), which is Bachelier's formula with option time
-to the first fixing plus a third of the fixing period. Rijeka's runs to the middle. The whole difference is that
-option time: the engine's value less the formula's difference between the two times is QuantLib's to a
-thousandth of a percent of premium, and the engine is 0.7% to 3.2% of premium higher, most on the shortest cap.
+CappedFlooredOvernightIndexedCoupon whose cap is on the period's compounded rate. That pricer uses the same
+formula between the period's first and last fixing dates, where Rijeka uses the period's start and end: its
+last fixing is the day before the period ends, so its option time is a third of a day or so shorter. The engine
+is 0.02% to 0.07% of premium above it for that reason alone: the engine's value less the formula's difference
+between the two ends is QuantLib's to a thousandth of a percent of premium.
 
-Until 15 December 2026 this row passed dailyCapFloor=True, which caps each overnight fixing and is another
-instrument (QuantLib values it at a midpoint time); it showed the caps 0.6% to 2.0% higher and the floor 2.5%
-lower, a difference that was bounded at 3% and not explained."""
+Until 15 December 2026 the engine's option time ran to the middle of the period and was 0.7% to 3.2% of premium
+above QuantLib; and until the same day this row passed dailyCapFloor=True, which caps each overnight fixing and is
+another instrument (QuantLib values it at a midpoint time), so that difference had been bounded at 3% and not
+explained."""
 from __future__ import annotations
 
 import math
@@ -32,7 +33,7 @@ from datetime import date, timedelta
 
 import QuantLib as ql
 
-from pricing.cap_floor import caplet_schedule, option_time, price_cap, price_floor
+from pricing.cap_floor import caplet_schedule, price_cap, price_floor
 from pricing.swaption import price_swaption
 from tests.reference.refmarket import (FED, VAL, Row, assert_rows, null_index, qd, replica_handle, rijeka_curve, set_eval)
 
@@ -92,15 +93,23 @@ def swaption_rows() -> list[Row]:
     return rows
 
 
+def _third(s, e) -> float:
+    """The option time of a caplet on a compounding rate, written here apart from the engine: to the period's start,
+    plus a third of the period, in years of 365 days; inside the period, what is left of the same integral."""
+    ts, te = (s - VAL).days, (e - VAL).days
+    t0 = max(ts, 0)
+    return (t0 + (te - t0) ** 3 / (te - ts) ** 2 / 3.0) / 365.0 if te > 0 else 0.0
+
+
 def _ql_caplets(c, h, sched, K, vol, call: bool) -> tuple[float, float]:
     """Replica: QuantLib's Bachelier formula on the replica curve's forwards and discount factors, Rijeka's
-    caplet dates and option times. Returns (pv, pv with vol + 1bp)."""
+    caplet dates, the option time by the formula above. Returns (pv, pv with vol + 1bp)."""
     pv = pv_v = 0.0
     for cp in sched:
         s, e = cp["start_date"], cp["end_date"]
         tau = (e - s).days / 360.0
         F = (h.discount(qd(s)) / h.discount(qd(e)) - 1) / tau
-        T = option_time(VAL, s, e)
+        T = _third(s, e)
         typ = ql.Option.Call if call else ql.Option.Put
         df = h.discount(qd(e))
         pv += N * tau * ql.bachelierBlackFormula(typ, K, F, vol * math.sqrt(T), df)
@@ -146,12 +155,12 @@ def cap_rows() -> list[Row]:
         rows.append(Row("Cap/floor", case, "NPV, replica", r.npv, pv, "% of premium", 0.001, scale=100 / pv))      # Rijeka rounds to cents
         rows.append(Row("Cap/floor", case, "vega (1bp vol), replica", r.vega, pv_v - pv, "% of vega", 0.05, scale=100 / (pv_v - pv)))
         comp, third = _ql_compounded(h, sched, K, vol_bp / 1e4, call)
-        gap = 100 * (pv - third) / comp                    # what the two option times are worth, by the formula alone
+        gap = 100 * (pv - third) / comp                    # what the two ends of the period are worth, by the formula alone
         rows.append(Row("Cap/floor", case, "NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer",
                         r.npv - (pv - third), comp, "% of premium", 0.001, scale=100 / comp,
-                        cause=f"the engine's option time runs to the middle of the period and QuantLib's to a third of the fixing "
-                              f"period (Lyashenko and Mercurio 2019, section 6.3); on this case the engine is {gap:+.2f}% of premium "
-                              "above QuantLib, and all of it is the option time",
+                        cause=f"both use a third of the period (Lyashenko and Mercurio 2019, section 6.3): the engine to the period's "
+                              f"end, QuantLib to its last fixing, the day before; on this case the engine is {gap:+.3f}% of premium "
+                              "above QuantLib, and all of it is that day",
                         extra={"option_time_difference_pct": gap, "engine_vs_quantlib_pct": 100 * (r.npv / comp - 1)}))
     return rows
 
@@ -160,7 +169,7 @@ def booked_cap_rows() -> list[Row]:
     """A cap as the ticket books it since 2026-11: one float leg with leverage 0 and the strike on its
     embedded_options, priced by the swap pricer (pricing/ir_swap.py → cap_floor._price_strip_core) on the
     leg's own schedule (modified following, New York). Replica: QuantLib's Bachelier formula on those dates,
-    forwards from the unadjusted accrual dates, discounted at the payment date, option time to mid-period."""
+    forwards from the unadjusted accrual dates, discounted at the payment date, option time to the start plus a third of the period."""
     from pricing.ir_swap import price_swap
     from pricing.schedule import generate_schedule
     from decimal import Decimal
@@ -183,7 +192,7 @@ def booked_cap_rows() -> list[Row]:
             s, e, pay = per.period_start, per.period_end, per.payment_date
             tau = float(per.dcf)
             F = (h.discount(qd(s)) / h.discount(qd(e)) - 1) / tau
-            T = option_time(VAL, s, e)
+            T = _third(s, e)
             typ = ql.Option.Call if kind == "CAP" else ql.Option.Put
             pv += N * tau * ql.bachelierBlackFormula(typ, K, F, 0.0085 * math.sqrt(T), h.discount(qd(pay)))
             pv_up += N * tau * ql.bachelierBlackFormula(typ, K, F, 0.0086 * math.sqrt(T), h.discount(qd(pay)))

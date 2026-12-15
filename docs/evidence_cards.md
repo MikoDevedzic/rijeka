@@ -118,12 +118,13 @@ are ready. Two tolerances changed on signing and one comparison left its card:
   the rounding of what the calibration reports. Thirty-six runs returned no difference at that rounding.
 - The simulated CVA and DVA went from 1.5% on 40,000 paths, which was 2.3 standard errors, to 1.1% on 160,000 paths
   in sixteen batches, which is three. The card now gives the standard error (0.37% and 0.35%).
-- The cap card does not carry the comparison with QuantLib's pricer of a caplet on the compounded rate. When the
-  tolerances were accepted that row was a 3% bound on an unexplained difference. It has since been reconciled: the
-  row had compared with a cap on each overnight fixing, which is another instrument; against a cap on the period's
-  rate the engine is 0.7% to 3.2% of premium higher, and all of it is the option time (the engine's half of the
-  period against the published third). The reconciled row is in the reference suite at 0.001% of premium; it goes
-  on the card when its tolerance is accepted.
+- The cap card, when its tolerances were accepted, did not carry the comparison with QuantLib's pricer of a caplet on
+  the compounded rate: that row was a 3% bound on an unexplained difference. It was reconciled the same day. The row
+  had compared with a cap on each overnight fixing, which is another instrument; against a cap on the period's rate
+  the engine was 0.7% to 3.2% of premium higher, all of it the option time (the middle of the period, against the
+  published third). The owner then had the engine moved to the third and the reconciled row put on the card at
+  0.001% of premium. What is left between the two is the day between a period's end and its last fixing, 0.02% to
+  0.07% of premium, which the row allows for by the formula.
 
 The rules: the same formula on the same inputs twice, a small multiple of the arithmetic's noise; a count that must
 be nothing, nothing; a simulated figure against an exact one, three standard errors; a calibration given its own
@@ -134,7 +135,7 @@ figure (Federal Reserve SR 11-7, 2011, since reported replaced; the newer letter
 |---|---|---|---|
 | `par-swap-reprices-its-quote` | BENCHMARKED | 37: the 32 quoted tenors from one week to fifty years and the overnight deposit repriced by QuantLib on the engine's discount factors, and four par rates | 1e-6 bp; same formula twice (largest difference 2.6e-10 bp) |
 | `hull-white-calibration-round-trip` | CLOSED_FORM_CHECK | 3: mean reversion, volatility and the fit's error, from vols the model made | 0.00001 per year, 0.01bp, 0.001bp; ten times the calibration's rounding |
-| `cap-floor-against-bachelier` | BENCHMARKED | 17: value and the effect of a basis point of volatility on seven caps and floors, as priced and as booked | 0.001% of premium and 0.05% of vega as priced, 1e-6% and 0.0001% as booked; same formula twice |
+| `cap-floor-against-bachelier` | BENCHMARKED | 21: value and the effect of a basis point of volatility on seven caps and floors, as priced and as booked, and four values against QuantLib's own pricer of the compounded rate | 0.001% of premium and 0.05% of vega as priced, 1e-6% and 0.0001% as booked; same formula twice |
 | `schedule-dates-against-quantlib` | BENCHMARKED | 17: ten thousand generated schedules, by kind of date; 1,194 of them also against one call of QuantLib's schedule | nothing; a date agrees or does not |
 | `cva-against-a-strip-of-swaptions` | BENCHMARKED | 2: simulated CVA and DVA of a swap against a strip of QuantLib swaptions | 1.1% of the QuantLib figure; three standard errors on 160,000 paths |
 | `rates-follow-one-factor` | MODEL_ASSUMPTION | none | nothing |

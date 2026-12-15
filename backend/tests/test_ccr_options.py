@@ -257,6 +257,6 @@ def test_the_models_vol_for_a_cap_is_one_number_the_tickets_pricer_would_take():
     strip = 0.0
     for (ps, pe, pay, tau) in c["periods"]:
         F = (p0(yrs(ps)) / p0(yrs(pe)) - 1.0) / tau
-        T = ((ps - ASOF).days + 0.5 * (pe - ps).days) / 365.0
+        T = ((ps - ASOF).days + (pe - ps).days / 3.0) / 365.0               # the ticket's option time: the start plus a third of the period
         strip += 10e6 * tau * p0(yrs(pay)) * float(O.bachelier(np.array([F]), 0.04, T, vol / 1e4, True)[0])
     assert strip == pytest.approx(v0, rel=1e-6)

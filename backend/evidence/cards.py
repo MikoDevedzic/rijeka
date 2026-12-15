@@ -100,14 +100,22 @@ CARDS: tuple[Card, ...] = (
         check=Check(
             sources=("tests.reference.test_ref_options:cap_rows", "tests.reference.test_ref_options:booked_cap_rows"),
             reference="QuantLib",
-            metrics=("NPV, replica", "vega (1bp vol), replica", "NPV through the swap pricer, replica",
-                     "option value on the leg (option_pv), replica", "vega on the leg (1bp vol), replica"),
-            tolerances_signed=Signoff(_OWNER, _SIGNED, "the rows that are the same formula; the comparison with a pricer of the "
-                                                       "compounded rate, since reconciled, is not among them"),
+            metrics=("NPV, replica", "vega (1bp vol), replica", "NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer",
+                     "NPV through the swap pricer, replica", "option value on the leg (option_pv), replica", "vega on the leg (1bp vol), replica"),
+            tolerances_signed=Signoff(_OWNER, _SIGNED, "the comparison with QuantLib's pricer of the compounded rate was added the same "
+                                                       "day at 0.001% of premium, once reconciled"),
             basis=(
                 _same_formula("On 15 December 2026 the largest differences were 4.4e-6% of premium against 0.001%, and 6e-8% against "
                               "1e-6% for a booked trade: each tolerance is ten to some hundreds of times the noise.",
                               "NPV, replica", "NPV through the swap pricer, replica", "option value on the leg (option_pv), replica"),
+                Basis(rule="Against QuantLib's own pricer of a cap on the compounded rate, which uses the same formula between the "
+                           "period's first and last fixing dates: the engine's value less the formula's difference between the two "
+                           "ends is the same formula on the same inputs, and is held to the tolerance of a value.",
+                      measured="On 15 December 2026 the largest of the four differences was 1.2e-6% of premium against 0.001%. Before "
+                               "the day is allowed for, the engine is 0.02% to 0.07% of premium above QuantLib.",
+                      source="P. Lyashenko and F. Mercurio, Looking forward to backward-looking rates, 2019, section 6.3, as cited in "
+                             "QuantLib's source (ql/cashflows/blackovernightindexedcouponpricer.cpp); " + _IEEE,
+                      metrics=("NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer",)),
                 Basis(rule="Vega is a difference of two values a basis point of volatility apart, so it carries the noise of both "
                            "divided by a small number: the tolerance is wider than a value's by that factor.",
                       measured="On 15 December 2026 the largest differences were 0.0007% of vega against 0.05%, and 3.4e-7% against "
@@ -120,10 +128,11 @@ CARDS: tuple[Card, ...] = (
         does_not_show=(
             "No collar is on this card. A collar is a bought cap and a sold floor priced by the same code.",
             "The volatility is given. Reading it from a surface, and the surface itself, are not on this card.",
-            "The option's time runs to the middle of the period, and the card compares at that time. The published treatment of a "
-            "rate that compounds through its period, which QuantLib's own pricer follows, gives a third of the period: against it "
-            "the engine is 0.7% to 3.2% of premium higher on four cases, all of it the option time. That comparison is in the "
-            "reference suite and not on this card.",
+            "The option's time is the start of each period plus a third of it, the treatment published for a rate that compounds "
+            "through its period. That is a model of how the rate's volatility falls away, in a straight line; no test says the "
+            "line is right.",
+            "QuantLib's own pricer ends the period at its last fixing, a day before the engine does, and is 0.02% to 0.07% of "
+            "premium lower for it; the card compares after allowing for that day.",
         ),
     ),
     Card(

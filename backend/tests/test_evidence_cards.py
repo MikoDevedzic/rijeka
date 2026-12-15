@@ -224,23 +224,38 @@ def test_the_calibration_gives_back_the_parameters_it_was_made_from():
                                                          "root mean square error of the fit": "bp of vol"}
 
 
-def test_caps_and_floors_and_the_comparison_the_card_leaves_off():
-    """The card holds the rows that are the same formula at the engine's own option time. The suite also compares
-    with QuantLib's pricer of a cap on the period's compounded rate, whose option time is a third of the period and
-    not a half: the engine is 0.7% to 3.2% of premium higher, and less that option-time difference it agrees to a
-    thousandth of a percent. That row's tolerance has not been accepted, so it is off the card, and the card says
-    what it shows."""
+def test_caps_and_floors_against_quantlibs_formula_and_its_own_pricer():
+    """Since 15 December 2026 the engine's option time is the published one for a compounding rate, the start plus a
+    third of the period. The card holds the engine to QuantLib's formula at that time, and to QuantLib's own pricer
+    of a cap on the period's rate: that pricer ends the period at its last fixing, a day earlier, which is worth
+    0.02% to 0.07% of premium, and with that day allowed for the two agree to a thousandth of a percent."""
     card = by_id("cap-floor-against-bachelier")
     r = run(card, NOW)
-    assert r.problems(card) == [] and r.passed and len(r.measurements) == 17 and all(m.kind == "replica" for m in r.measurements)
-    whole = run(replace(card, check=replace(card.check, metrics=(), basis=())), NOW)
-    assert all(m.kind == "replica" for m in whole.measurements)                    # no bounded convention is left among the cap rows
-    rec = [m for m in whole.measurements if m.metric.startswith("NPV less the option-time difference")]
+    assert r.problems(card) == [] and r.passed and len(r.measurements) == 21 and all(m.kind == "replica" for m in r.measurements)
+    rec = [m for m in r.measurements if m.metric.startswith("NPV less the option-time difference")]
     assert len(rec) == 4 and all(m.passed and m.tolerance == 0.001 for m in rec)
-    gaps = sorted(round(m.detail["engine_vs_quantlib_pct"], 2) for m in rec)
-    assert gaps == pytest.approx([0.75, 1.37, 2.01, 3.21], abs=0.01)
+    gaps = sorted(m.detail["engine_vs_quantlib_pct"] for m in rec)
+    assert 0.01 < gaps[0] and gaps[-1] < 0.08                                   # was 0.75 to 3.21 with the half of the period
     assert all(abs(m.detail["engine_vs_quantlib_pct"] - m.detail["option_time_difference_pct"]) < 1e-4 for m in rec)
-    assert any("0.7% to 3.2%" in t and "all of it the option time" in t for t in card.does_not_show)
+    assert any("0.02% to 0.07%" in t for t in card.does_not_show)
+
+
+def test_a_caplets_option_time_is_the_start_plus_a_third_of_the_period():
+    """The engine's function against the integral it stands for: the square of a line that is one until the period
+    starts and falls to nothing at its end, integrated from the valuation date, by the midpoint rule on a fine grid."""
+    from pricing.cap_floor import option_time
+    val = date(2026, 10, 30)
+    def integral(s, e, n=200_000):
+        ts, te = (s - val).days, (e - val).days
+        if te <= 0:
+            return 0.0
+        h = te / n
+        return sum(min(1.0, max(0.0, (te - (i + 0.5) * h) / (te - ts))) ** 2 for i in range(n)) * h / 365.0
+    for s, e in ((date(2027, 1, 30), date(2027, 4, 30)), (val, date(2027, 1, 30)), (date(2026, 9, 30), date(2026, 12, 30)),
+                 (date(2031, 5, 3), date(2032, 5, 3)), (date(2026, 10, 29), date(2026, 10, 31))):
+        assert option_time(val, s, e) == pytest.approx(integral(s, e), rel=1e-6), (s, e)
+    assert option_time(val, date(2027, 1, 30), date(2027, 4, 30)) * 365 == pytest.approx(92 + 90 / 3)
+    assert option_time(val, date(2026, 7, 1), val) == 0.0 and option_time(val, date(2026, 7, 1), date(2026, 10, 1)) == 0.0
 
 
 def test_ten_thousand_schedules_on_the_card():
@@ -275,8 +290,7 @@ def test_the_cva_card_carries_the_standard_error_its_tolerance_is_counted_in():
 
 def test_every_tolerance_says_where_it_comes_from_and_who_accepted_it():
     """As accepted on 15 December 2026: each card with a check is signed, and every metric it measures has a basis
-    with its rule, what was measured and a source. The comparison of a cap with a pricer of the compounded rate is
-    not on the cap card: no tolerance for it was accepted (it was reconciled afterwards)."""
+    with its rule, what was measured and a source."""
     assert [c.id for c in CARDS if c.check and c.check.tolerances_signed is None] == []
     for c in (c for c in CARDS if c.check):
         signed = c.check.tolerances_signed
@@ -287,8 +301,6 @@ def test_every_tolerance_says_where_it_comes_from_and_who_accepted_it():
             b = c.check.basis_of(m.metric)
             assert b is not None and len(b.rule) > 40 and len(b.measured) > 40 and len(b.source) > 20, (c.id, m.metric)
         assert all(m.kind != "convention" for m in r.measurements) or c.id != "cap-floor-against-bachelier"
-    cap = run(by_id("cap-floor-against-bachelier"), NOW)
-    assert len(cap.measurements) == 17 and not any("compounded" in m.metric for m in cap.measurements)
     hw = {m.metric: m.tolerance for m in run(by_id("hull-white-calibration-round-trip"), NOW).measurements}
     assert hw == {"mean reversion recovered": 1e-5, "volatility recovered": 0.01, "root mean square error of the fit": 0.001}
 

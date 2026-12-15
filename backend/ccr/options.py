@@ -292,11 +292,13 @@ def caplet_flows(item: dict, paths: Paths, fx_to_usd: dict[str, float]) -> np.nd
 
 
 def model_cap_vol_bp(c: dict, paths: Paths, ccy: str) -> Optional[float]:
-    """The one normal vol, in bp, at which the ticket's pricer (Bachelier on each period's forward, time to the middle
-    of the period on ACT/365, discounted from the payment date: pricing/cap_floor.py) gives the value the paths' own
+    """The one normal vol, in bp, at which the ticket's pricer (Bachelier on each period's forward, at the ticket's
+    option time, discounted from the payment date: pricing/cap_floor.py) gives the value the paths' own
     model gives this strip today. It is what the market's quote is set beside: the strip is valued on the paths at
     the model's variance, not at this number. None when it cannot be found (a strip with no time value)."""
     from scipy.optimize import brentq
+
+    from pricing.cap_floor import option_time
     asof = paths.grid[0]
     key = f"RATES:{CURVE_OF.get(ccy, ccy + '_OIS')}"
     p0 = paths.p0[key]
@@ -307,8 +309,7 @@ def model_cap_vol_bp(c: dict, paths: Paths, ccy: str) -> Optional[float]:
         if Ts < -1e-9 or tau <= 0 or Tp <= 0:
             continue                                             # a period under way has no forward on today's curve alone
         F = (p0(Ts) / p0(Te) - 1.0) / tau
-        T_mid = max((ps - asof).days + 0.5 * (pe - ps).days, 0.0) / 365.0
-        rows.append((F, tau, p0(Tp), T_mid))
+        rows.append((F, tau, p0(Tp), option_time(asof, ps, pe)))      # the ticket's own option time, by its own function
         v = math.sqrt(growth_variance(paths, key, 0, Ts, Te))
         model += float(black_on_growth(np.array([p0(Ts) / p0(Te)]), 1.0 + tau * c["K"], v, call)[0]) * p0(Tp)
     if not rows:

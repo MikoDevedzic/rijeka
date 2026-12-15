@@ -5,19 +5,32 @@ methodology document carries its own version (v1.53). Commits on `main` are the 
 
 ## Not yet released
 
-**A cap's option time is the engine's convention, not the market's, and its comparison with QuantLib is reconciled.**
+**A cap, a floor and a collar are worth less: a caplet's option time is the period's start plus a third of the
+period, where it was the middle.**
 
-- **What was wrong.** The reference suite compared a cap with QuantLib's pricer of the compounded rate by capping
-  each overnight fixing, which is another instrument. It showed the caps 0.6% to 2.0% of premium higher and the
-  floor 2.5% lower, bounded the difference at 3% and called the engine's option time the market's convention.
-- **What is known now.** Against a cap on the period's rate the engine is higher on every case: 3.2% of premium on
-  a two-year cap, 2.0% and 1.4% on a five-year cap and floor, 0.7% on a ten-year cap. All of it is the option time:
-  the engine's runs to the middle of each period, the published treatment of a rate that compounds through its
-  period (Lyashenko and Mercurio 2019, section 6.3, which QuantLib follows) to a third. Less that difference the
-  engine agrees with QuantLib to a thousandth of a percent of premium (`tests/reference/test_ref_options.py`).
-- **No figure changes.** The engine's convention is stated as its own with what it is worth. Whether it moves to
-  the third is a decision not taken here. Methodology v1.53; the model inventory, the validation note and the
-  evidence cards say the same.
+- **What changed.** A caplet on a rate that compounds through its period was valued with option time to the middle
+  of the period, and the code and the methodology called that the market's convention. The treatment published for
+  such a rate lets its volatility fall in a straight line through the period (Lyashenko and Mercurio 2019, section
+  6.3, which QuantLib follows), which is the start plus a third of the period. The engine now uses it, in the one
+  function every caplet is timed by (`pricing/cap_floor.py`, `option_time`); a period under way takes what is left
+  of the same integral.
+- **What moves.** The value and the vega of every cap, floor and collar, on a ticket and booked, and the one
+  volatility the XVA tab shows beside the model's. On the reference cases at one volatility: a two-year cap 53,459
+  to 51,831 (-3.05%), a five-year cap 125,983 to 123,555 (-1.93%), a five-year floor 139,519 to 137,677 (-1.32%), a
+  ten-year cap 257,967 to 256,091 (-0.73%); vega lower by 3.2%, 1.5%, 1.2% and 0.8%. A short option moves most. A
+  booked cap's stored value is the old one until it is priced again. The pinned sample book holds no cap, floor or
+  collar and does not move.
+- **How it was found.** The reference suite compared a cap with QuantLib's pricer by capping each overnight
+  fixing, which is another instrument; it showed the caps higher and the floor lower and bounded the difference at
+  3% of premium without a cause. Against a cap on the period's rate the engine was higher on every case, and all of
+  it was the option time.
+- **Evidence.** The engine against QuantLib's formula at the new time written out in the test, and against
+  QuantLib's own pricer of the compounded rate to 0.001% of premium once the day between a period's end and its
+  last fixing is allowed for (0.02% to 0.07% of premium; `tests/reference/test_ref_options.py`). The option time
+  against the integral it stands for (`tests/test_evidence_cards.py`). The cap, floor and collar workbooks carry
+  the new formula in their cells. Methodology v1.53.
+- **Not done.** The straight line is a model of how the volatility falls, not a measurement. The hosted demo's
+  volatilities are made up; a desk's own quote comes with the convention it was quoted in.
 
 ## 0.68.1 · 15 December 2026
 
