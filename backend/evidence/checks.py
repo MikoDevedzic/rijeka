@@ -34,3 +34,77 @@ def hull_white_calibration_round_trip() -> list[Measurement]:
         Measurement(case, "volatility recovered", fit["sigma_bp"], sigma * 1e4, fit["sigma_bp"] - sigma * 1e4, "bp", 0.3),
         Measurement(case, "root mean square error of the fit", fit["fit_rmse_bp"], 0.0, fit["fit_rmse_bp"], "bp of vol", 0.05),
     ]
+
+
+# ── The engine held to identities that are proved (proofs/Rijeka/Identities.lean) ────────────────────────────────
+# A proof is about the formula. These compute the same quantities with the engine's own code, on chosen cases:
+# that is a test, and it is the only tie between the theorem and what is shipped.
+_VAL = (2026, 10, 30)
+FLOAT_LEGS = (("2027-01-15", "2037-01-15", "QUARTERLY", "ACT/360"), ("2026-12-22", "2031-12-22", "SEMI_ANNUAL", "ACT/365F"),
+              ("2027-03-31", "2029-03-31", "MONTHLY", "30/360"), ("2028-06-20", "2058-06-20", "ANNUAL", "ACT/360"))
+
+
+def _curve():
+    from datetime import date, timedelta
+
+    from pricing.curve import Curve
+    val = date(*_VAL)
+    return Curve(val, df_pillars=[(val + timedelta(days=round(365.25 * y / 4)), _discount(y / 4)) for y in range(1, 141)])
+
+
+def _float_leg(eff: str, mat: str, freq: str, day_count: str) -> dict:
+    # the theorem's own conditions: one curve, each coupon paid the day its period ends, periods without a gap
+    return {"leg_type": "FLOAT", "direction": "RECEIVE", "effective_date": eff, "maturity_date": mat, "currency": "USD",
+            "notional": 10_000_000, "bdc": "MOD_FOLLOWING", "accrual_bdc": "MOD_FOLLOWING", "payment_lag": 0,
+            "discount_curve_id": "USD_SOFR", "forecast_curve_id": "USD_SOFR", "day_count": day_count, "payment_frequency": freq}
+
+
+def floating_leg_telescopes() -> list[Measurement]:
+    """The engine's floating leg against the first discount factor less the last, and a swap at the par rate that
+    difference gives against nothing. Four legs, from monthly to yearly and two to thirty years."""
+    from datetime import date
+
+    from pricing.ir_swap import price_swap
+
+    curve, val, out = _curve(), date(*_VAL), []
+    for eff, mat, freq, dc in FLOAT_LEGS:
+        leg = _float_leg(eff, mat, freq, dc)
+        priced = price_swap("evidence", [leg], {"USD_SOFR": curve}, val)
+        if priced.error:
+            raise RuntimeError(priced.error)
+        flows = priced.legs[0].cashflows
+        if any(cf.payment_date != cf.period_end for cf in flows) or any(a.period_end != b.period_start for a, b in zip(flows, flows[1:])):
+            raise RuntimeError("the leg is not the one the theorem is about: a coupon is not paid at its period's end")
+        n = float(leg["notional"])
+        fall = curve.df(flows[0].period_start) - curve.df(flows[-1].period_end)
+        case = f"{freq.lower().replace('_', '-')} {dc} from {eff} to {mat}, {len(flows)} periods"
+        ours = float(priced.npv)
+        out.append(Measurement(case, "floating leg less the fall in the discount factor", ours, n * fall, (ours - n * fall) / n * 1e4,
+                               "bp of notional", 1e-8))
+        annuity = sum(float(cf.dcf) * curve.df(cf.payment_date) for cf in flows)
+        fixed = {**leg, "leg_type": "FIXED", "direction": "PAY", "fixed_rate": fall / annuity}
+        swap = price_swap("evidence", [fixed, leg], {"USD_SOFR": curve}, val)
+        if swap.error:
+            raise RuntimeError(swap.error)
+        out.append(Measurement(case, "swap at the par rate", float(swap.npv), 0.0, float(swap.npv) / n * 1e4, "bp of notional", 1e-8))
+    return out
+
+
+def netting_never_increases_exposure() -> list[Measurement]:
+    """The engine's exposure of three sets of simulated values netted together, against the sum of their separate
+    exposures, at every date: the largest amount by which the netted one exceeds the sum must not be positive. No
+    collateral: the theorem is about the positive part of a sum, and margin is another calculation."""
+    import numpy as np
+
+    from ccr.exposure import exposures
+    from pricing.csa import CSA
+
+    rng, t = np.random.default_rng(5), np.linspace(0.0, 5.0, 61)
+    sets = [np.cumsum(rng.normal(0.0, s, (4000, 61)), axis=1) * 1e5 + m for s, m in ((1.0, 2e5), (2.0, -3e5), (0.5, 0.0))]
+    alone = sum(np.array(exposures(v, t, CSA())["ee"]) for v in sets)
+    netted = np.array(exposures(sum(sets), t, CSA())["ee"])
+    worst = float((netted - alone).max())
+    case = "three sets of 4,000 simulated value paths, 60 dates, no collateral"
+    return [Measurement(case, "netted exposure less the sum of separate exposures, at its largest", float(netted.max()), float(alone.max()),
+                        max(worst, 0.0), "USD", 1e-6,
+                        note=f"the netted exposure is below the sum at every date; the smallest gap is {-worst:,.0f} USD")]

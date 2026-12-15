@@ -1,0 +1,26 @@
+# The Lean proofs (proofs/): compiled by Lean's kernel whenever they, or this file, change. An error or a `sorry`
+# fails the build. Not one of main's required checks: the proofs change rarely and the engine does not import them.
+name: proofs
+
+on:
+  pull_request:
+    paths: ["proofs/**", ".github/workflows/proofs.yml"]
+  push:
+    branches: [main]
+    paths: ["proofs/**", ".github/workflows/proofs.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  lean:
+    name: lean proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: proofs
+          use-mathlib-cache: true
+          build-args: "--wfail-on-sorry"

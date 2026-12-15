@@ -29,8 +29,9 @@ def test_every_card_stands_and_ids_are_unique():
     assert len({c.id for c in CARDS}) == len(CARDS)
 
 
-def test_every_level_but_proven_has_a_card_and_proven_is_empty_until_there_is_a_proof():
-    assert {c.level for c in CARDS} == {Level.BENCHMARKED, Level.CLOSED_FORM_CHECK, Level.MODEL_ASSUMPTION}
+def test_every_level_has_a_card_and_the_proven_ones_are_the_two_with_a_proof_in_the_repository():
+    assert {c.level for c in CARDS} == {Level.PROVEN, Level.BENCHMARKED, Level.CLOSED_FORM_CHECK, Level.MODEL_ASSUMPTION}
+    assert [c.id for c in CARDS if c.level is Level.PROVEN] == ["floating-leg-telescopes", "netting-never-increases-exposure"]
 
 
 def test_every_card_points_at_a_methodology_section_and_an_inventory_row_that_exist():
@@ -257,7 +258,7 @@ def test_no_card_with_a_check_is_ready_before_its_tolerances_are_signed():
     """As it stands on 15 December 2026: no tolerance has been signed. When one is, this list shortens."""
     assert [c.id for c in CARDS if c.check and c.check.tolerances_signed is None] == [
         "par-swap-reprices-its-quote", "hull-white-calibration-round-trip", "cap-floor-against-bachelier", "schedule-dates-against-quantlib",
-        "cva-against-a-strip-of-swaptions"]
+        "cva-against-a-strip-of-swaptions", "floating-leg-telescopes", "netting-never-increases-exposure"]
 
 
 def test_reading_the_cards_needs_neither_the_reference_suite_nor_quantlib():
@@ -272,3 +273,56 @@ def test_reading_the_cards_needs_neither_the_reference_suite_nor_quantlib():
 def test_a_model_assumption_has_nothing_to_run():
     with pytest.raises(ValueError):
         run(by_id("rates-follow-one-factor"))
+
+
+# ── The proved cards: the proof is there, it is whole, and the engine is held to it ─────────────────────────────
+import pathlib                                                                             # noqa: E402
+import re as _re                                                                           # noqa: E402
+
+_REPO = pathlib.Path(__file__).resolve().parents[2]
+PROVEN = [c for c in CARDS if c.level is Level.PROVEN]
+
+
+def test_a_proved_card_names_theorems_that_are_in_the_source_and_the_source_has_no_hole():
+    """A card cannot name a theorem the file does not prove, and the file cannot leave a proof open: `sorry` and a
+    declared axiom are how a Lean file states something without proving it. The kernel's own check is `lake build`
+    in proofs/ (the proofs workflow); this test is what the unit suite can see without Lean."""
+    for card in PROVEN:
+        source = (_REPO / card.proof.source).read_text()
+        code = _re.sub(r"/-.*?-/", "", source, flags=_re.S)
+        code = "\n".join(line.split("--")[0] for line in code.splitlines())
+        assert not _re.search(r"\b(sorry|admit|axiom|native_decide|unsafe)\b", code), card.id
+        for name in card.proof.theorem.split(","):
+            short = name.strip().removeprefix("Rijeka.")
+            assert _re.search(rf"^theorem {short}\b", code, _re.M), (card.id, name)
+            assert f"#print axioms Rijeka.{short}" in source, (card.id, name)
+        assert "Lean 4" in card.proof.checker and "Mathlib" in card.proof.checker
+        assert _re.fullmatch(r"[0-9a-f]{40}", card.proof.commit)
+        toolchain = (_REPO / "proofs" / "lean-toolchain").read_text().strip().split(":v")[-1]
+        assert toolchain in card.proof.checker, "the card names another version of the checker than the project pins"
+
+
+def test_a_proved_card_says_the_proof_is_not_of_the_code_and_carries_the_test_that_ties_them():
+    for card in PROVEN:
+        assert card.check is not None and "test" in card.proof.bridge.lower()
+        assert any("not of the code" in limit for limit in card.does_not_show), card.id
+
+
+def test_the_engine_is_held_to_what_is_proved():
+    from evidence.run import run
+    for card in PROVEN:
+        got = run(card, datetime(2026, 12, 15, tzinfo=timezone.utc))
+        assert got.problems(card) == [] and got.passed, (card.id, got.problems(card))
+        assert all(abs(m.difference) <= m.tolerance for m in got.measurements)
+    legs = run(by_id("floating-leg-telescopes"), datetime(2026, 12, 15, tzinfo=timezone.utc))
+    assert len(legs.measurements) == 8 and max(abs(m.difference) for m in legs.measurements) < 1e-9      # bp of notional
+
+
+def test_the_floating_leg_check_fails_when_the_leg_is_outside_the_theorem(monkeypatch):
+    """With a payment lag a coupon is discounted from another day than its period's end, and the identity does not
+    hold: the check must refuse the leg and not report it as agreeing."""
+    from evidence import checks
+    lagged = checks._float_leg
+    monkeypatch.setattr(checks, "_float_leg", lambda *a: {**lagged(*a), "payment_lag": 2})
+    with pytest.raises(RuntimeError, match="not the one the theorem is about"):
+        checks.floating_leg_telescopes()

@@ -6,7 +6,11 @@ until the owner has accepted that card's tolerances; until then the card is held
 """
 from __future__ import annotations
 
-from evidence.model import Card, Check, Level
+from evidence.model import Card, Check, Level, Proof
+
+_LEAN = "Lean 4.37.0-rc2 with Mathlib v4.37.0-rc2"
+_PROOFS = "proofs/Rijeka/Identities.lean"
+_PROOFS_COMMIT = "f0e359018f8c7d614b2e6572a09cc645013a1e6c"
 
 _REFERENCE_MARKET = "the frozen dollar curve of the reference suite, 30 October 2026 (tests/reference/refmarket.py)"
 
@@ -136,6 +140,68 @@ CARDS: tuple[Card, ...] = (
             "The curve moves in one shape, so a position that gains when the curve steepens and loses when it flattens has too little exposure.",
             "One volatility for every strike and one pair of parameters for every expiry: the smile and the term structure of volatility "
             "are not carried into exposure.",
+        ),
+    ),
+    Card(
+        id="floating-leg-telescopes",
+        claim="A floating leg on one curve, each coupon paid the day its period ends, is worth the first discount factor less the last, "
+              "and a swap at the par rate this gives is worth nothing.",
+        level=Level.PROVEN,
+        product="Interest-rate swap",
+        module="pricing/ir_swap.py",
+        methodology="4",
+        inventory="IRS, OIS, basis swaps",
+        proof=Proof(
+            theorem="Rijeka.floatLeg_telescopes, Rijeka.parSwap_is_worth_zero",
+            statement="For n consecutive periods with discount factors P(0) to P(n) and accruals that are not zero, the sum of the coupons "
+                      "accrual x ((P(i)/P(i+1) - 1)/accrual) x P(i+1) is P(0) - P(n); and with every coupon at the rate (P(0) - P(n)) over the "
+                      "sum of accrual x P(i+1), the fixed leg less the floating leg is zero.",
+            checker=_LEAN, source=_PROOFS, commit=_PROOFS_COMMIT,
+            bridge="The engine projects a coupon by the same expression (pricing/ir_swap.py). The check prices four such legs with the "
+                   "engine and compares them with the difference of two discount factors, to a hundred-millionth of a basis point of "
+                   "notional. That comparison is a test on four cases; the proof is of the formula.",
+        ),
+        check=Check(
+            sources=("evidence.checks:floating_leg_telescopes",),
+            metrics=("floating leg less the fall in the discount factor", "swap at the par rate"),
+            inputs="Four dollar legs on one smooth curve, monthly to yearly and two to thirty years, accrual dates adjusted so that each "
+                   "coupon is paid the day its period ends.",
+        ),
+        does_not_show=(
+            "The proof is of the formula and not of the code: the code is tied to it by a test on four legs.",
+            "It holds under its own conditions only. A payment lag, a spread, a different discount curve or a period under way puts a leg "
+            "outside it, and most traded swaps have at least one of these.",
+            "The result is a textbook one. What the card adds is that it is machine-checked and that the engine is held to it.",
+            "It says nothing about whether the curve is the market's.",
+        ),
+    ),
+    Card(
+        id="netting-never-increases-exposure",
+        claim="The exposure of trades netted together, the positive part of their values added up, is at most the sum of each trade's own "
+              "exposure, for every finite set of trades and every set of values.",
+        level=Level.PROVEN,
+        product="Counterparty exposure",
+        module="ccr/exposure.py",
+        methodology="9",
+        inventory="Exposure, CSA, margin period of risk, SA-CCR (rates)",
+        proof=Proof(
+            theorem="Rijeka.netting_never_increases_exposure",
+            statement="For a finite set of real numbers v(i), max(sum of v(i), 0) is at most the sum of max(v(i), 0).",
+            checker=_LEAN, source=_PROOFS, commit=_PROOFS_COMMIT,
+            bridge="The engine's exposure with no collateral is the positive part of a set's value on each path, averaged "
+                   "(ccr/exposure.py). The check runs it on three sets of simulated values, netted and apart, and compares at every date. "
+                   "That comparison is a test on one simulation; the proof is of the inequality.",
+        ),
+        check=Check(
+            sources=("evidence.checks:netting_never_increases_exposure",),
+            metrics=("netted exposure less the sum of separate exposures, at its largest",),
+            inputs="Three sets of 4,000 simulated value paths over five years, 60 dates, no collateral, from a fixed seed.",
+        ),
+        does_not_show=(
+            "The proof is of the inequality and not of the code: the code is tied to it by a test on one simulation.",
+            "No collateral. With margin, a threshold or a margin period the exposure is another calculation, and this card does not cover it.",
+            "It says netting cannot add exposure. It does not say by how much it reduces it, or that a netting agreement is enforceable.",
+            "The result is elementary. What the card adds is that it is machine-checked and that the engine is held to it.",
         ),
     ),
 )
