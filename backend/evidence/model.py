@@ -37,6 +37,16 @@ class Signoff:
 
 
 @dataclass(frozen=True)
+class Basis:
+    """Where a tolerance comes from: the rule that sets it, what was measured to apply the rule, and a source a
+    reader can look up. A tolerance is not signed without one."""
+    rule: str                                 # how the figure is set, in a sentence
+    measured: str                             # what was measured to apply the rule, with the date
+    source: str                               # a published reference, or the file in this repository that fixes it
+    metrics: tuple[str, ...] = ()             # the metrics it covers; empty covers every metric of the check
+
+
+@dataclass(frozen=True)
 class Proof:
     """A machine-checked proof. It is about the mathematics; `bridge` says how the code is tied to what was proved."""
     theorem: str      # the theorem's name in the source
@@ -61,6 +71,10 @@ class Check:
     reference: Optional[str] = None           # the independent implementation, by name; None for an identity
     simulated: bool = False                   # the engine's figure comes from Monte Carlo
     tolerances_signed: Optional[Signoff] = None
+    basis: tuple[Basis, ...] = ()             # where each tolerance comes from; required before a sign-off
+
+    def basis_of(self, metric: str) -> Optional[Basis]:
+        return next((b for b in self.basis if metric in b.metrics), None) or next((b for b in self.basis if not b.metrics), None)
 
 
 @dataclass(frozen=True)
@@ -104,6 +118,12 @@ class Card:
                 bad.append("PROVEN needs a proof: theorem, statement, checker, source, commit and the bridge to the code")
         elif self.proof is not None:
             bad.append("a proof is attached to a card that is not PROVEN")
+
+        if self.check is not None:
+            if self.check.tolerances_signed is not None and not self.check.basis:
+                bad.append("the tolerances are signed without saying where they come from")
+            if any(not (b.rule.strip() and b.measured.strip() and b.source.strip()) for b in self.check.basis):
+                bad.append("a tolerance's basis needs its rule, what was measured and a source")
 
         if self.level in (Level.CLOSED_FORM_CHECK, Level.BENCHMARKED) and self.check is None:
             bad.append(f"{self.level.value} needs a check that produces its numbers")
@@ -209,6 +229,10 @@ class Run:
             bad.append("a measurement has a figure that is not a number, or a tolerance that is negative or without bound")
         if card.level is Level.BENCHMARKED and not (self.reference and re.fullmatch(r"\S.* v?\d+(\.\d+)+\S*", self.reference)):
             bad.append("a benchmark's run does not state the reference's version")
+        if card.check is not None and card.check.basis:
+            bare = sorted({m.metric for m in self.measurements if card.check.basis_of(m.metric) is None})
+            if bare:
+                bad.append("a tolerance without its basis: " + ", ".join(repr(x) for x in bare))
         if card.check is not None and card.check.simulated:
             n = sum(1 for m in self.measurements if not (m.standard_error is not None and math.isfinite(m.standard_error) and m.standard_error > 0))
             if n:

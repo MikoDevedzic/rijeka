@@ -36,6 +36,22 @@ function Card({ card }) {
           {worst && <> {worst.passed ? 'Nearest its tolerance' : 'Outside its tolerance'}: <span className="ev-fig">{figure(worst.difference)}</span> {worst.unit} (tolerance <span className="ev-fig">{figure(worst.tolerance)}</span>).</>}
         </p>
       )}
+      {card.check?.basis?.length > 0 && (
+        <div className="ev-proof ev-basis">
+          <h4>WHERE THE TOLERANCES COME FROM</h4>
+          {card.check.basis.map((b, i) => (
+            <div key={i} className="ev-basis-one">
+              {b.metrics.length > 0 && <p className="ev-meta">{b.metrics.join(' · ')}</p>}
+              <p>{b.rule}</p>
+              <p>{b.measured}</p>
+              <p className="ev-meta">Source: {b.source}</p>
+            </div>
+          ))}
+          {card.check.tolerances_signed && (
+            <p className="ev-signed">Accepted by {card.check.tolerances_signed.by} on {card.check.tolerances_signed.on}{card.check.tolerances_signed.note ? ` (${card.check.tolerances_signed.note})` : ''}.</p>
+          )}
+        </div>
+      )}
       {card.proof && (
         <div className="ev-proof">
           <h4>THE PROOF</h4>
@@ -60,7 +76,7 @@ function Card({ card }) {
                 <tbody>
                   {run.measurements.map((m, i) => (
                     <tr key={i}>
-                      <td>{m.case}</td><td>{m.metric}{m.kind === 'convention' ? ' (a stated difference of convention, bounded)' : ''}</td>
+                      <td>{m.case}</td><td>{m.metric}{m.kind === 'convention' ? ' (a stated difference of convention, bounded)' : ''}{m.note ? <span className="ev-rownote">{m.note}</span> : null}</td>
                       <td className="r ev-fig">{figure(m.difference)}</td><td className="r ev-fig">{figure(m.tolerance)}</td><td>{m.unit}</td>
                       <td className={m.passed ? 'ev-ok' : 'ev-bad'}>{m.passed ? 'WITHIN' : 'OUTSIDE'}</td>
                     </tr>

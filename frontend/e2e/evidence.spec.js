@@ -3,7 +3,7 @@
 import { test, expect, expectClean, expectNoHorizontalOverflow } from './fixtures.js'
 import { asAdmin } from './admin.js'
 
-test('evidence: the matrix names every cell\'s kind, a cell lists its evidence and its limits, and a card shows its run and is held', async ({ app, problems }) => {
+test('evidence: the matrix names every cell\'s kind, a cell lists its evidence and its limits, and a card shows its run, where its tolerances come from and who accepted them', async ({ app, problems }) => {
   await asAdmin(app)
   await app.goto('/evidence')
   await expect(app.getByRole('heading', { level: 1, name: 'EVIDENCE' })).toBeVisible()
@@ -22,7 +22,10 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   const proven = detail.locator('[data-card="floating-leg-telescopes"]')
   await expect(proven.locator('.ev-level')).toHaveText('PROVEN')
   await expect(proven).toContainText('standard dollar SOFR swap is outside it')
-  await expect(proven.locator('.ev-state')).toHaveText('HELD')
+  await expect(proven.locator('.ev-state')).toHaveText('READY')
+  // a tolerance says where it comes from, and who accepted it and when
+  await expect(proven.locator('.ev-basis')).toContainText('IEEE Std 754-2019')
+  await expect(proven.locator('.ev-signed')).toHaveText('Accepted by Miko Devedzic on 2026-12-15.')
   await expect(proven).toContainText('8 of 8 measurements within tolerance')
   await proven.getByRole('button', { name: /SHOW THE 8 MEASUREMENTS/ }).click()
   await expect(proven.locator('.ev-table tbody tr')).toHaveCount(8)
@@ -31,6 +34,8 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   const more = proven.getByRole('button', { name: /HIDE THE 8 MEASUREMENTS/ })
   expect(await more.evaluate(e => getComputedStyle(e).borderTopWidth)).toBe('1px')
   await app.screenshot({ path: 'e2e/.out/shots/evidence-swap-npv.png', fullPage: true })
+  await proven.screenshot({ path: 'e2e/.out/shots/evidence-card-proven.png' })
+  await app.locator('.ev-all [data-card="cva-against-a-strip-of-swaptions"]').screenshot({ path: 'e2e/.out/shots/evidence-card-cva.png' })
 
   // a cell with nothing says so, and says why
   await app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: not covered' }).click()
@@ -48,7 +53,7 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   expectClean(problems)
 })
 
-test('evidence: a user who is not an admin is sent away while the cards are unsigned', async ({ app, problems }) => {
+test('evidence: a user who is not an admin is sent away while the page is the admin role\'s', async ({ app, problems }) => {
   await app.goto('/evidence')
   await expect(app).toHaveURL(/\/configurations/)
   await expect(app.getByRole('heading', { level: 1, name: 'EVIDENCE' })).toHaveCount(0)

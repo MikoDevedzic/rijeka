@@ -170,8 +170,9 @@ def test_a_check_that_is_not_there_says_so():
 
 def test_a_card_is_held_until_it_is_run_passes_and_its_tolerances_are_signed():
     signed = replace(GOOD, check=replace(GOOD.check, tolerances_signed=Signoff("the owner", date(2026, 12, 15))))
+    unsigned = replace(GOOD, check=replace(GOOD.check, tolerances_signed=None))
     ok, fail = _run(GOOD, [_m()]), _run(GOOD, [_m(difference=0.2)])
-    assert state(GOOD, ok) == ("HELD", ["the tolerances are not signed"])
+    assert state(unsigned, ok) == ("HELD", ["the tolerances are not signed"])
     assert state(signed) == ("HELD", ["the check has not been run"])
     assert state(signed, fail) == ("HELD", ["the check fails"])
     assert state(signed, ok) == ("READY", [])
@@ -223,12 +224,18 @@ def test_the_calibration_gives_back_the_parameters_it_was_made_from():
                                                          "root mean square error of the fit": "bp of vol"}
 
 
-def test_caps_and_floors_and_the_convention_the_card_states():
+def test_caps_and_floors_and_the_convention_the_card_leaves_off():
+    """The card holds the rows that are the same formula. The suite's comparison with QuantLib's pricer of the
+    compounded rate is a bound on a difference of convention that is not reconciled (the caps higher, the floor
+    lower), so it is off the card and the card says so with the figures."""
     card = by_id("cap-floor-against-bachelier")
     r = run(card, NOW)
-    assert r.problems(card) == [] and r.passed and len(r.measurements) == 21
-    stated = [m for m in r.measurements if m.kind == "convention"]
-    assert len(stated) == 4 and all(m.note for m in stated) and max(abs(m.difference) for m in stated) < 2.5 + 0.01
+    assert r.problems(card) == [] and r.passed and len(r.measurements) == 17 and all(m.kind == "replica" for m in r.measurements)
+    whole = replace(card, check=replace(card.check, metrics=()))
+    stated = [m for m in run(whole, NOW).measurements if m.kind == "convention"]
+    gaps = sorted(round(m.difference, 2) for m in stated)
+    assert len(stated) == 4 and gaps[0] == pytest.approx(-2.48, abs=0.01) and gaps[1:] == pytest.approx([0.57, 0.91, 1.96], abs=0.01)
+    assert any("0.6% to 2.5%" in t and "higher on the caps and lower on the floor" in t for t in card.does_not_show)
 
 
 def test_ten_thousand_schedules_on_the_card():
@@ -244,21 +251,55 @@ def test_what_a_reference_row_kept_beside_its_figure_comes_with_it():
     assert m.detail == {"rijeka": ["2027-01-29..2027-02-26"]} and not m.passed
 
 
-def test_the_cva_card_is_held_for_want_of_a_standard_error():
-    """The suite compares the simulated CVA and DVA with the strip in percent of the reference and carries no standard
-    error of the simulated figure. The card says it is simulated, so its run is not fit to show until one is added."""
+def test_the_cva_card_carries_the_standard_error_its_tolerance_is_counted_in():
+    """A simulated figure is judged in standard errors. The card's check runs 160,000 paths in sixteen batches, gives
+    the standard error from their spread, and its tolerance is three of them."""
+    from evidence.checks_simulated import CVA_TOLERANCE
     card = by_id("cva-against-a-strip-of-swaptions")
     r = run(card, NOW)
     assert r.passed and len(r.measurements) == 2 and [m.case.split(", ")[1] for m in r.measurements] == ["unilateral CVA", "unilateral DVA"]
-    assert r.problems(card) == ["2 simulated figures without a standard error"]
-    assert state(card, r) == ("HELD", ["the tolerances are not signed", "2 simulated figures without a standard error"])
+    assert r.problems(card) == [] and state(card, r) == ("READY", [])
+    for m in r.measurements:
+        se = m.detail["standard_error_pct"]
+        assert 0.25 < se < 0.45 and m.detail["paths"] == 160_000              # 0.64% on 40,000 paths, halved by four times the paths
+        assert 2.4 * se < CVA_TOLERANCE < 3.6 * se                            # the tolerance is about three standard errors
+        assert abs(m.standard_error / m.against) * 100 == pytest.approx(se)
+    bare = replace(card, check=replace(card.check, sources=("tests.reference.test_ref_ccr:cva_rows",)))
+    assert "2 simulated figures without a standard error" in run(bare, NOW).problems(bare)      # the suite's own rows carry none
 
 
-def test_no_card_with_a_check_is_ready_before_its_tolerances_are_signed():
-    """As it stands on 15 December 2026: no tolerance has been signed. When one is, this list shortens."""
-    assert [c.id for c in CARDS if c.check and c.check.tolerances_signed is None] == [
-        "par-swap-reprices-its-quote", "hull-white-calibration-round-trip", "cap-floor-against-bachelier", "schedule-dates-against-quantlib",
-        "cva-against-a-strip-of-swaptions", "floating-leg-telescopes", "netting-never-increases-exposure"]
+def test_every_tolerance_says_where_it_comes_from_and_who_accepted_it():
+    """As accepted on 15 December 2026: each card with a check is signed, and every metric it measures has a basis
+    with its rule, what was measured and a source. The comparison of a cap with a pricer of the compounded rate is
+    not on the cap card: its difference is not reconciled, so no tolerance for it was accepted."""
+    assert [c.id for c in CARDS if c.check and c.check.tolerances_signed is None] == []
+    for c in (c for c in CARDS if c.check):
+        signed = c.check.tolerances_signed
+        assert signed.by == "Miko Devedzic" and signed.on == date(2026, 12, 15)
+        r = run(c, NOW)
+        assert state(c, r) == ("READY", []), c.id
+        for m in r.measurements:
+            b = c.check.basis_of(m.metric)
+            assert b is not None and len(b.rule) > 40 and len(b.measured) > 40 and len(b.source) > 20, (c.id, m.metric)
+        assert all(m.kind != "convention" for m in r.measurements) or c.id != "cap-floor-against-bachelier"
+    cap = run(by_id("cap-floor-against-bachelier"), NOW)
+    assert len(cap.measurements) == 17 and not any("compounded" in m.metric for m in cap.measurements)
+    assert any("not reconciled" in t for t in by_id("cap-floor-against-bachelier").does_not_show)
+    hw = {m.metric: m.tolerance for m in run(by_id("hull-white-calibration-round-trip"), NOW).measurements}
+    assert hw == {"mean reversion recovered": 1e-5, "volatility recovered": 0.01, "root mean square error of the fit": 0.001}
+
+
+def test_a_sign_off_needs_a_basis_and_a_basis_covers_what_is_measured():
+    from evidence.model import Basis
+    signed = replace(GOOD, check=replace(GOOD.check, tolerances_signed=Signoff("the owner", date(2026, 12, 15)), basis=()))
+    assert "the tolerances are signed without saying where they come from" in signed.problems()
+    thin = replace(GOOD, check=replace(GOOD.check, basis=(Basis(rule="a rule", measured=" ", source="a source"),)))
+    assert "a tolerance's basis needs its rule, what was measured and a source" in thin.problems()
+    one = replace(GOOD, check=replace(GOOD.check, basis=(Basis("a rule", "a measurement", "a source", metrics=("another metric",)),)))
+    r = _run(one, [_m()])
+    assert any(p.startswith("a tolerance without its basis: ") for p in r.problems(one))
+    every = replace(GOOD, check=replace(GOOD.check, basis=(Basis("a rule", "a measurement", "a source"),)))
+    assert not any("basis" in p for p in _run(every, [_m()]).problems(every))
 
 
 def test_reading_the_cards_needs_neither_the_reference_suite_nor_quantlib():

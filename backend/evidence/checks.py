@@ -30,9 +30,9 @@ def hull_white_calibration_round_trip() -> list[Measurement]:
     fit = calibrate_hw1f(basket, theta=0.03, a_init=0.02, sigma_bp_init=50.0, discount_fn=_discount)
     case = f"six swaptions made at a={a}, σ={sigma * 1e4:g}bp; calibration started at a=0.02, σ=50bp"
     return [
-        Measurement(case, "mean reversion recovered", fit["a"], a, fit["a"] - a, "per year", 0.002),
-        Measurement(case, "volatility recovered", fit["sigma_bp"], sigma * 1e4, fit["sigma_bp"] - sigma * 1e4, "bp", 0.3),
-        Measurement(case, "root mean square error of the fit", fit["fit_rmse_bp"], 0.0, fit["fit_rmse_bp"], "bp of vol", 0.05),
+        Measurement(case, "mean reversion recovered", fit["a"], a, fit["a"] - a, "per year", 1e-5),
+        Measurement(case, "volatility recovered", fit["sigma_bp"], sigma * 1e4, fit["sigma_bp"] - sigma * 1e4, "bp", 0.01),
+        Measurement(case, "root mean square error of the fit", fit["fit_rmse_bp"], 0.0, fit["fit_rmse_bp"], "bp of vol", 0.001),
     ]
 
 

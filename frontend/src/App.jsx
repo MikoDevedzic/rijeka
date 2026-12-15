@@ -147,7 +147,7 @@ function AdminOnly({ children }) {
   return children
 }
 
-// The evidence page is shown to the admin role while its cards are unsigned. The gate keeps the page out of
+// The evidence page is shown to the admin role until the owner decides to open it. The gate keeps the page out of
 // sight, it keeps nothing secret: the data it shows is in the repository and in the app's files. Opened by its
 // address the profile is still on its way, so wait for it, but not for ever: a profile that does not come in
 // eight seconds is treated as not an admin's.
@@ -236,7 +236,7 @@ export default function App() {
             <Route path="/methodology" element={<Methodology />} />
             <Route path="/methodology/:section" element={<Methodology />} />
             <Route path="/roadmap"     element={<Roadmap />} />
-            {/* evidence by product and measure, and the cards: for the admin role until the cards' tolerances are signed (docs/evidence_cards.md) */}
+            {/* evidence by product and measure, and the cards: for the admin role until the owner opens it (docs/evidence_cards.md) */}
             <Route path="/evidence"    element={<AdminPage><Evidence /></AdminPage>} />
           </Route>
           <Route element={<ConfigLayout />}>

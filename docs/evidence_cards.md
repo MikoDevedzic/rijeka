@@ -65,6 +65,7 @@ The run is computed.
 | `simulated` | The engine's figure comes from Monte Carlo. |
 | `inputs` | The market and the cases, in a sentence. |
 | `tolerances_signed` | Who accepted the tolerances and when. Empty until someone has. |
+| `basis` | Where each tolerance comes from: the rule, what was measured to apply it, a source, and the metrics it covers. A check is not signed without one, and a run with a metric no basis covers is not shown. |
 
 **Run** (`evidence.model.Run`)
 
@@ -109,18 +110,34 @@ A tolerance changes only in the check, through a reviewed commit, and the signat
 
 ## The cards today
 
-Eight, on 15 December 2026. None with a check is signed, so none is ready to show.
+Eight, on 15 December 2026. The seven with a check had their tolerances accepted by the owner that day, each with
+the rule that sets it, what was measured to apply the rule and a source (`basis`, shown on the card); all eight
+are ready. Two tolerances changed on signing and one comparison left its card:
 
-| Card | Level | Measurements | Held for |
+- The calibration round trip went from 0.002 per year, 0.3bp and 0.05bp to 0.00001, 0.01bp and 0.001bp: ten times
+  the rounding of what the calibration reports. Thirty-six runs returned no difference at that rounding.
+- The simulated CVA and DVA went from 1.5% on 40,000 paths, which was 2.3 standard errors, to 1.1% on 160,000 paths
+  in sixteen batches, which is three. The card now gives the standard error (0.37% and 0.35%).
+- The cap card no longer carries the comparison with QuantLib's pricer of a caplet on the compounded rate. That
+  was a bound of 3% of premium on a difference of convention of 0.6% to 2.5%, higher on the caps and lower on the
+  floor, which is not reconciled; a bound fitted to what was seen is not a tolerance. The comparison stays in the
+  reference suite, and the card says it is not on it.
+
+The rules: the same formula on the same inputs twice, a small multiple of the arithmetic's noise; a count that must
+be nothing, nothing; a simulated figure against an exact one, three standard errors; a calibration given its own
+output, ten times its rounding. Supervisory guidance on model risk asks for thresholds set in advance and gives no
+figure (Federal Reserve SR 11-7, 2011, since reported replaced; the newer letter has not been read here).
+
+| Card | Level | Measurements | Tolerance, and its rule |
 |---|---|---|---|
-| `par-swap-reprices-its-quote` | BENCHMARKED | 37: the 32 quoted tenors from one week to fifty years and the overnight deposit repriced by QuantLib on the engine's discount factors, and four par rates | signature |
-| `hull-white-calibration-round-trip` | CLOSED_FORM_CHECK | 3: mean reversion, volatility and the fit's error, from vols the model made | signature |
-| `cap-floor-against-bachelier` | BENCHMARKED | 21: value and the effect of a basis point of volatility on seven caps and floors, four of them also against a model of the compounding rate as a stated convention | signature |
-| `schedule-dates-against-quantlib` | BENCHMARKED | 17: ten thousand generated schedules, by kind of date; 1,194 of them also against one call of QuantLib's schedule | signature |
-| `cva-against-a-strip-of-swaptions` | BENCHMARKED | 2: simulated CVA and DVA of a swap against a strip of QuantLib swaptions | signature, and no standard error on the simulated figures |
+| `par-swap-reprices-its-quote` | BENCHMARKED | 37: the 32 quoted tenors from one week to fifty years and the overnight deposit repriced by QuantLib on the engine's discount factors, and four par rates | 1e-6 bp; same formula twice (largest difference 2.6e-10 bp) |
+| `hull-white-calibration-round-trip` | CLOSED_FORM_CHECK | 3: mean reversion, volatility and the fit's error, from vols the model made | 0.00001 per year, 0.01bp, 0.001bp; ten times the calibration's rounding |
+| `cap-floor-against-bachelier` | BENCHMARKED | 17: value and the effect of a basis point of volatility on seven caps and floors, as priced and as booked | 0.001% of premium and 0.05% of vega as priced, 1e-6% and 0.0001% as booked; same formula twice |
+| `schedule-dates-against-quantlib` | BENCHMARKED | 17: ten thousand generated schedules, by kind of date; 1,194 of them also against one call of QuantLib's schedule | nothing; a date agrees or does not |
+| `cva-against-a-strip-of-swaptions` | BENCHMARKED | 2: simulated CVA and DVA of a swap against a strip of QuantLib swaptions | 1.1% of the QuantLib figure; three standard errors on 160,000 paths |
 | `rates-follow-one-factor` | MODEL_ASSUMPTION | none | nothing |
-| `floating-leg-telescopes` | PROVEN | 8: four floating legs against the first discount factor less the last, and four swaps at the par rate against nothing, with the engine (largest difference 4e-12 bp of notional) | signature |
-| `netting-never-increases-exposure` | PROVEN | 1: the engine's netted expected exposure against the sum of three separate ones, at every date of one simulation | signature |
+| `floating-leg-telescopes` | PROVEN | 8: four floating legs against the first discount factor less the last, and four swaps at the par rate against nothing, with the engine (largest difference 4e-12 bp of notional) | 1e-8 bp of notional; same formula twice (largest difference 4e-12 bp) |
+| `netting-never-increases-exposure` | PROVEN | 1: the engine's netted expected exposure against the sum of three separate ones, at every date of one simulation | 1e-6 USD; the arithmetic's noise on an inequality that is proved |
 
 ## The coverage matrix and the page
 
@@ -143,8 +160,8 @@ The page is `/evidence` in the app (`frontend/src/components/docs/evidence/`). I
 writes the matrix, the cards and each card's last run; the file is committed with the page, as the methodology's
 pages are, because the hosted API has no QuantLib and runs no check. The unit suite fails when the file is not the
 code's, and runs every check again and fails when a committed run is not what the check gives now
-(`tests/test_evidence_coverage.py`). No API route, no table. The page is shown to the admin role until the cards'
-tolerances are signed, and has no link in the app yet. The gate hides the page; it keeps nothing secret: the
+(`tests/test_evidence_coverage.py`). No API route, no table. The page is shown to the admin role and has no link in the app yet: the cards'
+tolerances are signed, and whether the page is opened to everyone is the owner's decision. The gate hides the page; it keeps nothing secret: the
 matrix and the cards are in this repository and the page's file is among the app's.
 
 ## What is not decided or not built

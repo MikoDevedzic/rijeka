@@ -32,6 +32,9 @@ LEVELS = {
 def _card(card) -> dict:
     d = asdict(card)
     d["level"] = card.level.value
+    signed = card.check.tolerances_signed if card.check else None
+    if signed is not None:
+        d["check"]["tolerances_signed"] = {"by": signed.by, "on": signed.on.isoformat(), "note": signed.note}
     return d
 
 
@@ -59,7 +62,8 @@ def build(now: datetime) -> dict:
                          measured=len(ms), within=sum(m.passed for m in ms),
                          measurements=[{"case": m.case, "metric": m.metric, "ours": _figure(m.ours), "against": _figure(m.against),
                                         "difference": _figure(m.difference), "unit": m.unit, "tolerance": _figure(m.tolerance),
-                                        "kind": m.kind, "passed": m.passed, "note": m.note} for m in ms])
+                                        "kind": m.kind, "passed": m.passed, "note": m.note,
+                                        "standard_error": _figure(m.standard_error) if m.standard_error is not None else None} for m in ms])
         runs[card.id] = entry
     out["runs"] = runs
     return out

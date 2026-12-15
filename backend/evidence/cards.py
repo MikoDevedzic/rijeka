@@ -1,16 +1,37 @@
 """The cards. Written by hand, reviewed like code, and holding no number: every figure a card shows comes from
 running its check (evidence/run.py).
 
-A tolerance is the one the check already asserts in the test suite. `tolerances_signed` is empty on every card
-until the owner has accepted that card's tolerances; until then the card is held (evidence/model.py, state).
+A tolerance is set by a rule, and the rule, what was measured to apply it and a source are on the card
+(`basis`). `tolerances_signed` records that the project's owner accepted them; a card whose tolerances are not
+signed is held (evidence/model.py, state). The rules, by the kind of comparison:
+
+  the same formula on the same inputs, twice   a small multiple of the arithmetic's noise, far below a quoted unit
+  a count that must be nothing                 nothing
+  a simulated figure against an exact one      three standard errors of the simulated figure
+  a calibration given its own output           ten times the rounding of what the calibration reports
 """
 from __future__ import annotations
 
-from evidence.model import Card, Check, Level, Proof
+from datetime import date
+
+from evidence.model import Basis, Card, Check, Level, Proof, Signoff
 
 _LEAN = "Lean 4.37.0-rc2 with Mathlib v4.37.0-rc2"
 _PROOFS = "proofs/Rijeka/Identities.lean"
 _PROOFS_COMMIT = "4b353aabcaac640363cf433b0a87e9d967456b6d"
+
+_SIGNED = date(2026, 12, 15)
+_OWNER = "Miko Devedzic"
+_IEEE = ("IEEE Std 754-2019, binary64: about sixteen significant digits; N. J. Higham, Accuracy and Stability of Numerical "
+         "Algorithms, 2nd ed., SIAM 2002, on how rounding errors build up over a calculation")
+_GLASSERMAN = ("P. Glasserman, Monte Carlo Methods in Financial Engineering, Springer 2004, chapter 1: the error of a Monte Carlo "
+               "mean is near normal with the sample's standard deviation over the square root of the number of paths")
+
+
+def _same_formula(measured: str, *metrics: str) -> Basis:
+    return Basis(rule="The same formula on the same inputs in two implementations: the tolerance is a small multiple of the "
+                      "arithmetic's noise and far below the smallest unit anyone quotes.", measured=measured, source=_IEEE, metrics=metrics)
+
 
 _REFERENCE_MARKET = "the frozen dollar curve of the reference suite, 30 October 2026 (tests/reference/refmarket.py)"
 
@@ -27,6 +48,9 @@ CARDS: tuple[Card, ...] = (
             sources=("tests.reference.test_ref_curve:replica_rows", "tests.reference.test_ref_swaps:par_rows"),
             metrics=("implied rate", "par rate on Rijeka DFs", "par rate, replica"),
             reference="QuantLib",
+            tolerances_signed=Signoff(_OWNER, _SIGNED),
+            basis=(_same_formula("On 15 December 2026 the largest of the 37 differences was 2.6e-10 bp; the tolerance of 1e-6 bp is about "
+                                 "4,000 times that."),),
             inputs=f"On {_REFERENCE_MARKET}: QuantLib computes the par rate of each of the 32 quoted swaps and the overnight deposit on the "
                    "engine's discount factors and must get the quote back; and the engine's own par rate of four swaps against QuantLib's.",
         ),
@@ -48,6 +72,14 @@ CARDS: tuple[Card, ...] = (
         inventory="HW1F calibration",
         check=Check(
             sources=("evidence.checks:hull_white_calibration_round_trip",),
+            tolerances_signed=Signoff(_OWNER, _SIGNED, "tightened from 0.002 per year, 0.3bp and 0.05bp on the day"),
+            basis=(Basis(
+                rule="A calibration given the model's own output has nothing to fit but itself, so it must return the parameters to "
+                     "the precision it reports them at: the tolerance is ten times that rounding.",
+                measured="The calibration reports mean reversion to six decimals, volatility to a thousandth of a basis point and the "
+                         "fit's error to a ten-thousandth. On 15 December 2026, 36 runs (twelve pairs of true parameters, three "
+                         "starting points each) all returned a difference of nothing at that rounding.",
+                source="pricing/calibration.py (the rounding of the result, and the optimiser's stopping rule: ftol 1e-14, gtol 1e-10)"),),
             inputs="Six swaptions, expiries of one to ten years on tenors of one to ten, made by the model's own formula at a mean reversion of "
                    "0.04 and a volatility of 32bp on a curve that is not flat; the calibration starts from 0.02 and 50bp.",
         ),
@@ -68,14 +100,29 @@ CARDS: tuple[Card, ...] = (
         check=Check(
             sources=("tests.reference.test_ref_options:cap_rows", "tests.reference.test_ref_options:booked_cap_rows"),
             reference="QuantLib",
+            metrics=("NPV, replica", "vega (1bp vol), replica", "NPV through the swap pricer, replica",
+                     "option value on the leg (option_pv), replica", "vega on the leg (1bp vol), replica"),
+            tolerances_signed=Signoff(_OWNER, _SIGNED, "the rows that are the same formula; the comparison with a pricer of the "
+                                                       "compounded rate is off the card until its difference is reconciled"),
+            basis=(
+                _same_formula("On 15 December 2026 the largest differences were 4.4e-6% of premium against 0.001%, and 6e-8% against "
+                              "1e-6% for a booked trade: each tolerance is ten to some hundreds of times the noise.",
+                              "NPV, replica", "NPV through the swap pricer, replica", "option value on the leg (option_pv), replica"),
+                Basis(rule="Vega is a difference of two values a basis point of volatility apart, so it carries the noise of both "
+                           "divided by a small number: the tolerance is wider than a value's by that factor.",
+                      measured="On 15 December 2026 the largest differences were 0.0007% of vega against 0.05%, and 3.4e-7% against "
+                               "0.0001% for a booked trade.",
+                      source=_IEEE, metrics=("vega (1bp vol), replica", "vega on the leg (1bp vol), replica")),
+            ),
             inputs=f"On {_REFERENCE_MARKET}: three caps and a floor of two to ten years at a stated normal volatility, and two caps and a "
                    "floor as the ticket books them; value and the effect of one basis point of volatility.",
         ),
         does_not_show=(
             "No collar is on this card. A collar is a bought cap and a sold floor priced by the same code.",
             "The volatility is given. Reading it from a surface, and the surface itself, are not on this card.",
-            "The option's time runs to the middle of the period, the market's convention. A model of the rate as it compounds through "
-            "the period gives up to 2.5% of premium more or less; the card shows that difference as a stated convention.",
+            "The option's time runs to the middle of the period. QuantLib's pricer of a caplet on the rate as it compounds through the "
+            "period differs by 0.6% to 2.5% of premium on four cases, higher on the caps and lower on the floor. That difference is "
+            "not reconciled, and the comparison is not on this card.",
         ),
     ),
     Card(
@@ -89,6 +136,10 @@ CARDS: tuple[Card, ...] = (
         check=Check(
             sources=("tests.reference.test_ref_schedules:all_rows",),
             reference="QuantLib",
+            tolerances_signed=Signoff(_OWNER, _SIGNED),
+            basis=(Basis(rule="A date is a whole number of days and either agrees or does not: the tolerance is nothing.",
+                         measured="On 15 December 2026 none of the 10,000 schedules had a date that differed.",
+                         source="tests/reference/test_ref_schedules.py (what is drawn, and how a date is compared)"),),
             inputs="Ten thousand legs from a fixed seed: an effective date on any day of 2026 to 2030, a maturity of one day to thirty years, "
                    "a period of one, three, six or twelve months, every roll convention, stub and accrual convention, ten calendars; "
                    "1.7 million dates.",
@@ -112,12 +163,20 @@ CARDS: tuple[Card, ...] = (
         methodology="10",
         inventory="XVA waterfall",
         check=Check(
-            sources=("tests.reference.test_ref_ccr:cva_rows",),
+            sources=("evidence.checks_simulated:cva_against_a_strip_of_swaptions",),
             reference="QuantLib",
             simulated=True,
-            inputs=f"On {_REFERENCE_MARKET}: a six-year receive-fixed swap at par, exposure read once a year on 40,000 paths from a fixed "
-                   "seed; the swaptions by QuantLib's Jamshidian engine under the same Hull-White parameters, a 120bp and a 60bp credit "
-                   "spread and 60% loss given default.",
+            inputs=f"On {_REFERENCE_MARKET}: a six-year receive-fixed swap at par, exposure read once a year on 160,000 paths in sixteen "
+                   "batches from fixed seeds; the swaptions by QuantLib's Jamshidian engine under the same Hull-White parameters, a "
+                   "120bp and a 60bp credit spread and 60% loss given default.",
+            tolerances_signed=Signoff(_OWNER, _SIGNED, "was 1.5% on 40,000 paths, which was 2.3 standard errors"),
+            basis=(Basis(
+                rule="A simulated figure against an exact one: the tolerance is three standard errors of the simulated figure, so a "
+                     "sound simulation passes about 997 times in 1,000 whatever its seed.",
+                measured="On 15 December 2026 the standard error on 160,000 paths was 0.37% of the QuantLib figure for CVA and 0.35% "
+                         "for DVA, from the spread of sixteen batches: three of them is 1.1%. Forty separate runs of 40,000 paths gave "
+                         "0.64% and 0.55%, and a mean difference of −0.19% and −0.15%.",
+                source=_GLASSERMAN),),
         ),
         does_not_show=(
             "One swap, one set of parameters, exposure read once a year. The error of a finer grid is not on this card.",
@@ -165,6 +224,9 @@ CARDS: tuple[Card, ...] = (
         check=Check(
             sources=("evidence.checks:floating_leg_telescopes",),
             metrics=("floating leg less the fall in the discount factor", "swap at the par rate"),
+            tolerances_signed=Signoff(_OWNER, _SIGNED),
+            basis=(_same_formula("On 15 December 2026 the largest of the eight differences was 4.2e-12 bp of notional; the tolerance of "
+                                 "1e-8 bp is about 2,400 times that, and a hundredth of a cent on a hundred million."),),
             inputs="Four dollar legs on one smooth curve, monthly to yearly and two to thirty years, accrual dates adjusted so that each "
                    "coupon is paid the day its period ends, and a fixed leg on the same periods.",
         ),
@@ -201,6 +263,10 @@ CARDS: tuple[Card, ...] = (
         check=Check(
             sources=("evidence.checks:netting_never_increases_exposure",),
             metrics=("largest excess of the netted expected exposure over the sum of the separate ones",),
+            tolerances_signed=Signoff(_OWNER, _SIGNED),
+            basis=(Basis(rule="An inequality that is proved holds exactly; the tolerance allows only the arithmetic's noise in an "
+                              "average of some thousands of values of some millions of dollars.",
+                         measured="On 15 December 2026 the excess was nothing at every one of the 60 dates.", source=_IEEE),),
             inputs="Three sets of 4,000 simulated value paths over five years, 60 dates, one currency, no collateral, from a fixed seed.",
         ),
         does_not_show=(
