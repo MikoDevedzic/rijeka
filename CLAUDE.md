@@ -484,3 +484,14 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   with the seed fixed; and a field newly offered on a screen makes every value it can send reachable: compare them
   all, not only the one the screen used to send. A count written into a document is made by the test as committed,
   not carried over from the trial run before it: the first write-up said three in three thousand, from another seed.
+- **A size stated as "at most" is measured where it is largest; and a shared input that changes is followed to every
+  reader (15 Dec 2026, 0.68.1).** New York's calendar gained 28 Fridays. The first write-up said a swap moves by
+  0.002bp of notional at most: true of the four measured, all struck at the market, where the two legs' payments
+  nearly cancel. A swap 3.4% away moves by 0.09bp, because the net coupon is what is discounted over the days the
+  payment moved. Before writing a bound, say what drives the size (here the net payment times the days) and measure
+  the case that makes it large; otherwise name the cases and call it no bound. The same write-up listed the swap's
+  and the currency pair's dates and missed three readers of the calendar: the dollar curve's own spot date, six
+  currencies that borrow New York's days, and the fixing days, which the old list had matched to the rate's
+  publication days by accident on 17 of those Fridays. When a list, a curve or a calendar changes, search for every
+  name it is read under (the constant, the default argument, the map from a currency) and state each reader, and ask
+  what the old value agreed with by coincidence.
