@@ -1,0 +1,59 @@
+"""What evidence there is for each figure, by product and by measure: the coverage matrix.
+
+`coverage.json` is written by hand and reviewed like code. A cell lists the comparisons against an independent
+implementation (`reference`), the workbooks that recompute the figure in spreadsheet formulas (`replication`), the
+tests against a hand calculation (`by_hand`), what the evidence does not cover (`limits`) and the cards that speak
+of it. A cell with none of these is not covered, and says so: the empty cells are the point of the matrix.
+
+The kind of a cell is derived here and never written: the strongest kind of evidence it lists. It is a statement
+of what exists, not a grade: a benchmarked cell may be benchmarked on one case in one currency, and its limits say so.
+"""
+from __future__ import annotations
+
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+
+BENCHMARKED, REPLICATED, BY_HAND, NOT_COVERED = "BENCHMARKED", "REPLICATED", "BY_HAND", "NOT_COVERED"
+KINDS = {
+    BENCHMARKED: "Compared with an independent implementation on the same inputs (QuantLib, or a closed form written apart from the engine).",
+    REPLICATED: "Recomputed in the formulas of a workbook anyone can open; the cells are evaluated where the spreadsheet library is installed.",
+    BY_HAND: "Held to a hand calculation in the engine's own tests; nothing outside the engine has computed it.",
+    NOT_COVERED: "Nothing independent of the engine has checked this figure for this product.",
+}
+_NAMED_TEST = re.compile(r"([\w/]*test_\w+\.py)::(\w+)")
+
+
+@lru_cache(maxsize=1)
+def matrix() -> dict:
+    return json.loads((Path(__file__).with_name("coverage.json")).read_text())
+
+
+def kind(cell: dict) -> str:
+    return BENCHMARKED if cell["reference"] else REPLICATED if cell["replication"] else BY_HAND if cell["by_hand"] else NOT_COVERED
+
+
+def named_tests(cell: dict) -> list[tuple[str, str]]:
+    """(file, function) of every test a cell names, for the check that each exists."""
+    return [hit for k in ("reference", "replication", "by_hand") for s in cell[k] for hit in _NAMED_TEST.findall(s)]
+
+
+def problems() -> list[str]:
+    """Every way the matrix breaks its own shape; empty when it stands."""
+    from evidence.cards import CARDS
+    m, bad = matrix(), []
+    products, measures, ids = [p["id"] for p in m["products"]], [x["id"] for x in m["measures"]], {c.id for c in CARDS}
+    seen = [(c["product"], c["measure"]) for c in m["cells"]]
+    if sorted(seen) != sorted((p, x) for p in products for x in measures):
+        bad.append("the cells are not exactly one for each product and measure")
+    for c in m["cells"]:
+        where = f"{c['product']}/{c['measure']}"
+        if not c["limits"].strip():
+            bad.append(f"{where}: no limits stated")
+        if kind(c) == NOT_COVERED and c["cards"]:
+            bad.append(f"{where}: a card on a cell with no evidence")
+        bad += [f"{where}: no card {i}" for i in c["cards"] if i not in ids]
+        if any(s.strip().lower().startswith("none") for k in ("reference", "replication", "by_hand") for s in c[k]):
+            bad.append(f"{where}: 'none' written as if it were evidence")
+    return bad
