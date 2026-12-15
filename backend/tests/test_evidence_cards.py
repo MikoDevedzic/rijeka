@@ -293,7 +293,7 @@ def test_every_tolerance_says_where_it_comes_from_and_who_accepted_it():
     assert [c.id for c in CARDS if c.check and c.check.tolerances_signed is None] == []
     for c in (c for c in CARDS if c.check):
         signed = c.check.tolerances_signed
-        assert signed.by == "Miko Devedzic" and signed.on == date(2026, 12, 15)
+        assert signed.by == "the maintainer" and signed.on == date(2026, 12, 15)
         r = run(c, NOW)
         assert state(c, r) == ("READY", []), c.id
         for m in r.measurements:

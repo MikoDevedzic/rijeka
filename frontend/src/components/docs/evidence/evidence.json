@@ -108,7 +108,13 @@
     "schedule-dates-against-quantlib",
     "floating-leg-telescopes"
    ],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_swaps.py",
+    "backend/tests/reference/test_ref_schedules.py",
+    "backend/tests/reference/test_ref_pnl.py",
+    "backend/tests/test_methodology.py"
+   ]
   },
   {
    "product": "irs",
@@ -126,7 +132,12 @@
    "limits": "Only IR01 / key-rate ladder exist for a swap. Ladder rows cover 5 swaps (5Y IRS, 10Y, 30Y, 1Yx5Y, amortising); KR01 comparisons are bounded (0.5 % / 0.1 % of IR01), not exact, and use QuantLib market conventions. Ladder total vs ticket IR01 differs by definition (par vs zero bump), bounded 3.5 %. Theta of a swap has no reference and no hand test.",
    "cards": [],
    "in_part": "IR01 and the key-rate ladder are compared; theta has no reference.",
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_swaps.py",
+    "backend/tests/reference/test_ref_greeks.py",
+    "backend/tests/test_risk.py"
+   ]
   },
   {
    "product": "irs",
@@ -148,7 +159,14 @@
     "rates-follow-one-factor",
     "hull-white-calibration-round-trip"
    ],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_ccr.py",
+    "backend/tests/test_methodology.py",
+    "backend/tests/integration/test_xva_workbook.py",
+    "backend/tests/test_ccr.py",
+    "backend/tests/test_exposure_grid.py"
+   ]
   },
   {
    "product": "irs",
@@ -167,7 +185,11 @@
    "cards": [
     "cva-against-a-strip-of-swaptions"
    ],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_ccr.py",
+    "backend/tests/test_exposure_discounting.py"
+   ]
   },
   {
    "product": "irs",
@@ -181,7 +203,10 @@
    ],
    "limits": "No external reference at all: FCA charged on the whole funding spread and FBA on the funding basis (spread less own CDS) is the system's own definition. Hand tests run on synthetic paths, not on a swap's paths.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_xva_engine.py"
+   ]
   },
   {
    "product": "irs",
@@ -197,7 +222,13 @@
    ],
    "limits": "SA-CCR rows are the Committee's examples at a point in time; KVA is the engine's own integration of EAD over the life (hurdle 12 %, 8 % x RW) with no outside figure. CEM and IMM choices are 'the engine's older ones'. The netting-set mapping awaits an outside check. Workbook check compares formulas with the engine's own definition.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_methodology.py",
+    "backend/tests/test_sa_ccr.py",
+    "backend/tests/test_xva_engine.py",
+    "backend/tests/test_capital_engine.py"
+   ]
   },
   {
    "product": "irs",
@@ -212,7 +243,11 @@
    ],
    "limits": "IM is the engine's own 99th percentile of the model's change over the margin period at current vol, not an industry margin model, and it reads lower than one would, so MVA reads low against a regulatory margin. No library computes it; no independent MVA derivation for rates.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_xva_engine.py",
+    "backend/tests/test_funding_adjustment.py"
+   ]
   },
   {
    "product": "irs",
@@ -228,7 +263,11 @@
    ],
    "limits": "ColVA = carry of variation margin over OIS under typed carry bps; no outside figure; collateral haircuts/regimes are catalogue inputs.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_xva_engine.py",
+    "backend/tests/test_collateral_instruments.py"
+   ]
   },
   {
    "product": "swaption",
@@ -246,7 +285,13 @@
    ],
    "limits": "Price is Bachelier at a typed or grid vol; the reference does not test where the vol comes from (inventory: nearest ATM grid point, no interpolation, USD synthetic surface only, other currencies use the 85 bp desk default; a smile-stored vol is used off the money). Replica rows use Rijeka's own DFs. Ticket date rule and vol lookup have no outside reference (hand-asserted). Excel workbook is bounded at 0.2 %. Inventory: exposure paths use 365.25 vs ticket 365 days (0.07 % less time).",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_options.py",
+    "backend/tests/reference/test_ref_booked_swaption.py",
+    "backend/tests/test_methodology.py",
+    "backend/tests/test_ccr_options.py"
+   ]
   },
   {
    "product": "swaption",
@@ -262,7 +307,12 @@
    ],
    "limits": "Vega is checked exactly; IR01 is checked only against a curve bump to within 15 % by definition, so the figure the ticket shows is not independently checked. No key-rate ladder or point reference row for a swaption; vega by expiry/grid point has no reference row (inventory). Gamma/theta: none seen.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_options.py",
+    "backend/tests/test_risk.py",
+    "backend/tests/test_var_full.py"
+   ]
   },
   {
    "product": "swaption",
@@ -279,7 +329,13 @@
    ],
    "limits": "Before expiry the paths value the swaption at the Hull-White-implied normal vol, which differs from the market vol (convention row allows 40 bp); physical settlement only; a swap that turns twice is refused (test_a_swap_whose_value_turns_twice_is_refused). The EE profile itself (after expiry) is not compared with an outside figure for a swaption; only the value on the paths is.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_ccr.py",
+    "backend/tests/test_methodology.py",
+    "backend/tests/integration/test_xva_workbook.py",
+    "backend/tests/test_ccr_swaption_expiry.py"
+   ]
   },
   {
    "product": "swaption",
@@ -294,7 +350,10 @@
    ],
    "limits": "CVA/DVA on the option is the same waterfall on option paths; the QuantLib CVA strip is a swap result and is not claimed for options.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_ccr_swaption_expiry.py"
+   ]
   },
   {
    "product": "swaption",
@@ -308,7 +367,8 @@
    ],
    "limits": "no external reference; hand tests are on synthetic paths",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "swaption",
@@ -323,7 +383,10 @@
    ],
    "limits": "KVA of an option rests on the supervisory delta formula checked by hand plus the shared SA-CCR path; no outside KVA figure.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_sa_ccr.py"
+   ]
   },
   {
    "product": "swaption",
@@ -337,7 +400,8 @@
    ],
    "limits": "as rates G: IM is the engine's percentile estimate, no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "swaption",
@@ -351,7 +415,10 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_xva_engine.py"
+   ]
   },
   {
    "product": "bermudan",
@@ -365,7 +432,10 @@
    ],
    "limits": "Tree vs QuantLib tree is within 1 bp of notional because the trees sit on different grids (the test says 'convergence'), so this is bounded not matched. Fixed Hull-White (a, sigma) test constants; two constant-notional annual underlyings; exercise on every reset only. No Excel workbook. The booked-trade valuation path for structure BERMUDAN: no use of price_bermudan_swaption_hw1f was found outside api/routes/pricer.py, so a BOOKED Bermudan may be marked as a European on the surface; this is not established.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_bermudan.py"
+   ]
   },
   {
    "product": "bermudan",
@@ -375,7 +445,8 @@
    "by_hand": [],
    "limits": "The ticket gives a Bermudan one sensitivity, to the Hull-White volatility by a 1bp bump; no rate sensitivity and no theta. Nothing outside the engine has computed it; a test checks only that a scenario moves it.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "bermudan",
@@ -385,7 +456,8 @@
    "by_hand": [],
    "limits": "A Bermudan's exposure and every adjustment are computed as its European swaption's, and the run says so. Nothing checks them as a Bermudan's: the exposure from early exercise is left out.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "bermudan",
@@ -395,7 +467,8 @@
    "by_hand": [],
    "limits": "A Bermudan's exposure and every adjustment are computed as its European swaption's, and the run says so. Nothing checks them as a Bermudan's: the exposure from early exercise is left out.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "bermudan",
@@ -405,7 +478,8 @@
    "by_hand": [],
    "limits": "A Bermudan's exposure and every adjustment are computed as its European swaption's, and the run says so. Nothing checks them as a Bermudan's: the exposure from early exercise is left out.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "bermudan",
@@ -415,7 +489,8 @@
    "by_hand": [],
    "limits": "A Bermudan's exposure and every adjustment are computed as its European swaption's, and the run says so. Nothing checks them as a Bermudan's: the exposure from early exercise is left out.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "bermudan",
@@ -425,7 +500,8 @@
    "by_hand": [],
    "limits": "A Bermudan's exposure and every adjustment are computed as its European swaption's, and the run says so. Nothing checks them as a Bermudan's: the exposure from early exercise is left out.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "bermudan",
@@ -435,7 +511,8 @@
    "by_hand": [],
    "limits": "A Bermudan's exposure and every adjustment are computed as its European swaption's, and the run says so. Nothing checks them as a Bermudan's: the exposure from early exercise is left out.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "capfloor",
@@ -456,7 +533,13 @@
    "cards": [
     "cap-floor-against-bachelier"
    ],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_options.py",
+    "backend/tests/test_methodology.py",
+    "backend/tests/integration/test_cap_ticket.py",
+    "backend/tests/test_ccr_options.py"
+   ]
   },
   {
    "product": "capfloor",
@@ -475,7 +558,10 @@
    "cards": [
     "cap-floor-against-bachelier"
    ],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_options.py"
+   ]
   },
   {
    "product": "capfloor",
@@ -491,7 +577,13 @@
    ],
    "limits": "The value on the paths is compared with the continuous model only within 6 % and with QuantLib's forward-looking caplet only as a lower bound (40 %): the engine values the compounded-rate caplet at the paths' own variance (a stated convention). The EE profile itself has no outside figure. Collar exposure: no reference.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_ccr.py",
+    "backend/tests/test_methodology.py",
+    "backend/tests/integration/test_xva_workbook.py",
+    "backend/tests/test_ccr_options.py"
+   ]
   },
   {
    "product": "capfloor",
@@ -505,7 +597,8 @@
    ],
    "limits": "No outside CVA for options on rates.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "capfloor",
@@ -519,7 +612,8 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "capfloor",
@@ -533,7 +627,8 @@
    ],
    "limits": "How a cap/floor enters SA-CCR (delta per caplet vs strip) has no test of its own",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "capfloor",
@@ -547,7 +642,8 @@
    ],
    "limits": "engine's percentile IM; no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "capfloor",
@@ -561,7 +657,10 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_xva_engine.py"
+   ]
   },
   {
    "product": "fx-forward",
@@ -581,7 +680,14 @@
    ],
    "limits": "NDFs have NO QuantLib comparison: inventory says QuantLib has no NDF with a fixing lag and with the usual lag the value is the deliverable forward's; NDF is evidenced by hand tests only. Reference non-USD curves are flat rates in the test. Forward from the venue's quoted points (market mode) is not compared with an outside figure. Beyond the last tenor the rule is restated by the test author. One workbook trade (EURUSD 3M, pair-specific). Cell evaluation test skips without pycel.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_fx.py",
+    "backend/tests/reference/test_ref_calendars.py",
+    "backend/tests/test_methodology.py",
+    "backend/tests/test_currency_forward.py",
+    "backend/tests/test_settlement_fixings.py"
+   ]
   },
   {
    "product": "fx-forward",
@@ -599,7 +705,12 @@
    ],
    "limits": "FX01, both IR01s exact vs QuantLib bump. Theta: by hand only (self-consistent: value tomorrow minus today). No key-rate ladder or point reference for a forward (ladder reference rows are swaps only). NDF sensitivities by hand only.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_fx.py",
+    "backend/tests/test_currency_forward.py",
+    "backend/tests/test_fx_taxonomy_xva.py"
+   ]
   },
   {
    "product": "fx-forward",
@@ -615,7 +726,13 @@
    ],
    "limits": "One lognormal factor per pair; no stochastic rates in the FX exposure ('one factor for the pair'). One workbook trade (EURUSD 18M at the fair forward). No outside figure for an FX pair's EE/PFE. Real-world PFE awaits an outside check.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/integration/test_xva_workbook.py",
+    "backend/tests/test_fx_taxonomy_xva.py",
+    "backend/tests/test_exposure_grid.py",
+    "backend/tests/test_vol_along_paths.py"
+   ]
   },
   {
    "product": "fx-forward",
@@ -631,7 +748,10 @@
    ],
    "limits": "Wrong-way tests check the code against its own definition (inventory), not a market model. The base CVA of an FX forward has no outside figure in the suite.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_wrong_way_risk.py"
+   ]
   },
   {
    "product": "fx-forward",
@@ -645,7 +765,8 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "fx-forward",
@@ -661,7 +782,11 @@
    ],
    "limits": "Hand-worked from the Basel text by the same team; counterparty risk weight is an input; inventory open finding: capital report at book level not covered here. The set-level forward read at the monthly step's end gave +10.6 % CVA on a 6M forward (open and measured).",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_currency_capital.py",
+    "backend/tests/test_ccr.py"
+   ]
   },
   {
    "product": "fx-forward",
@@ -676,7 +801,10 @@
    ],
    "limits": "IM is the engine's percentile estimate; the simulation it is compared with is written by the same team from the same description.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_fx_xva_lag.py"
+   ]
   },
   {
    "product": "fx-forward",
@@ -690,7 +818,10 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_xva_engine.py"
+   ]
   },
   {
    "product": "fx-option",
@@ -707,7 +838,11 @@
    ],
    "limits": "EURUSD parameters only in the reference. Price is at one vol; the smile construction is checked to reproduce its own quotes, not against a market. The settlement-after-expiry convention (discount to settlement) differs from QuantLib's and is bounded 0.5 bp, not matched. Premium is user-entered. Workbook cell values not re-evaluated in the suite.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_fxo.py",
+    "backend/tests/test_fx_option.py"
+   ]
   },
   {
    "product": "fx-option",
@@ -723,7 +858,11 @@
    ],
    "limits": "FX01 / vega / IR01 comparisons are against analytic QuantLib Greeks with bump-size tolerances (1-2 %), not against a bumped QuantLib price. Gamma only indirectly (inside the spot01 row and by finite difference). Theta: no option theta reference or hand test found. No vega-by-tenor/ladder reference.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_fxo.py",
+    "backend/tests/test_fx_option.py"
+   ]
   },
   {
    "product": "fx-option",
@@ -739,7 +878,13 @@
    ],
    "limits": "Workbook covers only the ticket's FLAT vol mode; the SURFACE mode (a smile on every path), fees, intensity wrong-way, and Group 2b capital have no workbook (inventory). Closed-form checks are the author's. Inventory records two real defects found by the option's XVA book and fixed in 0.63.0 (settlement read) and 0.65.0 (payoff fixed on the wrong date).",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/integration/test_xva_workbook.py",
+    "backend/tests/test_fx_option.py",
+    "backend/tests/test_ccr_option_expiry.py",
+    "backend/tests/test_fx_option_run_settlement.py"
+   ]
   },
   {
    "product": "fx-option",
@@ -754,7 +899,10 @@
    ],
    "limits": "no outside CVA; the option's value on the paths is checked vs closed form, the charge is not",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_wrong_way_risk.py"
+   ]
   },
   {
    "product": "fx-option",
@@ -768,7 +916,8 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "fx-option",
@@ -783,7 +932,11 @@
    ],
    "limits": "Hand-derived from the Basel text; no outside KVA.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_methodology.py",
+    "backend/tests/test_currency_capital.py"
+   ]
   },
   {
    "product": "fx-option",
@@ -797,7 +950,10 @@
    ],
    "limits": "compared with a simulation written by the same team",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_fx_xva_lag.py"
+   ]
   },
   {
    "product": "fx-option",
@@ -811,7 +967,10 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_xva_engine.py"
+   ]
   },
   {
    "product": "fx-option-styles",
@@ -833,7 +992,13 @@
    ],
    "limits": "Open findings #32 (a flat smile vol across the barrier, no smile for barriers) and #33 (barrier monitoring on grid dates on the paths). The reference table has no rows at the extreme limits (170 sigma out strikes; 1-2 % vol hit payments); double barriers not checked at those limits. American has no spreadsheet form and a tolerance of 0.02 bp vs QD+. The reference is NPV only.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_fxo_styles.py",
+    "backend/tests/test_fx_exotic_limits.py",
+    "backend/tests/test_methodology.py",
+    "backend/tests/test_fx_option_styles.py"
+   ]
   },
   {
    "product": "fx-option-styles",
@@ -843,7 +1008,8 @@
    "by_hand": [],
    "limits": "Delta, vega, gamma, FX01, IR01 and theta of a barrier, a touch, a digital or an American option are bump-and-reprice figures. Tests check their signs and that a sold option is minus a bought one; no figure is compared with anything.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "fx-option-styles",
@@ -861,7 +1027,12 @@
    "limits": "The barrier reference checks the touch probability and mean payoff, not the EE profile. Inventory: the paths pay a knock-out's rebate at expiry where the pricer pays it at the hit, and zero a double one-touch paid at the hit that the closed form prices (both older than the change, backlog 133); a corridor adds its two sides' probabilities capped at one. The credit page's engine still watches barriers on its dates alone.",
    "cards": [],
    "in_part": "What is compared is the valuation along paths (touch probability and mean payoff), not the exposure profile.",
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/test_fx_option_run_settlement.py",
+    "backend/tests/test_fx_option_styles.py",
+    "backend/tests/test_ccr_option_expiry.py"
+   ]
   },
   {
    "product": "fx-option-styles",
@@ -875,7 +1046,12 @@
    ],
    "limits": "CVA/DVA of exotic styles rest on the shared waterfall plus path valuation checks; nothing compares an exotic's CVA with an outside figure. Note the barrier CVA test path is tests/reference/test_ref_barrier_between.py.",
    "cards": [],
-   "kind": "BY_HAND"
+   "kind": "BY_HAND",
+   "files": [
+    "backend/tests/reference/test_ref_barrier_between.py",
+    "backend/tests/test_vol_along_paths.py",
+    "backend/tests/test_incremental_xva.py"
+   ]
   },
   {
    "product": "fx-option-styles",
@@ -885,7 +1061,8 @@
    "by_hand": [],
    "limits": "The shared waterfall is tested by hand on made-up paths and replicated for the European option; nothing is specific to a barrier, a touch, a digital or an American option.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "fx-option-styles",
@@ -897,7 +1074,10 @@
    ],
    "limits": "A payout style enters at its payout and a barrier at its vanilla delta: the engine's reading, not a stated Basel rule, and tested on one case",
    "cards": [],
-   "kind": "BY_HAND"
+   "kind": "BY_HAND",
+   "files": [
+    "backend/tests/test_currency_capital.py"
+   ]
   },
   {
    "product": "fx-option-styles",
@@ -907,7 +1087,8 @@
    "by_hand": [],
    "limits": "The shared waterfall is tested by hand on made-up paths and replicated for the European option; nothing is specific to a barrier, a touch, a digital or an American option.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "fx-option-styles",
@@ -917,7 +1098,8 @@
    "by_hand": [],
    "limits": "The shared waterfall is tested by hand on made-up paths and replicated for the European option; nothing is specific to a barrier, a touch, a digital or an American option.",
    "cards": [],
-   "kind": "NOT_COVERED"
+   "kind": "NOT_COVERED",
+   "files": []
   },
   {
    "product": "crypto-forward",
@@ -936,7 +1118,13 @@
    "limits": "The model is cash-and-carry with a funding rate; the 'QuantLib' row is the FX forward formula relabelled (CHF as the asset), so it checks arithmetic, not the choice of carry. A forward from the venue's quoted points (Deribit) is not independently checked (the model inventory lists it as awaiting an outside check; a funding rate on the ticket forces the carried forward). Settlement/fixing on a stored fixing: by hand only. S1 finding 28 Oct 2026 fixed.",
    "cards": [],
    "in_part": "The comparison is the currency forward's formula with a stand-in currency: it checks the arithmetic, not a digital asset's market.",
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_fx.py",
+    "backend/tests/test_methodology.py",
+    "backend/tests/test_crypto_forward.py",
+    "backend/tests/test_currency_forward.py"
+   ]
   },
   {
    "product": "crypto-forward",
@@ -952,7 +1140,12 @@
    ],
    "limits": "Sensitivities (CRY01, IR01, CRYBASIS01, theta) have no QuantLib comparison; evidence is the workbook (same author) and finite-difference self-consistency. They were re-derived apart from the engine to 1e-9 on 12 Nov 2026 (a one-off, not in the suite).",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_methodology.py",
+    "backend/tests/test_crypto_forward.py",
+    "backend/tests/test_crybasis01.py"
+   ]
   },
   {
    "product": "crypto-forward",
@@ -972,7 +1165,12 @@
    "limits": "Vol regimes: fitted to five years of spot returns to 11 Nov 2026 and held for the life of the trade, two states per chain coarse; today's state not inferred (every path starts in the long-run mix); the workbook takes the regime clock as given, so it checks the arithmetic on the clock, not the clock. One pair, one vol.",
    "cards": [],
    "in_part": "Exposure is reached only through the CVA it produces; the profile itself is not compared.",
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_exposure_grid.py",
+    "backend/tests/reference/test_ref_vol_regimes.py",
+    "backend/tests/test_fx_xva_lag.py"
+   ]
   },
   {
    "product": "crypto-forward",
@@ -990,7 +1188,10 @@
    "limits": "CVA only (no DVA closed form); one pair, uncollateralised, flat vol. Wrong-way is a Hull-White-style link the desk chooses, uncalibrated.",
    "cards": [],
    "in_part": "CVA is compared with a closed form; DVA has none.",
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_exposure_grid.py"
+   ]
   },
   {
    "product": "crypto-forward",
@@ -1004,7 +1205,8 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "crypto-forward",
@@ -1018,7 +1220,10 @@
    ],
    "limits": "Group assignment is the desk's to show its supervisor (SCO60.55); engine default BTC/ETH 2a (the permissive reading, the rule's own default is 2b). Workbook covers Group 2a only; Group 2b has no workbook (inventory). The classification default awaits an outside check.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_currency_capital.py"
+   ]
   },
   {
    "product": "crypto-forward",
@@ -1037,7 +1242,12 @@
    "limits": "One trade, one CSA, one funding spread (55 bp), derived by a second implementer from docs/xva.md alone: independent of the code but not of the model definition. Inventory: model's current vol, not a stressed calibration; cross-section of paths, not a margin recomputed on each path.",
    "cards": [],
    "in_part": "The second implementation is independent of the code and follows the same written model.",
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_mva_forward.py",
+    "backend/tests/reference/test_ref_vol_regimes.py",
+    "backend/tests/test_fx_xva_lag.py"
+   ]
   },
   {
    "product": "crypto-forward",
@@ -1052,7 +1262,10 @@
    ],
    "limits": "no outside figure; crypto collateral regimes are catalogue inputs",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_xva_engine.py"
+   ]
   },
   {
    "product": "crypto-option",
@@ -1068,7 +1281,11 @@
    ],
    "limits": "Reference is the FX engine with the base rate renamed to the funding rate, at one BTC parameter set; no American style row for crypto. The vol surface from venue marks: inventory says the quadratic smile reads 2-3 vol points low at 10 delta and 5-9 at 5 delta on non-quadratic smiles, expiry time fractional in the builder vs whole days in the pricer (2-3 % of premium at 3-4 days), no fit residual stored, ATM is the 50-delta-forward vol; awaiting an outside check. Open #36.",
    "cards": [],
-   "kind": "BENCHMARKED"
+   "kind": "BENCHMARKED",
+   "files": [
+    "backend/tests/reference/test_ref_fxo_styles.py",
+    "backend/tests/test_crypto_option.py"
+   ]
   },
   {
    "product": "crypto-option",
@@ -1083,7 +1300,12 @@
    ],
    "limits": "Sensitivities of a digital-asset option have no comparison at crypto parameters; styles' Greeks: signs only (as 7B).",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_methodology.py",
+    "backend/tests/test_crybasis01.py",
+    "backend/tests/test_crypto_option.py"
+   ]
   },
   {
    "product": "crypto-option",
@@ -1099,7 +1321,12 @@
    ],
    "limits": "FLAT vol mode and European only; the option is still marked at the one vol sigma on every path while the paths use the regimes (workbook text says so); no workbook for crypto styles' XVA.",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/integration/test_xva_workbook.py",
+    "backend/tests/test_fx_option_expiry_step.py",
+    "backend/tests/test_methodology.py"
+   ]
   },
   {
    "product": "crypto-option",
@@ -1114,7 +1341,10 @@
    ],
    "limits": "no outside figure for an option's CVA",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_wrong_way_risk.py"
+   ]
   },
   {
    "product": "crypto-option",
@@ -1128,7 +1358,8 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": []
   },
   {
    "product": "crypto-option",
@@ -1143,7 +1374,11 @@
    ],
    "limits": "Group 2b not in the workbook; classification default is the engine's",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_currency_capital.py",
+    "backend/tests/test_methodology.py"
+   ]
   },
   {
    "product": "crypto-option",
@@ -1157,7 +1392,10 @@
    ],
    "limits": "no outside figure for an option's IM/MVA",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_fx_xva_lag.py"
+   ]
   },
   {
    "product": "crypto-option",
@@ -1171,7 +1409,10 @@
    ],
    "limits": "no outside figure",
    "cards": [],
-   "kind": "REPLICATED"
+   "kind": "REPLICATED",
+   "files": [
+    "backend/tests/test_xva_engine.py"
+   ]
   }
  ],
  "cards": [
@@ -1203,7 +1444,7 @@
     "reference": "QuantLib",
     "simulated": false,
     "tolerances_signed": {
-     "by": "Miko Devedzic",
+     "by": "the maintainer",
      "on": "2026-12-15",
      "note": ""
     },
@@ -1217,7 +1458,14 @@
     ]
    },
    "proof": null,
-   "rationale": ""
+   "rationale": "",
+   "files": [
+    "backend/pricing/bootstrap.py",
+    "backend/pricing/curve.py",
+    "backend/pricing/ir_swap.py",
+    "backend/tests/reference/test_ref_curve.py",
+    "backend/tests/reference/test_ref_swaps.py"
+   ]
   },
   {
    "id": "hull-white-calibration-round-trip",
@@ -1241,7 +1489,7 @@
     "reference": null,
     "simulated": false,
     "tolerances_signed": {
-     "by": "Miko Devedzic",
+     "by": "the maintainer",
      "on": "2026-12-15",
      "note": "tightened from 0.002 per year, 0.3bp and 0.05bp on the day"
     },
@@ -1255,7 +1503,11 @@
     ]
    },
    "proof": null,
-   "rationale": ""
+   "rationale": "",
+   "files": [
+    "backend/pricing/calibration.py",
+    "backend/evidence/checks.py"
+   ]
   },
   {
    "id": "cap-floor-against-bachelier",
@@ -1288,7 +1540,7 @@
     "reference": "QuantLib",
     "simulated": false,
     "tolerances_signed": {
-     "by": "Miko Devedzic",
+     "by": "the maintainer",
      "on": "2026-12-15",
      "note": "the comparison with QuantLib's pricer of the compounded rate was added the same day at 0.001% of premium, once reconciled"
     },
@@ -1323,7 +1575,12 @@
     ]
    },
    "proof": null,
-   "rationale": ""
+   "rationale": "",
+   "files": [
+    "backend/pricing/cap_floor.py",
+    "backend/pricing/ir_swap.py",
+    "backend/tests/reference/test_ref_options.py"
+   ]
   },
   {
    "id": "schedule-dates-against-quantlib",
@@ -1348,7 +1605,7 @@
     "reference": "QuantLib",
     "simulated": false,
     "tolerances_signed": {
-     "by": "Miko Devedzic",
+     "by": "the maintainer",
      "on": "2026-12-15",
      "note": ""
     },
@@ -1362,7 +1619,12 @@
     ]
    },
    "proof": null,
-   "rationale": ""
+   "rationale": "",
+   "files": [
+    "backend/pricing/schedule.py",
+    "backend/pricing/calendars.py",
+    "backend/tests/reference/test_ref_schedules.py"
+   ]
   },
   {
    "id": "cva-against-a-strip-of-swaptions",
@@ -1387,7 +1649,7 @@
     "reference": "QuantLib",
     "simulated": true,
     "tolerances_signed": {
-     "by": "Miko Devedzic",
+     "by": "the maintainer",
      "on": "2026-12-15",
      "note": "was 1.5% on 40,000 paths, which was 2.3 standard errors"
     },
@@ -1401,7 +1663,12 @@
     ]
    },
    "proof": null,
-   "rationale": ""
+   "rationale": "",
+   "files": [
+    "backend/pricing/xva_engine.py",
+    "backend/ccr/simulate.py",
+    "backend/evidence/checks_simulated.py"
+   ]
   },
   {
    "id": "rates-follow-one-factor",
@@ -1418,7 +1685,11 @@
    ],
    "check": null,
    "proof": null,
-   "rationale": "One factor reproduces the discount curve exactly and the level of swaption volatility on one tenor column, has closed forms that let every simulated figure be checked, and is the model a desk can re-derive by hand."
+   "rationale": "One factor reproduces the discount curve exactly and the level of swaption volatility on one tenor column, has closed forms that let every simulated figure be checked, and is the model a desk can re-derive by hand.",
+   "files": [
+    "backend/ccr/simulate.py",
+    "backend/pricing/calibration.py"
+   ]
   },
   {
    "id": "floating-leg-telescopes",
@@ -1448,7 +1719,7 @@
     "reference": null,
     "simulated": false,
     "tolerances_signed": {
-     "by": "Miko Devedzic",
+     "by": "the maintainer",
      "on": "2026-12-15",
      "note": ""
     },
@@ -1469,7 +1740,11 @@
     "commit": "4b353aabcaac640363cf433b0a87e9d967456b6d",
     "bridge": "The engine projects a coupon of a period still ahead by the same expression (pricing/ir_swap.py). The check prices four legs that meet the conditions with the engine and compares them with the difference of two discount factors, within a hundred-millionth of a basis point of notional. That comparison is a test on four cases; the proof is of the formula."
    },
-   "rationale": ""
+   "rationale": "",
+   "files": [
+    "backend/pricing/ir_swap.py",
+    "backend/evidence/checks.py"
+   ]
   },
   {
    "id": "netting-never-increases-exposure",
@@ -1498,7 +1773,7 @@
     "reference": null,
     "simulated": false,
     "tolerances_signed": {
-     "by": "Miko Devedzic",
+     "by": "the maintainer",
      "on": "2026-12-15",
      "note": ""
     },
@@ -1519,7 +1794,38 @@
     "commit": "4b353aabcaac640363cf433b0a87e9d967456b6d",
     "bridge": "The engine's expected exposure with no collateral is the positive part of a set's value on each path, averaged (ccr/exposure.py). The check adds three sets of simulated values, hands the engine the sum and each set apart, and compares the averages at every date. That comparison is a test on one simulation; the proof is of the inequality."
    },
-   "rationale": ""
+   "rationale": "",
+   "files": [
+    "backend/ccr/exposure.py",
+    "backend/evidence/checks.py"
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "id": "cap-option-time",
+   "found": "2026-12-15",
+   "title": "A cap was priced 0.7% to 3% too high, and its test was green",
+   "product": "capfloor",
+   "believed": "A caplet on a rate that compounds through its period was given option time to the middle of the period. The code and the methodology called that the market's convention, and the reference suite compared the engine with QuantLib and passed.",
+   "found_that": "The comparison was with a cap on each overnight fixing, which is another instrument, and its tolerance of 3% of premium was wide enough to pass a difference nobody had explained. Against a cap on the period's rate the engine was higher on every case, and all of it was the option time: the treatment published for a compounding rate lets its volatility fall in a straight line through the period, which gives the period's start plus a third of the period, not a half.",
+   "changed": "The engine uses the third. The comparison is with the right instrument, at a thousandth of a percent of premium. The option time is tested against the integral it stands for.",
+   "then": "A second review of that change found that a booked cap part-way through a period was valued as if nothing had accrued in the period, and that for the days between a period's end and its payment a floorlet was worth its whole strike. Both are mended and worked by hand in the tests.",
+   "source": "A. Lyashenko and F. Mercurio, Looking forward to backward-looking rates, 2019, section 6.3, as cited in QuantLib's source",
+   "cards": [
+    "cap-floor-against-bachelier"
+   ],
+   "files": [
+    "backend/pricing/cap_floor.py",
+    "backend/tests/reference/test_ref_options.py",
+    "backend/tests/test_leverage.py"
+   ],
+   "columns": [
+    "Case",
+    "Was",
+    "Is",
+    "Change"
+   ]
   }
  ],
  "runs": {
@@ -2768,5 +3074,33 @@
     }
    ]
   }
+ },
+ "found": {
+  "cap-option-time": [
+   {
+    "case": "2Y cap, strike 3.60%, on 10,000,000",
+    "was": 53459,
+    "is": 51831,
+    "change_pct": -3.05
+   },
+   {
+    "case": "5Y cap, strike 4.00%, on 10,000,000",
+    "was": 125983,
+    "is": 123555,
+    "change_pct": -1.93
+   },
+   {
+    "case": "5Y floor, strike 3.00%, on 10,000,000",
+    "was": 139519,
+    "is": 137677,
+    "change_pct": -1.32
+   },
+   {
+    "case": "10Y cap, strike 4.50%, on 10,000,000",
+    "was": 257967,
+    "is": 256091,
+    "change_pct": -0.73
+   }
+  ]
  }
 }

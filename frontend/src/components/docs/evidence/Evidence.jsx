@@ -1,11 +1,12 @@
 // EVIDENCE: what stands behind each figure, by product and by measure, and the cards that state a claim with its
 // level of evidence. The data is written by the backend (python -m scripts.build_evidence) from evidence/cards.py
 // and evidence/coverage.json and committed beside this page: the hosted API does not run the checks.
-import { useState } from 'react'
+// The page is open to everyone, with no account (App.jsx): it reads no API, and what it shows is in the repository.
+import { useRef, useState } from 'react'
 import '../Docs.css'
 import './Evidence.css'
 import data from './evidence.json'
-import { KIND_LABEL, KIND_ORDER, LEVEL_LABEL, cellOf, countByKind, figure, named } from './evidence-data'
+import { KIND_LABEL, KIND_ORDER, LEVEL_LABEL, MEASURE_SHORT, METHODOLOGY_PDF, REPO, cellOf, countByKind, fileName, fileUrl, figure, named } from './evidence-data'
 
 const cls = (k) => k.toLowerCase().replace(/_/g, '-')
 
@@ -15,6 +16,45 @@ function List({ title, items, none }) {
       <h4>{title}</h4>
       {items.length ? <ul>{items.map((s, i) => <li key={i}>{s}</li>)}</ul> : <p className="ev-none">{none}</p>}
     </div>
+  )
+}
+
+// the files a claim rests on, each opened where anyone can read it
+function Files({ title, files }) {
+  if (!files?.length) return null
+  return (
+    <p className="ev-meta ev-files">{title}{files.map(f => <a key={f} href={fileUrl(f)} target="_blank" rel="noopener noreferrer" title={f}>{fileName(f)} ↗</a>)}</p>
+  )
+}
+
+// What writing the evidence down has found: what was believed, what was so, what it was worth, what changed.
+function Finding({ finding, rows, onOpen }) {
+  return (
+    <section className="ev-finding" data-finding={finding.id}>
+      <h4>FOUND BY THIS WORK · {finding.found}</h4>
+      <h2>{finding.title}</h2>
+      <div className="ev-finding-text">
+        <div><h4>WHAT WE BELIEVED</h4><p>{finding.believed}</p></div>
+        <div><h4>WHAT WAS SO</h4><p>{finding.found_that}</p></div>
+        <div><h4>WHAT CHANGED</h4><p>{finding.changed}</p><p>{finding.then}</p></div>
+      </div>
+      <table className="ev-table ev-was">
+        <thead><tr><th>CASE</th><th className="r">WAS</th><th className="r">IS</th><th className="r">CHANGE</th></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.case}>
+              <td>{r.case}</td>
+              <td className="r ev-fig" data-label="WAS">{r.was.toLocaleString('en-US')}</td>
+              <td className="r ev-fig" data-label="IS">{r.is.toLocaleString('en-US')}</td>
+              <td className="r ev-fig" data-label="CHANGE">{figure(r.change_pct)}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="ev-meta">Source: {finding.source}</p>
+      <Files title="Open the code and its tests: " files={finding.files} />
+      <button type="button" className="doc-btn rj-btn ev-more" onClick={onOpen}>SEE WHAT CHECKS A CAP NOW</button>
+    </section>
   )
 }
 
@@ -77,8 +117,8 @@ function Card({ card }) {
                   {run.measurements.map((m, i) => (
                     <tr key={i}>
                       <td>{m.case}</td><td>{m.metric}{m.kind === 'convention' ? ' (a stated difference of convention, bounded)' : ''}{m.note ? <span className="ev-rownote">{m.note}</span> : null}</td>
-                      <td className="r ev-fig">{figure(m.difference)}</td><td className="r ev-fig">{figure(m.tolerance)}</td><td>{m.unit}</td>
-                      <td className={m.passed ? 'ev-ok' : 'ev-bad'}>{m.passed ? 'WITHIN' : 'OUTSIDE'}</td>
+                      <td className="r ev-fig" data-label="DIFFERENCE">{figure(m.difference)}</td><td className="r ev-fig" data-label="TOLERANCE">{figure(m.tolerance)}</td><td data-label="UNIT">{m.unit}</td>
+                      <td className={m.passed ? 'ev-ok' : 'ev-bad'} data-label="RESULT">{m.passed ? 'WITHIN' : 'OUTSIDE'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -87,7 +127,8 @@ function Card({ card }) {
           )}
         </>
       )}
-      <p className="ev-meta">{card.product} · {card.module} · methodology §{card.methodology}</p>
+      <Files title="Open: " files={card.files} />
+      <p className="ev-meta">{card.product} · <a href={METHODOLOGY_PDF} target="_blank" rel="noopener noreferrer">methodology §{card.methodology} (PDF) ↗</a></p>
     </article>
   )
 }
@@ -98,15 +139,24 @@ export default function Evidence() {
   const counts = countByKind()
   const name = (list, id) => list.find(x => x.id === id)?.name
   const cards = (cell?.cards || []).map(id => data.cards.find(c => c.id === id)).filter(Boolean)
+  const detail = useRef(null)
+  // choosing a cell shows its evidence below the matrix: where that is off the screen (a phone), go to it
+  const open = (product, measure) => {
+    setAt({ product, measure })
+    requestAnimationFrame(() => {
+      const el = detail.current
+      if (el && el.getBoundingClientRect().top > window.innerHeight * 0.6) el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    })
+  }
   return (
     <div className="doc ev">
       <header className="doc-head">
         <h1>EVIDENCE</h1>
-        <p>What stands behind each figure, by product and by measure. A cell says what kind of evidence exists, lists it, and says what it does
-           not cover. <b>Not covered</b> means nothing independent of the engine has checked that figure for that product: those cells are the
-           work still to do, and they are shown for that reason. A kind is not a grade: a benchmarked figure may be benchmarked on one case in one currency,
-           and <b>in part</b> marks a cell whose evidence reaches only part of the figure. Open a cell before relying on its word.</p>
+        <p className="ev-lead">Every figure Rijeka computes, and what has checked it: an independent implementation, a workbook anyone can open,
+           a hand calculation, a machine-checked proof, or nothing yet. The cells with nothing are shown too.</p>
       </header>
+
+      {data.findings.map(f => <Finding key={f.id} finding={f} rows={data.found[f.id] || []} onOpen={() => open(f.product, 'npv')} />)}
 
       <section className="ev-legend" aria-label="Kinds of evidence">
         {KIND_ORDER.map(k => (
@@ -117,6 +167,9 @@ export default function Evidence() {
         ))}
       </section>
 
+      <p className="ev-how"><b>Press a cell</b> to see what stands behind that figure and what does not. <b>Not covered</b> means nothing independent of
+         the engine has checked that figure for that product: those cells are the work still to do. A kind is not a grade: a benchmarked figure may be
+         benchmarked on one case in one currency, and <b>in part</b> marks a cell whose evidence reaches only part of the figure.</p>
       <div className="ev-table-wrap">
         <table className="ev-matrix">
           <thead><tr><th />{data.measures.map(m => <th key={m.id} scope="col">{m.name.toUpperCase()}</th>)}</tr></thead>
@@ -130,8 +183,8 @@ export default function Evidence() {
                   return (
                     <td key={m.id}>
                       <button type="button" className={`ev-cell rj-press ${cls(c.kind)}${on ? ' on' : ''}`} aria-pressed={on}
-                              aria-label={`${p.name}, ${m.name}: ${KIND_LABEL[c.kind].toLowerCase()}${c.in_part ? ', in part' : ''}`} onClick={() => setAt({ product: p.id, measure: m.id })}>
-                        <span className="ev-word">{KIND_LABEL[c.kind]}{c.in_part ? <span className="ev-part">IN PART</span> : null}</span>{c.cards.length > 0 && <span className="ev-dot" title={`${c.cards.length} card${c.cards.length > 1 ? 's' : ''}`} />}
+                              aria-label={`${p.name}, ${m.name}: ${KIND_LABEL[c.kind].toLowerCase()}${c.in_part ? ', in part' : ''}`} onClick={() => open(p.id, m.id)}>
+                        <span className="ev-m" aria-hidden="true">{MEASURE_SHORT[m.id]}</span><span className="ev-word">{KIND_LABEL[c.kind]}{c.in_part ? <span className="ev-part">IN PART</span> : null}</span>{c.cards.length > 0 && <span className="ev-dot" title={`${c.cards.length} card${c.cards.length > 1 ? 's' : ''}`} />}
                       </button>
                     </td>
                   )
@@ -143,7 +196,7 @@ export default function Evidence() {
       </div>
 
       {cell && (
-        <section className="ev-detail" aria-live="polite">
+        <section className="ev-detail" aria-live="polite" ref={detail}>
           <h2>{name(data.products, cell.product)} · {name(data.measures, cell.measure)} <span className={`ev-level ${cls(cell.kind)}`}>{KIND_LABEL[cell.kind]}{cell.in_part ? ' · IN PART' : ''}</span></h2>
           {cell.in_part && <p className="ev-partly">In part: {cell.in_part}</p>}
           <div className="ev-lists">
@@ -151,6 +204,7 @@ export default function Evidence() {
             <List title="RECOMPUTED IN A WORKBOOK" items={cell.replication} none="Nothing." />
             <List title="HELD TO A HAND CALCULATION" items={cell.by_hand} none="Nothing." />
           </div>
+          <Files title="Open the tests named here: " files={cell.files} />
           <div className="ev-limits"><h4>WHAT THE EVIDENCE DOES NOT COVER</h4><p>{cell.limits}</p></div>
           {cards.length > 0 && <div className="ev-cards">{cards.map(c => <Card key={c.id} card={c} />)}</div>}
         </section>
@@ -159,11 +213,16 @@ export default function Evidence() {
       <section className="ev-all">
         <h2>THE CARDS</h2>
         <p className="ev-note">A card states one claim, the level of its evidence, the run of its check and what it does not show. A card is held until
-           the tolerances its check is judged by have been accepted by the project's owner. The four levels are different in kind, not steps of one ladder.</p>
+           the tolerances its check is judged by have been accepted by the project's maintainer. The four levels are different in kind, not steps of one ladder.</p>
         <div className="ev-levels">{Object.entries(data.levels).map(([k, v]) => <div key={k}><span className={`ev-level ${cls(k)}`}>{LEVEL_LABEL[k]}</span><p>{v}</p></div>)}</div>
         <div className="ev-cards">{data.cards.map(c => <Card key={c.id} card={c} />)}</div>
       </section>
-      <footer className="doc-foot">The checks are run with the developer requirements (QuantLib is not on the hosted service) and their figures are committed with this page. The proofs are in <code>proofs/</code>.</footer>
+      <footer className="doc-foot">
+        The checks are run with the developer requirements (QuantLib is not on the hosted service) and their figures are committed with this page.
+        Everything here can be run again from the <a href={REPO} target="_blank" rel="noopener noreferrer">repository ↗</a>: the checks
+        with <code>python -m scripts.build_evidence</code>, the proofs with <code>lake build</code> in <a href={`${REPO}/tree/main/proofs`} target="_blank" rel="noopener noreferrer">proofs/ ↗</a>.
+        The formulas are in the <a href={METHODOLOGY_PDF} target="_blank" rel="noopener noreferrer">methodology (PDF) ↗</a>.
+      </footer>
     </div>
   )
 }

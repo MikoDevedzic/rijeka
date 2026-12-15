@@ -1,8 +1,11 @@
 """The coverage matrix (evidence/coverage.py): what evidence there is for each figure, by product and measure."""
 import json
 import re
+from datetime import date
 from collections import Counter
 from pathlib import Path
+
+import pytest
 
 from evidence import coverage as C
 
@@ -125,3 +128,22 @@ def test_the_page_s_runs_are_what_the_checks_give_now():
             assert (a["case"], a["metric"], a["unit"], a["tolerance"], a["kind"], a["passed"]) == \
                    (b["case"], b["metric"], b["unit"], b["tolerance"], b["kind"], b["passed"]), cid
             assert abs(a["difference"] - b["difference"]) <= 0.01 * a["tolerance"] + 1e-15, (cid, a["case"], a["metric"])
+
+
+def test_what_the_work_found_is_measured_and_the_page_holds_what_is_measured_now():
+    """The finding on the page: its figures come from pricing the four reference cases with the option time as it
+    was and as it is, and the committed file holds what that gives today. Every file it and the cells name exists."""
+    from evidence import findings
+    from scripts.build_evidence import OUT
+    held = json.loads(OUT.read_text())
+    now = findings.measured()
+    assert held["found"] == json.loads(json.dumps(now))
+    rows = now["cap-option-time"]
+    assert [r["was"] for r in rows] == [53459, 125983, 139519, 257967] and [r["is"] for r in rows] == [51831, 123555, 137677, 256091]
+    assert all(r["is"] < r["was"] and -3.1 < r["change_pct"] < -0.7 for r in rows)
+    import pricing.cap_floor as cf
+    assert cf.option_time(date(2026, 10, 30), date(2027, 1, 30), date(2027, 4, 30)) * 365 == pytest.approx(122.0)      # left as it is
+    root = BACKEND.parent
+    named = [f for group in (held["cells"], held["cards"], held["findings"]) for x in group for f in x["files"]]
+    assert len(named) > 100 and [f for f in named if not (root / f).is_file()] == []
+    assert "Devedzic" not in OUT.read_text()                           # the page is public: the role, not a name

@@ -40,6 +40,25 @@ def named_tests(cell: dict) -> list[tuple[str, str]]:
     return [hit for k in ("reference", "replication", "by_hand") for s in cell[k] for hit in _NAMED_TEST.findall(s)]
 
 
+_TESTS = Path(__file__).resolve().parents[1] / "tests"
+
+
+def files(cell: dict) -> list[str]:
+    """The test files a cell names, as paths in the repository, for the page's links. A name two files share is
+    left out: the link would be a guess."""
+    by_name: dict[str, list[Path]] = {}
+    for p in _TESTS.rglob("test_*.py"):
+        by_name.setdefault(p.name, []).append(p)
+    out = []
+    for f, _ in named_tests(cell):
+        hit = by_name.get(Path(f).name, [])
+        if len(hit) == 1:
+            where = "backend/" + hit[0].relative_to(_TESTS.parent).as_posix()
+            if where not in out:
+                out.append(where)
+    return out
+
+
 def problems() -> list[str]:
     """Every way the matrix breaks its own shape; empty when it stands."""
     from evidence.cards import CARDS

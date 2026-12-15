@@ -16,7 +16,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from evidence import coverage
+from evidence import coverage, findings
 from evidence.cards import CARDS
 from evidence.model import state
 
@@ -35,13 +35,18 @@ def _card(card) -> dict:
     signed = card.check.tolerances_signed if card.check else None
     if signed is not None:
         d["check"]["tolerances_signed"] = {"by": signed.by, "on": signed.on.isoformat(), "note": signed.note}
+    # where a reader can open what the card names: the engine's modules and the files its check lives in
+    d["files"] = ["backend/" + m.strip() for m in card.module.split(",")]
+    if card.check:
+        d["files"] += [f for f in dict.fromkeys("backend/" + s.split(":")[0].replace(".", "/") + ".py" for s in card.check.sources) if f not in d["files"]]
     return d
 
 
 def definitions() -> dict:
     m = coverage.matrix()
     return {"levels": LEVELS, "kinds": coverage.KINDS, "products": m["products"], "measures": m["measures"],
-            "cells": [{**c, "kind": coverage.kind(c)} for c in m["cells"]], "cards": [_card(c) for c in CARDS]}
+            "cells": [{**c, "kind": coverage.kind(c), "files": coverage.files(c)} for c in m["cells"]], "cards": [_card(c) for c in CARDS],
+            "findings": findings.definitions()}
 
 
 def _figure(x):
@@ -66,6 +71,7 @@ def build(now: datetime) -> dict:
                                         "standard_error": _figure(m.standard_error) if m.standard_error is not None else None} for m in ms])
         runs[card.id] = entry
     out["runs"] = runs
+    out["found"] = findings.measured()
     return out
 
 

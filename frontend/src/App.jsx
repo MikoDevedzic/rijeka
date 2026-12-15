@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { lazy, Suspense, useEffect } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
 import ErrorBoundary    from './components/ErrorBoundary'
 import Loading          from './components/common/Loading'
 import NewVersionBar from './components/common/NewVersionBar'
@@ -147,17 +147,24 @@ function AdminOnly({ children }) {
   return children
 }
 
-// The evidence page is shown to the admin role until the owner decides to open it. The gate keeps the page out of
-// sight, it keeps nothing secret: the data it shows is in the repository and in the app's files. Opened by its
-// address the profile is still on its way, so wait for it, but not for ever: a profile that does not come in
-// eight seconds is treated as not an admin's.
-function AdminPage({ children }) {
-  const { profile } = useAuthStore()
-  const [waited, setWaited] = useState(false)
-  useEffect(() => { const t = setTimeout(() => setWaited(true), 8000); return () => clearTimeout(t) }, [])
-  if (profile?.role === 'admin') return children
-  if (!profile && !waited) return <Loading />
-  return <Navigate to="/configurations" replace />
+// A page anyone may read with no account: it calls no API and shows what is in the repository. Its bar says where
+// the desk is: a visitor's way in, or the way back for someone who is signed in.
+function OpenPage({ children }) {
+  const { session } = useAuthStore()
+  const inside = session && !session.is_guest
+  return (
+    <div className="legal open-page" data-no-shortcuts>
+      <header className="legal-head">
+        <Link to={inside ? '/command-center' : '/login'} className="legal-brand">RIJEKA</Link>
+        <nav>
+          <Link to={inside ? '/command-center' : '/login'}>{inside ? 'BACK TO THE DESK' : 'TRY THE DESK'}</Link>
+          <a href="/methodology/rijeka_methodology.pdf" target="_blank" rel="noopener noreferrer">METHODOLOGY</a>
+          <a className="wide-only" href="https://github.com/MikoDevedzic/rijeka" target="_blank" rel="noopener noreferrer">GITHUB</a>
+        </nav>
+      </header>
+      <main><Suspense fallback={<Loading />}>{children}</Suspense></main>
+    </div>
+  )
 }
 
 // The Modules page is for whoever may switch the firm's modules: an admin, or the user GET /api/modules marks
@@ -213,6 +220,8 @@ export default function App() {
         <Route path="/reset"   element={<ResetPage />} />
         <Route path="/terms"   element={<Terms />} />
         <Route path="/privacy" element={<Privacy />} />
+        {/* evidence by product and measure, and the cards: open to everyone, with no account (docs/evidence_cards.md) */}
+        <Route path="/evidence" element={<OpenPage><Evidence /></OpenPage>} />
         <Route element={<AuthGuard />}>
           <Route path="/command-center" element={<CommandCenter />} />
           {/* The messenger in its own window, to put on another screen. */}
@@ -236,8 +245,6 @@ export default function App() {
             <Route path="/methodology" element={<Methodology />} />
             <Route path="/methodology/:section" element={<Methodology />} />
             <Route path="/roadmap"     element={<Roadmap />} />
-            {/* evidence by product and measure, and the cards: for the admin role until the owner opens it (docs/evidence_cards.md) */}
-            <Route path="/evidence"    element={<AdminPage><Evidence /></AdminPage>} />
           </Route>
           <Route element={<ConfigLayout />}>
             <Route path="/configurations">

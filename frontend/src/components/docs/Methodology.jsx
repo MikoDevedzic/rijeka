@@ -172,6 +172,7 @@ export default function Methodology() {
         <span className="mr-name">METHODOLOGY</span>
         {doc && <span className="mr-tag" data-testid="mr-version">v{doc.version}</span>}
         <span className="mr-sp" />
+        <a className="mr-btn" href="/evidence" data-testid="mr-evidence-page">WHAT CHECKS EACH FIGURE</a>
         <a className="mr-btn" href={PDF} target="_blank" rel="noopener noreferrer">OPEN PDF ↗</a>
         <a className="mr-btn" href={`${GITHUB}/docs/methodology/rijeka_methodology.tex`} target="_blank" rel="noopener noreferrer">LATEX SOURCE ↗</a>
       </header>

@@ -163,9 +163,18 @@ The page is `/evidence` in the app (`frontend/src/components/docs/evidence/`). I
 writes the matrix, the cards and each card's last run; the file is committed with the page, as the methodology's
 pages are, because the hosted API has no QuantLib and runs no check. The unit suite fails when the file is not the
 code's, and runs every check again and fails when a committed run is not what the check gives now
-(`tests/test_evidence_coverage.py`). No API route, no table. The page is shown to the admin role and has no link in the app yet: the cards'
-tolerances are signed, and whether the page is opened to everyone is the owner's decision. The gate hides the page; it keeps nothing secret: the
-matrix and the cards are in this repository and the page's file is among the app's.
+(`tests/test_evidence_coverage.py`). No API route, no table.
+
+The page is open to everyone, with no account: its route stands outside the sign-in guard (`App.jsx`, `OpenPage`),
+it calls no API, and all it shows is in this repository. It is linked from the methodology's bar. It was the admin
+role's until the cards' tolerances had been accepted; the card says "accepted by the maintainer", the role and not
+a name. On a phone the matrix is a product to a line with its eight measures as squares, and a table of
+measurements a row to a block: nothing is pushed sideways. A cell and a card link the files they name
+(`coverage.files`, a card's modules and its check's sources) on the repository's main branch.
+
+**What the work found** is on the page above the matrix (`backend/evidence/findings.py`): what was believed, what
+was so, what changed, and what it was worth. The words are written by hand; the figures are measured when the
+page's file is built, with the engine as it was and as it is, and the unit suite measures them again.
 
 ## What is not decided or not built
 

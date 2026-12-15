@@ -22,7 +22,7 @@ _PROOFS = "proofs/Rijeka/Identities.lean"
 _PROOFS_COMMIT = "4b353aabcaac640363cf433b0a87e9d967456b6d"
 
 _SIGNED = date(2026, 12, 15)
-_OWNER = "Miko Devedzic"
+_OWNER = "the maintainer"          # the page is public: the role, not a name
 _IEEE = ("IEEE Std 754-2019, binary64: about sixteen significant digits; N. J. Higham, Accuracy and Stability of Numerical "
          "Algorithms, 2nd ed., SIAM 2002, on how rounding errors build up over a calculation")
 _GLASSERMAN = ("P. Glasserman, Monte Carlo Methods in Financial Engineering, Springer 2004, chapter 1: the error of a Monte Carlo "

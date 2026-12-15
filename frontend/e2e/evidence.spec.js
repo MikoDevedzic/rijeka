@@ -1,12 +1,17 @@
 // The evidence page: what stands behind each figure by product and measure, the cells with nothing shown as such,
-// and the cards with their level, their run and what they do not show. For the admin role until the cards are signed; the gate hides the page, the data is not secret.
+// and the cards with their level, their run and what they do not show. Open to everyone: no account, no API.
 import { test, expect, expectClean, expectNoHorizontalOverflow } from './fixtures.js'
-import { asAdmin } from './admin.js'
 
 test('evidence: the matrix names every cell\'s kind, a cell lists its evidence and its limits, and a card shows its run, where its tolerances come from and who accepted them', async ({ app, problems }) => {
-  await asAdmin(app)
   await app.goto('/evidence')
   await expect(app.getByRole('heading', { level: 1, name: 'EVIDENCE' })).toBeVisible()
+  // what the work found is on the page, with what it was worth, and leads to what checks a cap now
+  const found = app.locator('.ev-finding')
+  await expect(found).toContainText('FOUND BY THIS WORK')
+  await expect(found.locator('.ev-was tbody tr')).toHaveCount(4)
+  await expect(found.locator('.ev-was tbody tr').first()).toContainText('53,459')
+  await expect(found.locator('.ev-was tbody tr').first()).toContainText('\u22123.05%')
+  await expect(found.locator('.ev-files a').first()).toHaveAttribute('href', /github\.com\/MikoDevedzic\/rijeka\/blob\/main\/backend\//)
   const cells = app.locator('.ev-matrix .ev-cell')
   await expect(cells).toHaveCount(72)
   // the four counts add up to the matrix, and the cells with nothing are on the page
@@ -25,7 +30,11 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   await expect(proven.locator('.ev-state')).toHaveText('READY')
   // a tolerance says where it comes from, and who accepted it and when
   await expect(proven.locator('.ev-basis')).toContainText('IEEE Std 754-2019')
-  await expect(proven.locator('.ev-signed')).toHaveText('Accepted by Miko Devedzic on 2026-12-15.')
+  await expect(proven.locator('.ev-signed')).toHaveText('Accepted by the maintainer on 2026-12-15.')
+  await expect(app.locator('.ev')).not.toContainText('Devedzic')
+  // a card and a cell lead to the files they name
+  await expect(proven.locator('.ev-files a').first()).toHaveAttribute('href', /blob\/main\/backend\/pricing\/ir_swap\.py$/)
+  await expect(detail.locator('> .ev-files a').first()).toHaveAttribute('href', /blob\/main\/backend\/tests\//)
   await expect(proven).toContainText('8 of 8 measurements within tolerance')
   await proven.getByRole('button', { name: /SHOW THE 8 MEASUREMENTS/ }).click()
   await expect(proven.locator('.ev-table tbody tr')).toHaveCount(8)
@@ -53,9 +62,35 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   expectClean(problems)
 })
 
-test('evidence: a user who is not an admin is sent away while the page is the admin role\'s', async ({ app, problems }) => {
-  await app.goto('/evidence')
-  await expect(app).toHaveURL(/\/configurations/)
-  await expect(app.getByRole('heading', { level: 1, name: 'EVIDENCE' })).toHaveCount(0)
-  expectClean(problems)
+test('evidence: a visitor with no account reads the page, on a phone nothing is pushed sideways, and the finding leads to the cap', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 375, height: 812 }, storageState: { cookies: [], origins: [] } })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(String(e)))
+  await page.goto('/evidence')
+  await expect(page).toHaveURL(/\/evidence$/)                          // not sent to sign in
+  await expect(page.getByRole('heading', { level: 1, name: 'EVIDENCE' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'TRY THE DESK' })).toHaveAttribute('href', '/login')
+  await expect(page.locator('.ev-matrix .ev-cell')).toHaveCount(72)
+  // the whole page is as wide as the phone, the matrix and an open table of measurements included
+  const wide = () => page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('.ev *')].map(e => e.getBoundingClientRect().right)) - window.innerWidth)
+  expect(await wide(), 'nothing wider than the phone').toBeLessThanOrEqual(1)
+  const cell = page.getByRole('button', { name: 'Interest-rate swap, NPV: benchmarked', exact: true })
+  const box = await cell.boundingBox()
+  expect(box.height).toBeGreaterThanOrEqual(44)                        // a finger's target
+  await expect(cell.locator('.ev-m')).toHaveText('NPV')
+  await page.screenshot({ path: 'e2e/.out/shots/evidence-phone-top.png' })
+  await page.locator('.ev-matrix').screenshot({ path: 'e2e/.out/shots/evidence-phone-matrix.png' })
+  // the finding's button opens the cap's value and brings its evidence into view
+  await page.getByRole('button', { name: 'SEE WHAT CHECKS A CAP NOW' }).click()
+  const detail = page.locator('.ev-detail')
+  await expect(detail.getByRole('heading', { level: 2 })).toContainText('Cap, floor, collar · NPV')
+  await expect(detail).toBeInViewport()
+  const card = detail.locator('[data-card="cap-floor-against-bachelier"]')
+  await card.getByRole('button', { name: /SHOW THE 21 MEASUREMENTS/ }).click()
+  await expect(card.locator('.ev-table tbody tr')).toHaveCount(21)
+  expect(await wide(), 'nothing wider than the phone with a table open').toBeLessThanOrEqual(1)
+  await card.screenshot({ path: 'e2e/.out/shots/evidence-phone-card.png' })
+  expect(errors).toEqual([])
+  await ctx.close()
 })

@@ -5,6 +5,13 @@ export const KIND_LABEL = { BENCHMARKED: 'BENCHMARKED', REPLICATED: 'REPLICATED'
 export const KIND_ORDER = ['BENCHMARKED', 'REPLICATED', 'BY_HAND', 'NOT_COVERED']
 export const LEVEL_LABEL = { PROVEN: 'PROVEN', CLOSED_FORM_CHECK: 'CLOSED-FORM CHECK', BENCHMARKED: 'BENCHMARKED', MODEL_ASSUMPTION: 'MODEL ASSUMPTION' }
 
+// a measure's name where a cell is too narrow for a word (a phone's matrix)
+export const MEASURE_SHORT = { npv: 'NPV', risk: 'RISK', exposure: 'EXP', 'cva-dva': 'CVA', funding: 'FCA', kva: 'KVA', mva: 'MVA', colva: 'COLVA' }
+export const REPO = 'https://github.com/MikoDevedzic/rijeka'
+export const fileUrl = (path) => `${REPO}/blob/main/${path}`
+export const fileName = (path) => path.split('/').pop()
+export const METHODOLOGY_PDF = '/methodology/rijeka_methodology.pdf'
+
 export const cellOf = (product, measure) => data.cells.find(c => c.product === product && c.measure === measure)
 export const countByKind = () => Object.fromEntries(KIND_ORDER.map(k => [k, data.cells.filter(c => c.kind === k).length]))
 // A figure as the run gave it: small differences in exponent form, the rest with separators.
