@@ -35,8 +35,16 @@ period, where it was the middle.**
   third of the rate. The caplet is now on the rate the floating leg itself projects for the period, what has
   fixed compounded with the forward over what is left. On a three-year 3.60% cap on ten million, two months into
   its first period on a flat 4% curve, the first caplet was worth nothing and is worth 8,958; the cap 155,488
-  and now 164,446. A ticket being priced starts at spot and was not affected; a booked cap, floor or collar
-  was, from the day its first period began (`tests/test_leverage.py`).
+  and now 164,446. A ticket that starts at spot was not affected; a booked cap, floor or collar was from the
+  day its first period began, and so was a ticket with a start date typed in the past.
+- **And a period that has ended and is not yet paid.** For the days between a period's end and its payment the
+  rate read off the curve was nought, so a 3.60% floorlet on ten million was worth its whole strike, 91,990,
+  whatever had been realised. It is now its payoff on the realised rate: nothing at 4.1%.
+- **A basis point on the curve moves only what has not fixed.** The strip's sensitivity to rates moved a period
+  under way by a whole basis point; a caplet a third from its end was overstated about three times.
+- These three are worked by hand in `tests/test_leverage.py`, near the money, with and without a fixing. No
+  workbook and no QuantLib row covers a period under way: the workbook starts at spot. With no fixing to hand
+  the elapsed part is taken at the rate of what is left, and the exposure engine does not read fixings.
 - **The first pricing after this ships** moves every booked cap, floor and collar by both changes at once, and
   a day's P&L will show the step: it is this change, not the market.
 - **The methodology's account of cap volatility is corrected.** It said caplet volatilities were stripped and

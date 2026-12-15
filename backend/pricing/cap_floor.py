@@ -652,10 +652,12 @@ def _price_strip_core(
     on the surface is read at (the unmoved curve's), so a moved curve does not move the trade along the smile.
     Neither set is the strip as it always was.
 
-    `forward_of(period)` is the period's rate as the floating leg projects it (pricing/ir_swap.py), which knows a
+    `forward_of(period, shift)` is the period's rate as the floating leg projects it (pricing/ir_swap.py), which knows a
     period under way: what has fixed, compounded with the forward over what is left. Without it the forward is read
     off the curve from the period's start, and the curve's discount factor is one for every date up to the valuation
-    date, so a period under way would be given a rate as if nothing had accrued in it.
+    date, so a period under way would be given a rate as if nothing had accrued in it. `shift` moves only the part
+    of the rate the curve still projects, and the strip's sensitivity to rates is read with it: a basis point on the
+    curve moves a period two-thirds elapsed by about a third of a basis point, and a period that has fixed by none.
     """
     # Parse direction from the JSONB object
     if not isinstance(strike_schedule_obj, dict):
@@ -671,7 +673,8 @@ def _price_strip_core(
     strike_entries = strike_schedule_obj.get("schedule")
 
     # Pre-compute forward rates, DFs, and accruals for each future period
-    fwds, dfs_disc, taus, strikes, notionals, periods_live = [], [], [], [], [], []
+    fwds, fwds_up, dfs_disc, taus, strikes, notionals, periods_live = [], [], [], [], [], [], []
+    bump = 0.0001  # 1bp
     for p in periods:
         if p.payment_date < valuation_date:
             continue  # past-dated — skip
@@ -679,8 +682,10 @@ def _price_strip_core(
         df_e = forecast_curve.df(p.period_end)
         tau  = float(p.dcf)
         fwd  = (df_s / df_e - 1.0) / tau if tau > 0 and df_e > 1e-10 else 0.0
+        fwd_up = fwd + bump
         if forward_of is not None:
-            fwd = float(forward_of(p))
+            fwd, fwd_up = float(forward_of(p)), float(forward_of(p, bump))
+        fwds_up.append(fwd_up)
         K    = _resolve_strike_at(strike_entries, p.period_start, default_strike)
         N    = _resolve_notional_at(notional_schedule, p.period_start, default_notional)
         fwds.append(fwd)
@@ -742,11 +747,11 @@ def _price_strip_core(
 
         if is_floor:
             payoff_unit = bachelier_put(F, K, T, sigma)
-            payoff_ir   = bachelier_put(F + bump, K, T, sigma)
+            payoff_ir   = bachelier_put(fwds_up[i], K, T, sigma)
             payoff_vega = bachelier_put(F, K, T, sigma + bump)
         else:
             payoff_unit = bachelier_call(F, K, T, sigma)
-            payoff_ir   = bachelier_call(F + bump, K, T, sigma)
+            payoff_ir   = bachelier_call(fwds_up[i], K, T, sigma)
             payoff_vega = bachelier_call(F, K, T, sigma + bump)
 
         pv_caplet      = N * tau * df * payoff_unit
