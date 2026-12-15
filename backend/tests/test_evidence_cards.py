@@ -61,9 +61,27 @@ def test_a_test_is_never_called_a_proof(claim):
 
 
 def test_the_same_word_is_caught_in_a_limit_an_input_and_a_measurement():
-    assert any("not a proof" in p for p in replace(GOOD, does_not_show=("It is not a proof of anything else.",)).problems())
+    assert any("not a proof" in p for p in replace(GOOD, does_not_show=("It is proven for every other curve.",)).problems())
     assert any("not a proof" in p for p in replace(GOOD, check=replace(GOOD.check, inputs="Proved on the reference curve.")).problems())
     assert any("not a proof" in p for p in _run(GOOD, [_m(note="proves the convention")]).problems(GOOD))
+
+
+@pytest.mark.parametrize("claim", ["The identity is provable.", "The price is formally verified.", "Guaranteeing agreement with QuantLib.",
+                                   "A certification of the schedule.", "The curve reprices, Q.E.D."])
+def test_the_words_for_a_proof_in_their_other_forms(claim):
+    assert any("not a proof" in p for p in replace(GOOD, claim=claim).problems())
+
+
+@pytest.mark.parametrize("limit", ["This is not a proof.", "Nothing here is proven; it is a comparison.", "It does not guarantee the quotes are right.",
+                                   "No theorem stands behind it."])
+def test_a_limit_may_say_that_the_card_is_not_a_proof(limit):
+    assert replace(GOOD, does_not_show=(limit,)).problems() == []
+    assert any("not a proof" in p for p in replace(GOOD, claim=limit).problems())           # but the claim may not speak of one at all
+
+
+@pytest.mark.parametrize("limit", ["The rest is proven elsewhere.", "Not on this card. The identity is guaranteed."])
+def test_a_limit_may_not_claim_one(limit):
+    assert any("not a proof" in p for p in replace(GOOD, does_not_show=(limit,)).problems())
 
 
 def test_proven_needs_the_proof_and_only_proven_may_carry_one():
@@ -80,6 +98,8 @@ def test_a_benchmark_names_what_it_was_compared_with_and_its_run_the_version():
     assert any("does not name" in p for p in replace(GOOD, check=replace(GOOD.check, reference=None)).problems())
     assert any("reference's version" in p for p in _run(GOOD, [_m()], reference="QuantLib").problems(GOOD))
     assert any("reference's version" in p for p in _run(GOOD, [_m()], reference=None).problems(GOOD))
+    for no_version in ("a1b", "None 2024 date", "QuantLib 1", "1.44"):
+        assert any("reference's version" in p for p in _run(GOOD, [_m()], reference=no_version).problems(GOOD)), no_version
     assert _run(GOOD, [_m()]).problems(GOOD) == []
 
 
@@ -101,7 +121,7 @@ def test_the_claim_is_one_plain_sentence(claim):
 
 
 @pytest.mark.parametrize("text, said", [("as Bloomberg shows", "names"), ("an estimate of SIMM", "names"), ("the swap's DV01", "IR01"),
-                                         ("PV01 of the leg", "IR01")])
+                                         ("PV01 of the leg", "IR01"), ("the DV-01", "IR01"), ("DV 01 in dollars", "IR01")])
 def test_public_wording(text, said):
     assert any(said in p for p in replace(GOOD, does_not_show=(text,)).problems())
     assert any(said in p for p in _run(GOOD, [_m(metric=text)]).problems(GOOD))
@@ -111,6 +131,8 @@ def test_a_simulated_figure_carries_its_standard_error():
     sim = replace(GOOD, check=replace(GOOD.check, simulated=True))
     assert any("2 simulated figures without a standard error" in p for p in _run(sim, [_m(), _m(standard_error=0.0), _m(standard_error=0.2)]).problems(sim))
     assert _run(sim, [_m(standard_error=0.2)]).problems(sim) == []
+    for useless in (None, 0.0, -0.2, float("nan"), float("inf")):
+        assert any("without a standard error" in p for p in _run(sim, [_m(standard_error=useless)]).problems(sim)), useless
     assert _run(GOOD, [_m()]).problems(GOOD) == []          # and is not asked of a figure that is not simulated
 
 
@@ -118,7 +140,30 @@ def test_a_run_must_measure_something_in_a_unit_and_belong_to_its_card():
     assert any("measured nothing" in p for p in _run(GOOD, []).problems(GOOD))
     assert not _run(GOOD, []).passed
     assert any("no unit" in p for p in _run(GOOD, [_m(unit="")]).problems(GOOD))
-    assert any("no unit" in p for p in _run(GOOD, [_m(tolerance=-1.0)]).problems(GOOD))
+
+
+@pytest.mark.parametrize("over", [{"tolerance": -1.0}, {"tolerance": float("inf")}, {"tolerance": float("nan")}, {"difference": float("nan")},
+                                  {"difference": float("inf")}, {"ours": float("nan")}, {"against": float("inf")}])
+def test_a_figure_that_is_not_a_number_or_a_tolerance_that_cannot_be_failed_does_not_pass(over):
+    r = _run(GOOD, [_m(), _m(**over)])
+    assert not r.passed and any("not a number" in p for p in r.problems(GOOD))
+
+
+def test_a_tolerance_of_nothing_is_a_tolerance():
+    assert _run(GOOD, [_m(tolerance=0.0)]).passed and not _run(GOOD, [_m(tolerance=0.0, difference=1e-12)]).passed
+
+
+def test_a_metric_the_card_asks_for_and_no_source_returns_is_not_passed_over():
+    card = replace(GOOD, check=replace(GOOD.check, metrics=("par rate on Rijeka DFs", "a metric that was renamed")))
+    r = run(card, NOW)
+    assert len(r.measurements) == 32 and r.unmatched == ("a metric that was renamed",)
+    assert r.problems(card) == ["no source returned the metric 'a metric that was renamed'"] and state(card, r)[0] == "HELD"
+
+
+def test_a_check_that_is_not_there_says_so():
+    for source in ("tests.reference.no_such_module:rows", "tests.reference.test_ref_curve:no_such_function"):
+        with pytest.raises(LookupError, match="is not there to run"):
+            run(replace(GOOD, check=replace(GOOD.check, sources=(source,))), NOW)
     assert any("another card" in p for p in replace(_run(GOOD, [_m()]), card_id="other").problems(GOOD))
 
 
@@ -190,6 +235,12 @@ def test_ten_thousand_schedules_on_the_card():
     r = run(card, NOW)
     assert r.problems(card) == [] and r.passed and len(r.measurements) == 17
     assert all(m.difference == 0 and m.tolerance == 0 and m.unit == "schedules" for m in r.measurements)
+
+
+def test_what_a_reference_row_kept_beside_its_figure_comes_with_it():
+    from tests.reference.refmarket import Row
+    m = from_reference_row(Row("IRS", "a leg", "accrual periods that differ", 1, 0, "periods", 0.0, extra={"rijeka": ["2027-01-29..2027-02-26"]}))
+    assert m.detail == {"rijeka": ["2027-01-29..2027-02-26"]} and not m.passed
 
 
 def test_the_cva_card_is_held_for_want_of_a_standard_error():

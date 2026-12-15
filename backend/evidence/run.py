@@ -19,12 +19,16 @@ def from_reference_row(row) -> Measurement:
     if se is None and row.unit == "standard errors" and row.scale:
         se = abs(1.0 / row.scale)
     return Measurement(case=row.case, metric=row.metric, ours=float(row.rijeka), against=float(row.quantlib), difference=float(row.diff),
-                       unit=row.unit, tolerance=float(row.tol), kind=row.kind, standard_error=se, note=row.cause)
+                       unit=row.unit, tolerance=float(row.tol), kind=row.kind, standard_error=se, note=row.cause, detail=dict(row.extra))
 
 
 def _call(source: str) -> Iterable:
     module, _, function = source.partition(":")
-    return getattr(importlib.import_module(module), function)()
+    try:
+        check = getattr(importlib.import_module(module), function)
+    except (ImportError, AttributeError) as exc:
+        raise LookupError(f"the check {source!r} is not there to run: {exc}") from exc
+    return check()
 
 
 def _reference_version(name: Optional[str]) -> Optional[str]:
@@ -48,6 +52,8 @@ def run(card: Card, now: Optional[datetime] = None) -> Run:
             m = item if isinstance(item, Measurement) else from_reference_row(item)
             if not card.check.metrics or m.metric in card.check.metrics:
                 measured.append(m)
+    # a metric a source has renamed or dropped would leave the card measuring less than it says, and passing
+    unmatched = tuple(name for name in card.check.metrics if not any(m.metric == name for m in measured))
     return Run(card_id=card.id, ran_at=now or datetime.now(timezone.utc), version=VERSION,
                commit=os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("GIT_COMMIT") or None,
-               reference=_reference_version(card.check.reference), inputs=card.check.inputs, measurements=tuple(measured))
+               reference=_reference_version(card.check.reference), inputs=card.check.inputs, measurements=tuple(measured), unmatched=unmatched)
