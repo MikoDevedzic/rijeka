@@ -68,7 +68,8 @@ The run is computed.
 | `version`, `commit` | The engine's version, and the commit where the host gives it. |
 | `reference` | The reference with its version, for example `QuantLib 1.44`. |
 | `inputs` | As on the check. |
-| `measurements` | One per comparison: the case, the metric, the engine's figure, what it is held against, the difference, the unit, the tolerance, whether it is a replica or a stated convention, the standard error of a simulated figure, and the note that explains a difference. |
+| `measurements` | One per comparison: the case, the metric, the engine's figure, what it is held against, the difference, the unit, the tolerance, whether it is a replica or a stated convention, the standard error of a simulated figure, the note that explains a difference, and what the check kept beside the figure (the first case that differs, for one). |
+| `unmatched` | A metric the card asks for that no source returned. |
 
 A measurement is a *replica* when both sides use the same conventions and must agree, and a *convention* when the
 two differ for a stated reason and the difference is bounded and explained.
@@ -77,14 +78,19 @@ two differ for a stated reason and the difference is bounded and explained.
 
 The model refuses a card that breaks one. Each rule has a test in `backend/tests/test_evidence_cards.py`.
 
-1. A test is never called a proof. Below `PROVEN`, the words proof, proven, theorem, guarantee and certify are
-   refused in the claim, the limits, the inputs and the measurements.
+1. A test is never called a proof. Below `PROVEN`, the words proof, proven, provable, theorem, guarantee, certify
+   and formally verified are refused in the claim, the inputs and the measurements. A limit may use one only to
+   say what the card is not ("this is not a proof").
 2. A card holds no number. A tolerance lives with the check that asserts it, and a figure comes from a run.
 3. Every card says what it does not show.
 4. A benchmark names what it was compared with, and its run states that reference's version.
-5. A simulated figure carries its standard error. A difference without one cannot be told from noise.
-6. A run that measured nothing has not passed.
-7. Public wording: the sensitivity to rates is called IR01, and licensed products and vendors the project does not
+5. A simulated figure carries its standard error, a positive number. A difference without one cannot be told from
+   noise.
+6. A run that measured nothing has not passed. Nor has one with a figure that is not a number, or a tolerance
+   that is negative or without bound. A tolerance of nothing is a tolerance.
+7. A metric the card asks for and no source returns holds the card. A check that was renamed must not leave the
+   card measuring less than it says.
+8. Public wording: the sensitivity to rates is called IR01, and licensed products and vendors the project does not
    compare itself with are not named.
 
 ## When a card may be shown
@@ -104,7 +110,7 @@ Six, on 15 December 2026. None with a check is signed, so none is ready to show.
 | `par-swap-reprices-its-quote` | BENCHMARKED | 37: the 32 quoted tenors from one week to fifty years and the overnight deposit repriced by QuantLib on the engine's discount factors, and four par rates | signature |
 | `hull-white-calibration-round-trip` | CLOSED_FORM_CHECK | 3: mean reversion, volatility and the fit's error, from vols the model made | signature |
 | `cap-floor-against-bachelier` | BENCHMARKED | 21: value and the effect of a basis point of volatility on seven caps and floors, four of them also against a model of the compounding rate as a stated convention | signature |
-| `schedule-dates-against-quantlib` | BENCHMARKED | 17: ten thousand generated schedules, by kind of date | signature |
+| `schedule-dates-against-quantlib` | BENCHMARKED | 17: ten thousand generated schedules, by kind of date; 1,194 of them also against one call of QuantLib's schedule | signature |
 | `cva-against-a-strip-of-swaptions` | BENCHMARKED | 2: simulated CVA and DVA of a swap against a strip of QuantLib swaptions | signature, and no standard error on the simulated figures |
 | `rates-follow-one-factor` | MODEL_ASSUMPTION | none | nothing |
 
@@ -119,6 +125,8 @@ Six, on 15 December 2026. None with a check is signed, so none is ready to show.
   standard error of the simulated figure has to be carried before the card can be shown.
 - **A calibration's fit to a market.** How well Hull-White fits a market's swaption volatilities is a property of
   a model on a date, not a check of the code, and has no card yet.
+- **A source that returns another product's rows.** A card takes what its sources return. That a source belongs
+  to the card's product is read in review, not checked by the model.
 - **Other currencies and products.** The cards cover the dollar reference curve and five calculations. The
   reference suite's other comparisons are not yet cards.
 - **A proof.** None exists.

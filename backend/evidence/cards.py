@@ -13,7 +13,7 @@ _REFERENCE_MARKET = "the frozen dollar curve of the reference suite, 30 October 
 CARDS: tuple[Card, ...] = (
     Card(
         id="par-swap-reprices-its-quote",
-        claim="A swap struck at a quoted rate is worth nothing on the curve built from that quote, at every quoted tenor from one week to fifty years.",
+        claim="A swap struck at a quoted rate, in the quote's own conventions, is worth nothing on the curve built from that quote, at every quoted tenor from one week to fifty years.",
         level=Level.BENCHMARKED,
         product="Interest-rate swap, discount curve",
         module="pricing/bootstrap.py, pricing/curve.py, pricing/ir_swap.py",
@@ -28,6 +28,8 @@ CARDS: tuple[Card, ...] = (
         ),
         does_not_show=(
             "One curve in one currency on one date. The other currencies' curves are built by the same code and are not on this card.",
+            "The swap is the quoted instrument itself: annual, ACT/360, dates unadjusted, no payment lag. A swap with a market calendar and a "
+            "payment lag is priced on the same curve, and need not be worth exactly nothing at the quoted rate.",
             "It says the curve is consistent with its quotes. It does not say the quotes are the market's.",
             "Between two quoted tenors the curve follows a stated interpolation, which differs from other libraries' by up to 1.3bp in a zero rate.",
         ),
@@ -74,7 +76,7 @@ CARDS: tuple[Card, ...] = (
     ),
     Card(
         id="schedule-dates-against-quantlib",
-        claim="Every accrual, payment and fixing date of ten thousand swap legs drawn at random is the date QuantLib gives.",
+        claim="Every accrual, payment and fixing date of ten thousand swap legs drawn at random agrees with the dates QuantLib's schedule and calendars make.",
         level=Level.BENCHMARKED,
         product="Schedules of an interest-rate leg",
         module="pricing/schedule.py, pricing/calendars.py",
@@ -84,9 +86,13 @@ CARDS: tuple[Card, ...] = (
             sources=("tests.reference.test_ref_schedules:all_rows",),
             reference="QuantLib",
             inputs="Ten thousand legs from a fixed seed: an effective date on any day of 2026 to 2030, a maturity of one day to thirty years, "
-                   "four periods, every roll convention, stub and accrual convention, ten calendars; 1.7 million dates.",
+                   "a period of one, three, six or twelve months, every roll convention, stub and accrual convention, ten calendars; "
+                   "1.7 million dates.",
         ),
         does_not_show=(
+            "On a leg with a roll convention or a long stub, QuantLib makes the grid of dates and adjusts them, and the test's own rule cuts "
+            "the grid to the leg, joins a long stub and leaves out a period the adjustment closes. Only the legs with neither, 1,194 of the "
+            "ten thousand, are also compared with one call of QuantLib's schedule.",
             "Explicit stub dates, zero-coupon legs, payment lags other than nought or two days and effective dates after 2030 are not drawn.",
             "The two libraries make the same dates from the same rules and the same holiday lists. It does not say a list is the one a "
             "confirmation means.",

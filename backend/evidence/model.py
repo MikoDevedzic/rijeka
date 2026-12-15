@@ -13,8 +13,9 @@ its standard error, and every card says what it does not show.
 from __future__ import annotations
 
 import enum
+import math
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from typing import Optional
 
@@ -95,7 +96,7 @@ class Card:
         if not (self.product and self.module and self.methodology and self.inventory):
             bad.append("product, module, methodology section and inventory row are all required")
         for text in self.texts():
-            bad.extend(wording_problems(text, self.level))
+            bad.extend(wording_problems(text, self.level, limit=text in self.does_not_show))
 
         if self.level is Level.PROVEN:
             p = self.proof
@@ -119,17 +120,24 @@ class Card:
 
 
 # Words that claim more than a test gives. A card below PROVEN may not use them of itself.
-_PROOF_WORDS = re.compile(r"\b(proofs?|proven|proved|proves?|proving|theorems?|guarantee[sd]?|certif(?:y|ies|ied))\b", re.I)
+_PROOF_WORDS = re.compile(r"\b(proofs?|prov(?:en|ed|es?|ing|abl[ey])|theorems?|guarantee\w*|certif\w*|formally\s+verified|verified\s+formally|"
+                          r"q\.?\s?e\.?\s?d\b)", re.I)
+# A limit may say what the card is not ('this is not a proof'): the word is allowed there after a negation in its sentence.
+_NEGATED = re.compile(r"\b(not|no|never|nothing|neither|nor|without)\b[^.;:]*$", re.I)
 # Names that do not belong on a public card: licensed products and vendors the project does not compare itself with.
 _BARRED_NAMES = re.compile(r"\b(bloomberg|swpm|refinitiv|simm|murex|numerix|calypso)\b", re.I)
 # One name for the sensitivity to rates on every public surface.
-_OTHER_RATE_SENSITIVITY = re.compile(r"\b(dv01|pv01|pvbp)\b", re.I)
+_OTHER_RATE_SENSITIVITY = re.compile(r"\b(dv[\s-]?01|pv[\s-]?01|pvbp)\b", re.I)
 
 
-def wording_problems(text: str, level: Level) -> list[str]:
+def wording_problems(text: str, level: Level, limit: bool = False) -> list[str]:
+    """`limit` is a sentence of what the card does not show, where a proof may be named to say there is none."""
     bad = []
-    if level is not Level.PROVEN and (m := _PROOF_WORDS.search(text)):
-        bad.append(f"'{m.group(0)}' is said of evidence that is not a proof")
+    if level is not Level.PROVEN:
+        for m in _PROOF_WORDS.finditer(text):
+            if not (limit and _NEGATED.search(text[:m.start()])):
+                bad.append(f"'{m.group(0)}' is said of evidence that is not a proof")
+                break
     if m := _BARRED_NAMES.search(text):
         bad.append(f"names '{m.group(0)}'")
     if m := _OTHER_RATE_SENSITIVITY.search(text):
@@ -150,10 +158,16 @@ class Measurement:
     kind: str = "replica"                     # 'replica': same conventions, must agree | 'convention': a stated difference, bounded
     standard_error: Optional[float] = None    # of the engine's figure, in the figure's own units; required when simulated
     note: str = ""                            # the convention or finding that explains a difference
+    detail: dict = field(default_factory=dict)  # what the check kept beside the figure, e.g. the first case that differs
+
+    @property
+    def sound(self) -> bool:
+        """Every figure is a number, and the tolerance one that can be failed."""
+        return all(math.isfinite(x) for x in (self.ours, self.against, self.difference, self.tolerance)) and self.tolerance >= 0
 
     @property
     def passed(self) -> bool:
-        return abs(self.difference) <= self.tolerance
+        return self.sound and abs(self.difference) <= self.tolerance
 
 
 @dataclass(frozen=True)
@@ -165,6 +179,7 @@ class Run:
     reference: Optional[str]                  # the independent implementation with its version, e.g. 'QuantLib 1.44'
     inputs: str
     measurements: tuple[Measurement, ...]
+    unmatched: tuple[str, ...] = ()           # metrics the card asks for that no source returned
 
     @property
     def passed(self) -> bool:
@@ -186,18 +201,22 @@ class Run:
             bad.append("the run does not state the engine's version")
         if not self.measurements:
             bad.append("the run measured nothing")
-        if any(not m.unit or m.tolerance < 0 for m in self.measurements):
-            bad.append("a measurement has no unit or a negative tolerance")
-        if card.level is Level.BENCHMARKED and not (self.reference and re.search(r"\d", self.reference)):
+        if self.unmatched:
+            bad.append("no source returned the metric" + ("s " if len(self.unmatched) > 1 else " ") + ", ".join(repr(u) for u in self.unmatched))
+        if any(not m.unit for m in self.measurements):
+            bad.append("a measurement has no unit")
+        if any(not m.sound for m in self.measurements):
+            bad.append("a measurement has a figure that is not a number, or a tolerance that is negative or without bound")
+        if card.level is Level.BENCHMARKED and not (self.reference and re.fullmatch(r"\S.* v?\d+(\.\d+)+\S*", self.reference)):
             bad.append("a benchmark's run does not state the reference's version")
         if card.check is not None and card.check.simulated:
-            n = sum(1 for m in self.measurements if not (m.standard_error and m.standard_error > 0))
+            n = sum(1 for m in self.measurements if not (m.standard_error is not None and math.isfinite(m.standard_error) and m.standard_error > 0))
             if n:
                 bad.append(f"{n} simulated figure{'s' if n > 1 else ''} without a standard error")
         for m in self.measurements:
             for text in (m.case, m.metric, m.note):
                 bad.extend(wording_problems(text, card.level))
-        return bad
+        return list(dict.fromkeys(bad))
 
     def as_dict(self) -> dict:
         d = asdict(self)
