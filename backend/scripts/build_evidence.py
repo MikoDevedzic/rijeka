@@ -73,7 +73,7 @@ def main(argv: list[str]) -> int:
         return 0 if same else 1
     data = build(datetime.now(timezone.utc))
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
+    OUT.write_text(json.dumps(data, indent=1, ensure_ascii=False, allow_nan=False) + "\n")      # a figure that is not a number stops the build
     print(f"{OUT.relative_to(OUT.parents[5])}: {len(data['cells'])} cells, {len(data['cards'])} cards, "
           f"{sum(r.get('measured', 0) for r in data['runs'].values())} measurements")
     return 0

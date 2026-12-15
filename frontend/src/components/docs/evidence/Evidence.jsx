@@ -5,7 +5,7 @@ import { useState } from 'react'
 import '../Docs.css'
 import './Evidence.css'
 import data from './evidence.json'
-import { KIND_LABEL, KIND_ORDER, LEVEL_LABEL, cellOf, countByKind, figure } from './evidence-data'
+import { KIND_LABEL, KIND_ORDER, LEVEL_LABEL, cellOf, countByKind, figure, named } from './evidence-data'
 
 const cls = (k) => k.toLowerCase().replace(/_/g, '-')
 
@@ -21,7 +21,7 @@ function List({ title, items, none }) {
 function Card({ card }) {
   const run = data.runs[card.id] || {}
   const [open, setOpen] = useState(false)
-  const worst = (run.measurements || []).reduce((w, m) => (w === null || Math.abs(m.difference) / (m.tolerance || 1) > Math.abs(w.difference) / (w.tolerance || 1) ? m : w), null)
+  const worst = named(run.measurements)
   return (
     <article className={`ev-card ${cls(card.level)}`} data-card={card.id}>
       <header>
@@ -32,8 +32,8 @@ function Card({ card }) {
       {run.state !== 'READY' && <p className="ev-held">Held, not shown outside this page: {(run.held_for || []).join('; ')}.</p>}
       {run.measured != null && (
         <p className="ev-run">
-          <b>{run.within}</b> of <b>{run.measured}</b> measurements within tolerance{run.reference ? <> against {run.reference}</> : null}, run {run.ran_at} on {run.version}.
-          {worst && <> Nearest its tolerance: <span className="ev-fig">{figure(worst.difference)}</span> {worst.unit} (tolerance <span className="ev-fig">{figure(worst.tolerance)}</span>).</>}
+          <b>{run.within}</b> of <b>{run.measured}</b> measurements within tolerance{run.reference ? <> against {run.reference}</> : null}, run {run.ran_at} (UTC) on {run.version}.
+          {worst && <> {worst.passed ? 'Nearest its tolerance' : 'Outside its tolerance'}: <span className="ev-fig">{figure(worst.difference)}</span> {worst.unit} (tolerance <span className="ev-fig">{figure(worst.tolerance)}</span>).</>}
         </p>
       )}
       {card.proof && (
@@ -52,11 +52,11 @@ function Card({ card }) {
       </div>
       {run.measurements?.length > 0 && (
         <>
-          <button type="button" className="rj-btn ev-more" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? 'HIDE' : 'SHOW'} THE {run.measured} MEASUREMENTS</button>
+          <button type="button" className="doc-btn rj-btn ev-more" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? 'HIDE' : 'SHOW'} THE {run.measured} MEASUREMENTS</button>
           {open && (
             <div className="ev-table-wrap">
               <table className="ev-table">
-                <thead><tr><th>CASE</th><th>WHAT IS MEASURED</th><th className="r">DIFFERENCE</th><th className="r">TOLERANCE</th><th>UNIT</th><th /></tr></thead>
+                <thead><tr><th>CASE</th><th>WHAT IS MEASURED</th><th className="r">DIFFERENCE</th><th className="r">TOLERANCE</th><th>UNIT</th><th>RESULT</th></tr></thead>
                 <tbody>
                   {run.measurements.map((m, i) => (
                     <tr key={i}>
@@ -88,7 +88,8 @@ export default function Evidence() {
         <h1>EVIDENCE</h1>
         <p>What stands behind each figure, by product and by measure. A cell says what kind of evidence exists, lists it, and says what it does
            not cover. <b>Not covered</b> means nothing independent of the engine has checked that figure for that product: those cells are the
-           work still to do, and they are shown for that reason. A kind is not a grade: a benchmarked figure may be benchmarked on one case in one currency.</p>
+           work still to do, and they are shown for that reason. A kind is not a grade: a benchmarked figure may be benchmarked on one case in one currency,
+           and <b>in part</b> marks a cell whose evidence reaches only part of the figure. Open a cell before relying on its word.</p>
       </header>
 
       <section className="ev-legend" aria-label="Kinds of evidence">
@@ -112,9 +113,9 @@ export default function Evidence() {
                   const on = at.product === p.id && at.measure === m.id
                   return (
                     <td key={m.id}>
-                      <button type="button" className={`ev-cell ${cls(c.kind)}${on ? ' on' : ''}`} aria-pressed={on}
-                              aria-label={`${p.name}, ${m.name}: ${KIND_LABEL[c.kind].toLowerCase()}`} onClick={() => setAt({ product: p.id, measure: m.id })}>
-                        {KIND_LABEL[c.kind]}{c.cards.length > 0 && <span className="ev-dot" title={`${c.cards.length} card${c.cards.length > 1 ? 's' : ''}`} />}
+                      <button type="button" className={`ev-cell rj-press ${cls(c.kind)}${on ? ' on' : ''}`} aria-pressed={on}
+                              aria-label={`${p.name}, ${m.name}: ${KIND_LABEL[c.kind].toLowerCase()}${c.in_part ? ', in part' : ''}`} onClick={() => setAt({ product: p.id, measure: m.id })}>
+                        <span className="ev-word">{KIND_LABEL[c.kind]}{c.in_part ? <span className="ev-part">IN PART</span> : null}</span>{c.cards.length > 0 && <span className="ev-dot" title={`${c.cards.length} card${c.cards.length > 1 ? 's' : ''}`} />}
                       </button>
                     </td>
                   )
@@ -127,7 +128,8 @@ export default function Evidence() {
 
       {cell && (
         <section className="ev-detail" aria-live="polite">
-          <h2>{name(data.products, cell.product)} · {name(data.measures, cell.measure)} <span className={`ev-level ${cls(cell.kind)}`}>{KIND_LABEL[cell.kind]}</span></h2>
+          <h2>{name(data.products, cell.product)} · {name(data.measures, cell.measure)} <span className={`ev-level ${cls(cell.kind)}`}>{KIND_LABEL[cell.kind]}{cell.in_part ? ' · IN PART' : ''}</span></h2>
+          {cell.in_part && <p className="ev-partly">In part: {cell.in_part}</p>}
           <div className="ev-lists">
             <List title="COMPARED WITH AN INDEPENDENT IMPLEMENTATION" items={cell.reference} none="Nothing." />
             <List title="RECOMPUTED IN A WORKBOOK" items={cell.replication} none="Nothing." />
@@ -141,7 +143,7 @@ export default function Evidence() {
       <section className="ev-all">
         <h2>THE CARDS</h2>
         <p className="ev-note">A card states one claim, the level of its evidence, the run of its check and what it does not show. A card is held until
-           the tolerances its check is judged by have been accepted by the owner. The four levels are different in kind, not steps of one ladder.</p>
+           the tolerances its check is judged by have been accepted by the project's owner. The four levels are different in kind, not steps of one ladder.</p>
         <div className="ev-levels">{Object.entries(data.levels).map(([k, v]) => <div key={k}><span className={`ev-level ${cls(k)}`}>{LEVEL_LABEL[k]}</span><p>{v}</p></div>)}</div>
         <div className="ev-cards">{data.cards.map(c => <Card key={c.id} card={c} />)}</div>
       </section>

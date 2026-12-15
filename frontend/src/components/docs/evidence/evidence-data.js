@@ -12,5 +12,15 @@ export const figure = (x) => {
   if (typeof x !== 'number' || !Number.isFinite(x)) return '—'
   if (x === 0) return '0'
   const a = Math.abs(x)
-  return a < 1e-3 || a >= 1e9 ? x.toExponential(2) : x.toLocaleString('en-US', { maximumSignificantDigits: 6 })
+  const s = a < 1e-3 || a >= 1e9 ? a.toExponential(2) : a.toLocaleString('en-US', { maximumSignificantDigits: 6 })
+  return x < 0 ? `\u2212${s}` : s      // a minus sign, not a hyphen (docs/design.md)
 }
+
+// How much of its tolerance a measurement uses. A tolerance of nothing is used wholly by any difference at all.
+export const used = (m) => (m.tolerance > 0 ? Math.abs(m.difference) / m.tolerance : (m.difference === 0 ? 0 : Infinity))
+// The measurement a card names: one outside its tolerance if there is one, otherwise the one nearest its tolerance.
+export const named = (ms) => (ms || []).reduce((w, m) => {
+  if (w === null) return m
+  if (m.passed !== w.passed) return m.passed ? w : m
+  return used(m) > used(w) ? m : w
+}, null)

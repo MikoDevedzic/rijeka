@@ -90,7 +90,7 @@
     "tests/test_methodology.py::test_sheet_arithmetic_reproduces_engine_legs (leg PV arithmetic redone in PYTHON, not the sheet cells, rel 1e-9, irs trade only) and ::test_irs_reference_is_the_engine_value; no pycel evaluation of the irs/ois sheets in the suite"
    ],
    "by_hand": [],
-   "limits": "USD SOFR single-curve only. 'Replica' rows use Rijeka's own DFs. Market-convention rows are bounded at 1bp, not matched (accrual/payment-lag/calendar conventions). Seasoned swap with no fixing is an open finding bounded at 12 bp. No two-float-leg basis swap row in test_ref_swaps CASES (grep 'basis' finds only day-count names), and the XVA note says a two-floating-leg swap is worth nothing on any path (one curve per currency). Inventory open finding: 're-validation wanted on period-end discounting'. Non-USD swap curves have no swap rows.",
+   "limits": "USD SOFR single-curve only. 'Replica' rows use Rijeka's own DFs. Market-convention rows are bounded at 1bp, not matched (accrual/payment-lag/calendar conventions). Seasoned swap with no fixing is an open finding bounded at 12 bp. No two-float-leg basis swap row in test_ref_swaps CASES (grep 'basis' finds only day-count names), and the XVA note says a two-floating-leg swap is worth nothing on any path (one curve per currency). Open in the model inventory: period-end discounting is to be re-checked. Non-USD swap curves have no swap rows.",
    "cards": [
     "par-swap-reprices-its-quote",
     "schedule-dates-against-quantlib",
@@ -111,7 +111,8 @@
     "tests/test_risk.py::test_a_periods_fixing_01s_add_up_to_one_basis_point_on_the_period_and_are_signed_by_the_side_of_the_float (fixing01)"
    ],
    "limits": "Only IR01 / key-rate ladder exist for a swap. Ladder rows cover 5 swaps (5Y IRS, 10Y, 30Y, 1Yx5Y, amortising); KR01 comparisons are bounded (0.5 % / 0.1 % of IR01), not exact, and use QuantLib market conventions. Ladder total vs ticket IR01 differs by definition (par vs zero bump), bounded 3.5 %. Theta of a swap has no reference and no hand test.",
-   "cards": []
+   "cards": [],
+   "in_part": "IR01 and the key-rate ladder are compared; theta has no reference."
   },
   {
    "product": "irs",
@@ -127,7 +128,7 @@
     "tests/test_ccr.py::test_a_swap_between_coupon_dates_carries_the_floating_interest_accrued_so_far, ::test_netting_two_opposite_swaps_leaves_no_exposure_and_one_swap_has_a_hump, ::test_a_coupon_is_not_a_market_move_over_the_margin_period",
     "tests/test_exposure_grid.py::test_the_averaged_charge_is_the_mean_of_each_steps_two_ends_by_hand"
    ],
-   "limits": "Reference is one trade (6Y annual par receiver), uncollateralised, risk-neutral, one (a, sigma). PFE (a quantile) has no outside figure. Collateralised exposure (margin-period bridge) has no outside figure. Real-world / historical-sampling exposure: inventory says 'validator wanted'. Workbook runs on the engine's draws; its cell-evaluation test skips without pycel.",
+   "limits": "Reference is one trade (6Y annual par receiver), uncollateralised, risk-neutral, one (a, sigma). PFE (a quantile) has no outside figure. Collateralised exposure (margin-period bridge) has no outside figure. Real-world / historical-sampling exposure: the model inventory lists it as awaiting an outside check. Workbook runs on the engine's draws; its cell-evaluation test skips without pycel.",
    "cards": [
     "netting-never-increases-exposure",
     "rates-follow-one-factor",
@@ -147,7 +148,7 @@
     "tests/test_exposure_discounting.py::test_the_unilateral_charges_by_hand",
     "tests/test_first_to_default.py (weights; first-to-default definition)"
    ],
-   "limits": "Reference is UNILATERAL CVA/DVA on a YEARLY grid for one 6Y par swap with flat spreads; the bilateral first-to-default weighting and the production monthly/weekly grid have no outside figure. Inventory: ORE 1.8.17 like-for-like on one 5Y swap was done by hand on 17 Nov 2026 and is not run on every commit (CVA 0.24 %, DVA 0.17 % below ORE); 'validator wanted'; open #36. Wrong-way risk is not applied to rates tickets in the evidence I saw (tests are currency/digital-asset).",
+   "limits": "Reference is UNILATERAL CVA/DVA on a YEARLY grid for one 6Y par swap with flat spreads; the bilateral first-to-default weighting and the production monthly/weekly grid have no outside figure. Inventory: ORE 1.8.17 like-for-like on one 5Y swap was done by hand on 17 Nov 2026 and is not run on every commit (CVA 0.24 %, DVA 0.17 % below ORE); awaiting an outside check; open #36. Wrong-way risk is not applied to rates tickets in the evidence I saw (tests are currency/digital-asset).",
    "cards": [
     "cva-against-a-strip-of-swaptions"
    ]
@@ -177,7 +178,7 @@
     "tests/test_xva_engine.py::test_sa_ccr_maturity_factor, ::test_kva_falls_under_margining",
     "tests/test_capital_engine.py::test_the_multi_class_add_on_reproduces_the_single_factor_one_for_one_swap"
    ],
-   "limits": "SA-CCR rows are the Committee's examples at a point in time; KVA is the engine's own integration of EAD over the life (hurdle 12 %, 8 % x RW) with no outside figure. CEM and IMM choices are 'the engine's older ones'. Inventory: validator wanted on the netting-set mapping. Workbook check compares formulas with the engine's own definition.",
+   "limits": "SA-CCR rows are the Committee's examples at a point in time; KVA is the engine's own integration of EAD over the life (hurdle 12 %, 8 % x RW) with no outside figure. CEM and IMM choices are 'the engine's older ones'. The netting-set mapping awaits an outside check. Workbook check compares formulas with the engine's own definition.",
    "cards": []
   },
   {
@@ -238,7 +239,7 @@
     "tests/test_risk.py::test_a_surface_is_measured_by_tenor_and_a_swaption_grid_by_expiry (linear value only)",
     "tests/test_var_full.py::test_swaption_surface_is_a_vol_surface_bucketed_by_expiry"
    ],
-   "limits": "Vega is checked exactly; IR01 is checked only against a curve bump to within 15 % by definition, so the figure the ticket shows is not independently validated. No key-rate ladder or point reference row for a swaption; vega by expiry/grid point has no reference row (inventory). Gamma/theta: none seen.",
+   "limits": "Vega is checked exactly; IR01 is checked only against a curve bump to within 15 % by definition, so the figure the ticket shows is not independently checked. No key-rate ladder or point reference row for a swaption; vega by expiry/grid point has no reference row (inventory). Gamma/theta: none seen.",
    "cards": []
   },
   {
@@ -566,7 +567,7 @@
     "tests/test_exposure_grid.py::test_the_averaged_charge_is_the_mean_of_each_steps_two_ends_by_hand, ::test_the_grid_the_app_runs_agrees_with_daily_steps",
     "tests/test_vol_along_paths.py::test_the_forward_engine_with_a_flat_surface_matches_the_flat_vol_and_a_term_structure_changes_the_profile"
    ],
-   "limits": "One lognormal factor per pair; no stochastic rates in the FX exposure ('one factor for the pair'). One workbook trade (EURUSD 18M at the fair forward). No outside figure for an FX pair's EE/PFE. Real-world PFE: validator wanted.",
+   "limits": "One lognormal factor per pair; no stochastic rates in the FX exposure ('one factor for the pair'). One workbook trade (EURUSD 18M at the fair forward). No outside figure for an FX pair's EE/PFE. Real-world PFE awaits an outside check.",
    "cards": []
   },
   {
@@ -796,7 +797,8 @@
     "tests/test_ccr_option_expiry.py::test_a_barrier_is_watched_to_the_expiry_and_no_further"
    ],
    "limits": "The barrier reference checks the touch probability and mean payoff, not the EE profile. Inventory: the paths pay a knock-out's rebate at expiry where the pricer pays it at the hit, and zero a double one-touch paid at the hit that the closed form prices (both older than the change, backlog 133); a corridor adds its two sides' probabilities capped at one. The credit page's engine still watches barriers on its dates alone.",
-   "cards": []
+   "cards": [],
+   "in_part": "What is compared is the valuation along paths (touch probability and mean payoff), not the exposure profile."
   },
   {
    "product": "fx-option-styles",
@@ -863,8 +865,9 @@
     "tests/test_crypto_forward.py::test_forward_matches_methodology_formula, ::test_signs_and_discounting",
     "tests/test_currency_forward.py::test_crypto_wrapper_equals_the_currency_forward"
    ],
-   "limits": "The model is cash-and-carry with a funding rate; the 'QuantLib' row is the FX forward formula relabelled (CHF as the asset), so it checks arithmetic, not the choice of carry. A forward from the venue's quoted points (Deribit) is not independently checked (inventory: 'validator wanted'; a funding rate on the ticket forces the carried forward). Settlement/fixing on a stored fixing: by hand only. S1 finding 28 Oct 2026 fixed.",
-   "cards": []
+   "limits": "The model is cash-and-carry with a funding rate; the 'QuantLib' row is the FX forward formula relabelled (CHF as the asset), so it checks arithmetic, not the choice of carry. A forward from the venue's quoted points (Deribit) is not independently checked (the model inventory lists it as awaiting an outside check; a funding rate on the ticket forces the carried forward). Settlement/fixing on a stored fixing: by hand only. S1 finding 28 Oct 2026 fixed.",
+   "cards": [],
+   "in_part": "The comparison is the currency forward's formula with a stand-in currency: it checks the arithmetic, not a digital asset's market."
   },
   {
    "product": "crypto-forward",
@@ -876,9 +879,9 @@
    "by_hand": [
     "tests/test_crypto_forward.py::test_rho_is_a_finite_difference_of_the_same_formula (self-consistency)",
     "tests/test_crybasis01.py::test_forward_crybasis01_is_minus_fund01_positive_long_negative_short, ::test_pnl_valuation_and_ladder_carry_crybasis01_beside_fund01",
-    "tests/test_ndf_fixing.py and tests/test_settlement_fixings.py (the model validator's closed-form re-derivation of value, IR01, delta, theta is cited in the inventory; tests are the author's hand formulas)"
+    "tests/test_ndf_fixing.py and tests/test_settlement_fixings.py (a closed-form re-derivation written apart from the engine of value, IR01, delta, theta is cited in the inventory; tests are the author's hand formulas)"
    ],
-   "limits": "Sensitivities (CRY01, IR01, CRYBASIS01, theta) have no QuantLib comparison; evidence is the workbook (same author) and finite-difference self-consistency. The inventory's validator re-derived them to 1e-9 on 12 Nov 2026 (a one-off, not in the suite).",
+   "limits": "Sensitivities (CRY01, IR01, CRYBASIS01, theta) have no QuantLib comparison; evidence is the workbook (same author) and finite-difference self-consistency. They were re-derived apart from the engine to 1e-9 on 12 Nov 2026 (a one-off, not in the suite).",
    "cards": []
   },
   {
@@ -897,7 +900,8 @@
     "tests/test_fx_xva_lag.py::test_the_ticket_runs_on_the_exact_lag_and_the_margin_we_call_rises_at_a_digital_assets_vol"
    ],
    "limits": "Vol regimes: fitted to five years of spot returns to 11 Nov 2026 and held for the life of the trade, two states per chain coarse; today's state not inferred (every path starts in the long-run mix); the workbook takes the regime clock as given, so it checks the arithmetic on the clock, not the clock. One pair, one vol.",
-   "cards": []
+   "cards": [],
+   "in_part": "Exposure is reached only through the CVA it produces; the profile itself is not compared."
   },
   {
    "product": "crypto-forward",
@@ -913,7 +917,8 @@
     "tests/test_ref_exposure_grid.py::test_the_two_figures_the_documents_quote"
    ],
    "limits": "CVA only (no DVA closed form); one pair, uncollateralised, flat vol. Wrong-way is a Hull-White-style link the desk chooses, uncalibrated.",
-   "cards": []
+   "cards": [],
+   "in_part": "CVA is compared with a closed form; DVA has none."
   },
   {
    "product": "crypto-forward",
@@ -938,7 +943,7 @@
    "by_hand": [
     "tests/test_currency_capital.py::test_group_2a_is_the_crypto_class_at_32_percent, ::test_group_2b_is_half_the_gross_notional_per_trade_with_no_netting_and_no_multiplier, ::test_a_group_2b_leg_stops_counting_when_it_settles, ::test_the_group_of_a_digital_asset_is_the_desks_or_the_default_and_a_pair_has_none"
    ],
-   "limits": "Group assignment is the desk's to show its supervisor (SCO60.55); engine default BTC/ETH 2a (the permissive reading, the rule's own default is 2b). Workbook covers Group 2a only; Group 2b has no workbook (inventory). Validator wanted on the classification default.",
+   "limits": "Group assignment is the desk's to show its supervisor (SCO60.55); engine default BTC/ETH 2a (the permissive reading, the rule's own default is 2b). Workbook covers Group 2a only; Group 2b has no workbook (inventory). The classification default awaits an outside check.",
    "cards": []
   },
   {
@@ -955,8 +960,9 @@
     "tests/test_fx_xva_lag.py::test_the_margin_estimate_of_a_forward_agrees_with_a_simulation_that_draws_both_dates",
     "tests/test_xva_engine.py IM tests (generic)"
    ],
-   "limits": "One trade, one CSA, one funding spread (55 bp), derived by the model validator from docs/xva.md alone: independent of the code but not of the model definition. Inventory: model's current vol, not a stressed calibration; cross-section of paths, not a margin recomputed on each path.",
-   "cards": []
+   "limits": "One trade, one CSA, one funding spread (55 bp), derived by a second implementer from docs/xva.md alone: independent of the code but not of the model definition. Inventory: model's current vol, not a stressed calibration; cross-section of paths, not a margin recomputed on each path.",
+   "cards": [],
+   "in_part": "The second implementation is independent of the code and follows the same written model."
   },
   {
    "product": "crypto-forward",
@@ -984,7 +990,7 @@
    "by_hand": [
     "tests/test_crypto_option.py::test_route_prices_a_bitcoin_option_with_the_fx_engine_and_the_desk_taxonomy, ::test_booked_valuation_curves_and_canonical_record"
    ],
-   "limits": "Reference is the FX engine with the base rate renamed to the funding rate, at one BTC parameter set; no American style row for crypto. The vol surface from venue marks: inventory says the quadratic smile reads 2-3 vol points low at 10 delta and 5-9 at 5 delta on non-quadratic smiles, expiry time fractional in the builder vs whole days in the pricer (2-3 % of premium at 3-4 days), no fit residual stored, ATM is the 50-delta-forward vol; 'validator wanted'. Open #36.",
+   "limits": "Reference is the FX engine with the base rate renamed to the funding rate, at one BTC parameter set; no American style row for crypto. The vol surface from venue marks: inventory says the quadratic smile reads 2-3 vol points low at 10 delta and 5-9 at 5 delta on non-quadratic smiles, expiry time fractional in the builder vs whole days in the pricer (2-3 % of premium at 3-4 days), no fit residual stored, ATM is the 50-delta-forward vol; awaiting an outside check. Open #36.",
    "cards": []
   },
   {

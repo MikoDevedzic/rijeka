@@ -130,7 +130,9 @@ independent implementation, the workbooks that recompute it, the tests against a
 does not cover, and the cards that speak of it. It is written by hand and reviewed like code
 (`backend/evidence/coverage.py` holds its rules; every test a cell names is looked up in the file it is said to be
 in). A cell's kind is derived from what it lists: benchmarked, replicated, by hand, or not covered. A kind is not a
-grade. On 15 December 2026: 22 benchmarked, 37 replicated, 2 by hand, 11 not covered (a Bermudan's risk, exposure
+grade, and six cells whose strongest evidence reaches only part of the figure are marked "in part" with the part
+named (a swap's theta; a digital-asset forward's NPV, exposure, CVA and DVA, and margin; the exposure of the other
+option styles). On 15 December 2026: 22 benchmarked, 37 replicated, 2 by hand, 11 not covered (a Bermudan's risk, exposure
 and adjustments; the risk, funding, margin and collateral adjustments of the option styles other than European).
 
 "Replicated" carries a limit of its own: the tests that evaluate a workbook's cells are skipped where the
@@ -140,8 +142,10 @@ The page is `/evidence` in the app (`frontend/src/components/docs/evidence/`). I
 `evidence.json`, written by `cd backend && python -m scripts.build_evidence`, which runs every card's check and
 writes the matrix, the cards and each card's last run; the file is committed with the page, as the methodology's
 pages are, because the hosted API has no QuantLib and runs no check. The unit suite fails when the file is not the
-code's (`tests/test_evidence_coverage.py`). No API route, no table. The page is the owner's (the admin role) until
-the cards' tolerances are signed; it has no link in the app yet.
+code's, and runs every check again and fails when a committed run is not what the check gives now
+(`tests/test_evidence_coverage.py`). No API route, no table. The page is shown to the admin role until the cards'
+tolerances are signed, and has no link in the app yet. The gate hides the page; it keeps nothing secret: the
+matrix and the cards are in this repository and the page's file is among the app's.
 
 ## What is not decided or not built
 

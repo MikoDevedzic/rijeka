@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import data from './evidence.json'
-import { KIND_LABEL, KIND_ORDER, cellOf, countByKind, figure } from './evidence-data'
+import { KIND_LABEL, KIND_ORDER, cellOf, countByKind, figure, named, used } from './evidence-data'
 
 describe('the evidence page\'s data', () => {
   it('has one cell for each product and measure, each with a kind the page can name and its limits', () => {
@@ -31,5 +31,19 @@ describe('the evidence page\'s data', () => {
     expect(figure(1234.5678)).toBe('1,234.57')
     expect(figure(NaN)).toBe('—')
     expect(figure(undefined)).toBe('—')
+    expect(figure(-4.66e-13)).toBe('\u22124.66e-13')      // a minus sign, not a hyphen
+    expect(figure(-12.5)).toBe('\u221212.5')
+  })
+  it('names the measurement outside its tolerance, or else the one nearest it, and a tolerance of nothing is not a tolerance of one', () => {
+    const m = (difference, tolerance, passed = true) => ({ difference, tolerance, passed })
+    expect(used(m(0, 0))).toBe(0)
+    expect(used(m(1e-9, 0, false))).toBe(Infinity)
+    expect(used(m(-0.5, 2))).toBe(0.25)
+    const exact = m(0, 0), near = m(0.9, 1), far = m(0.001, 1), out = m(1e-9, 0, false), wide = m(5, 100)
+    expect(named([exact, far, near, wide])).toBe(near)
+    expect(named([near, out, far])).toBe(out)          // outside comes first, however small its difference
+    expect(named([exact])).toBe(exact)
+    expect(named([])).toBe(null)
+    expect(named(undefined)).toBe(null)
   })
 })

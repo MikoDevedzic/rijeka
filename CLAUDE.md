@@ -513,3 +513,7 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   swaps outside it. The standard dollar SOFR swap has that lag: the usual trade is outside the theorem, by about a
   basis point of notional on a long leg. Before writing what a proof covers, take the product a desk books every
   day and say first whether it is inside; and say "must satisfy under these conditions", not "relies on".
+- **A label derived from a list says only that the list is not empty.** The coverage matrix called a cell
+  benchmarked when one part of its figure was (CVA and not DVA, the valuation along paths and not the exposure).
+  Where a summary word is derived, a cell that reaches part of its figure says which part, on the summary itself
+  and not only in the detail. And a gate in the browser hides a page; say so, and never call hidden data private.

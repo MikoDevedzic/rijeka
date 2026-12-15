@@ -17,7 +17,13 @@ def test_the_matrix_stands():
 
 
 def test_every_test_a_cell_names_is_in_the_repository():
-    """A cell cannot cite a test that is not there: the function is looked up in the file it is said to be in."""
+    """A cell cannot cite a test that is not there: the function is looked up in the file it is said to be in (a test,
+    or the function that builds a reference table's rows), and a file named without a function must exist. This
+    says the test is there; it does not say the test ran: one that skips where a library is missing is still found."""
+    cited = {f for c in C.matrix()["cells"] for k in ("reference", "replication", "by_hand") for s in c[k]
+             for f in re.findall(r"([\w/]*test_\w+\.py)", s)}
+    names = {p.name for p in (BACKEND / "tests").rglob("test_*.py")}
+    assert sorted(f for f in cited if Path(f).name not in names) == []
     by_name = {}
     for p in (BACKEND / "tests").rglob("test_*.py"):
         by_name.setdefault(p.name, []).append(p.read_text())
@@ -84,3 +90,38 @@ def test_the_page_s_file_is_the_code_s():
         if c.check is not None:
             assert run["measured"] == len(run["measurements"]) > 0 and run["within"] == run["measured"], c.id
             assert c.check.tolerances_signed is not None or "the tolerances are not signed" in run["held_for"]
+
+
+def test_the_cells_marked_in_part():
+    """A cell whose strongest evidence reaches only part of its figure says which part, and the page marks it."""
+    part = {(c["product"], c["measure"]) for c in C.matrix()["cells"] if c.get("in_part")}
+    assert part == {("irs", "risk"), ("crypto-forward", "npv"), ("crypto-forward", "exposure"), ("crypto-forward", "cva-dva"),
+                    ("crypto-forward", "mva"), ("fx-option-styles", "exposure")}
+    m = json.loads(json.dumps(C.matrix()))
+    next(c for c in m["cells"] if C.kind(c) == C.NOT_COVERED)["in_part"] = "x"
+    import pytest
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(C, "matrix", lambda: m)
+        assert any("'in part'" in p for p in C.problems())
+
+
+def test_the_page_s_runs_are_what_the_checks_give_now():
+    """The definitions test above does not see a run that has gone stale: a check whose code or sources changed, or
+    tolerances since signed. So every check is run again here and the page's file must say the same: the same state,
+    the same reasons it is held, the same cases and tolerances, each difference within a hundredth of its tolerance
+    of the one committed. Only the date and the version may differ."""
+    import pytest
+    pytest.importorskip("QuantLib")
+    from datetime import datetime, timezone
+
+    from scripts.build_evidence import OUT, build
+    held, now = json.loads(OUT.read_text())["runs"], build(datetime.now(timezone.utc))["runs"]
+    assert set(held) == set(now)
+    for cid, new in now.items():
+        old = held[cid]
+        for k in ("state", "held_for", "reference", "passed", "measured", "within"):
+            assert old.get(k) == new.get(k), (cid, k)
+        for a, b in zip(old.get("measurements", []), new.get("measurements", []), strict=True):
+            assert (a["case"], a["metric"], a["unit"], a["tolerance"], a["kind"], a["passed"]) == \
+                   (b["case"], b["metric"], b["unit"], b["tolerance"], b["kind"], b["passed"]), cid
+            assert abs(a["difference"] - b["difference"]) <= 0.01 * a["tolerance"] + 1e-15, (cid, a["case"], a["metric"])

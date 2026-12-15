@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import ErrorBoundary    from './components/ErrorBoundary'
 import Loading          from './components/common/Loading'
@@ -147,12 +147,16 @@ function AdminOnly({ children }) {
   return children
 }
 
-// The evidence page is the owner's while its cards are unsigned. Opened by its address the profile is still on its
-// way, so wait for it rather than send the owner away (AdminOnly above is reached from inside Configurations).
-function OwnerOnly({ children }) {
+// The evidence page is shown to the admin role while its cards are unsigned. The gate keeps the page out of
+// sight, it keeps nothing secret: the data it shows is in the repository and in the app's files. Opened by its
+// address the profile is still on its way, so wait for it, but not for ever: a profile that does not come in
+// eight seconds is treated as not an admin's.
+function AdminPage({ children }) {
   const { profile } = useAuthStore()
+  const [waited, setWaited] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setWaited(true), 8000); return () => clearTimeout(t) }, [])
   if (profile?.role === 'admin') return children
-  if (!profile) return <Loading />
+  if (!profile && !waited) return <Loading />
   return <Navigate to="/configurations" replace />
 }
 
@@ -232,8 +236,8 @@ export default function App() {
             <Route path="/methodology" element={<Methodology />} />
             <Route path="/methodology/:section" element={<Methodology />} />
             <Route path="/roadmap"     element={<Roadmap />} />
-            {/* evidence by product and measure, and the cards: the owner's until the cards' tolerances are signed (docs/evidence_cards.md) */}
-            <Route path="/evidence"    element={<OwnerOnly><Evidence /></OwnerOnly>} />
+            {/* evidence by product and measure, and the cards: for the admin role until the cards' tolerances are signed (docs/evidence_cards.md) */}
+            <Route path="/evidence"    element={<AdminPage><Evidence /></AdminPage>} />
           </Route>
           <Route element={<ConfigLayout />}>
             <Route path="/configurations">

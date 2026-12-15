@@ -1,5 +1,5 @@
 // The evidence page: what stands behind each figure by product and measure, the cells with nothing shown as such,
-// and the cards with their level, their run and what they do not show. The owner's page until the cards are signed.
+// and the cards with their level, their run and what they do not show. For the admin role until the cards are signed; the gate hides the page, the data is not secret.
 import { test, expect, expectClean, expectNoHorizontalOverflow } from './fixtures.js'
 import { asAdmin } from './admin.js'
 
@@ -27,12 +27,20 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   await proven.getByRole('button', { name: /SHOW THE 8 MEASUREMENTS/ }).click()
   await expect(proven.locator('.ev-table tbody tr')).toHaveCount(8)
   await expect(proven.locator('.ev-table tbody tr').first()).toContainText('WITHIN')
+  // the button is a button: a box with an edge, in the labels' face
+  const more = proven.getByRole('button', { name: /HIDE THE 8 MEASUREMENTS/ })
+  expect(await more.evaluate(e => getComputedStyle(e).borderTopWidth)).toBe('1px')
   await app.screenshot({ path: 'e2e/.out/shots/evidence-swap-npv.png', fullPage: true })
 
   // a cell with nothing says so, and says why
   await app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: not covered' }).click()
   await expect(detail.getByRole('heading', { level: 2 })).toContainText('Bermudan swaption · CVA, DVA')
   await expect(detail.locator('.ev-list .ev-none')).toHaveCount(3)
+  await expect(app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: not covered' })).toHaveAttribute('aria-pressed', 'true')
+  // a cell whose evidence reaches part of the figure says so, on the cell and when opened
+  await app.getByRole('button', { name: 'Digital-asset forward, CVA, DVA: benchmarked, in part' }).click()
+  await expect(detail.locator('.ev-partly')).toContainText('In part:')
+  await app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: not covered' }).click()
   await expect(detail).toContainText('computed as its European swaption\'s')
   await app.screenshot({ path: 'e2e/.out/shots/evidence-not-covered.png' })
 
@@ -40,7 +48,7 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   expectClean(problems)
 })
 
-test('evidence: a user who is not the owner is sent away while the cards are unsigned', async ({ app, problems }) => {
+test('evidence: a user who is not an admin is sent away while the cards are unsigned', async ({ app, problems }) => {
   await app.goto('/evidence')
   await expect(app).toHaveURL(/\/configurations/)
   await expect(app.getByRole('heading', { level: 1, name: 'EVIDENCE' })).toHaveCount(0)

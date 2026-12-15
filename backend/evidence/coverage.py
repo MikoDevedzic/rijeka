@@ -3,7 +3,8 @@
 `coverage.json` is written by hand and reviewed like code. A cell lists the comparisons against an independent
 implementation (`reference`), the workbooks that recompute the figure in spreadsheet formulas (`replication`), the
 tests against a hand calculation (`by_hand`), what the evidence does not cover (`limits`) and the cards that speak
-of it. A cell with none of these is not covered, and says so: the empty cells are the point of the matrix.
+of it. A cell with none of these is not covered, and says so: the empty cells are the point of the matrix. A cell
+whose strongest evidence reaches only part of the figure says which part in `in_part`, and the page marks it.
 
 The kind of a cell is derived here and never written: the strongest kind of evidence it lists. It is a statement
 of what exists, not a grade: a benchmarked cell may be benchmarked on one case in one currency, and its limits say so.
@@ -18,7 +19,7 @@ from pathlib import Path
 BENCHMARKED, REPLICATED, BY_HAND, NOT_COVERED = "BENCHMARKED", "REPLICATED", "BY_HAND", "NOT_COVERED"
 KINDS = {
     BENCHMARKED: "Compared with an independent implementation on the same inputs (QuantLib, or a closed form written apart from the engine).",
-    REPLICATED: "Recomputed in the formulas of a workbook anyone can open; the cells are evaluated where the spreadsheet library is installed.",
+    REPLICATED: "Recomputed in the formulas of a workbook anyone can open. The suite checks that the workbook builds; its cells are evaluated only where the spreadsheet library is installed, which is not in CI today.",
     BY_HAND: "Held to a hand calculation in the engine's own tests; nothing outside the engine has computed it.",
     NOT_COVERED: "Nothing independent of the engine has checked this figure for this product.",
 }
@@ -56,4 +57,7 @@ def problems() -> list[str]:
         bad += [f"{where}: no card {i}" for i in c["cards"] if i not in ids]
         if any(s.strip().lower().startswith("none") for k in ("reference", "replication", "by_hand") for s in c[k]):
             bad.append(f"{where}: 'none' written as if it were evidence")
+    for c in m["cells"]:
+        if "in_part" in c and (not str(c["in_part"]).strip() or kind(c) == NOT_COVERED):
+            bad.append(f"{c['product']}/{c['measure']}: 'in part' is empty, or is said of a cell with no evidence")
     return bad
