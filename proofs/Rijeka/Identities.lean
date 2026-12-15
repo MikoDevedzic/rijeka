@@ -1,8 +1,8 @@
 /-
-Identities the pricing engine relies on, checked by Lean's kernel.
+Identities the pricing engine must satisfy under the conditions each states, checked by Lean's kernel.
 
 Each theorem is a statement of mathematics. It is not a statement about the engine's code: the code is tied to
-it by a test that evaluates the same quantities (backend/tests/test_proven_identities.py).
+it by a test that evaluates the same quantities (backend/evidence/checks.py, run by backend/tests/test_evidence_cards.py).
 -/
 import Mathlib
 
