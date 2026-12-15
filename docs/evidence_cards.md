@@ -166,7 +166,7 @@ code's, and runs every check again and fails when a committed run is not what th
 (`tests/test_evidence_coverage.py`). No API route, no table.
 
 The page is open to everyone, with no account: its route stands outside the sign-in guard (`App.jsx`, `OpenPage`),
-it calls no API, and all it shows is in this repository. It is linked from the methodology's bar. It was the admin
+its content comes from no API (the app's own count of a page viewed is the one call made), and all it shows is in this repository. It is linked from the methodology's bar. It was the admin
 role's until the cards' tolerances had been accepted; the card says "accepted by the maintainer", the role and not
 a name. On a phone the matrix is a product to a line with its eight measures as squares, and a table of
 measurements a row to a block: nothing is pushed sideways. A cell and a card link the files they name

@@ -266,6 +266,7 @@
    "kind": "REPLICATED",
    "files": [
     "backend/tests/test_xva_engine.py",
+    "backend/tests/test_collateral.py",
     "backend/tests/test_collateral_instruments.py"
    ]
   },
@@ -560,7 +561,8 @@
    ],
    "kind": "BENCHMARKED",
    "files": [
-    "backend/tests/reference/test_ref_options.py"
+    "backend/tests/reference/test_ref_options.py",
+    "backend/tests/integration/test_scenario_shifts.py"
    ]
   },
   {
@@ -1264,7 +1266,8 @@
    "cards": [],
    "kind": "REPLICATED",
    "files": [
-    "backend/tests/test_xva_engine.py"
+    "backend/tests/test_xva_engine.py",
+    "backend/tests/test_collateral.py"
    ]
   },
   {

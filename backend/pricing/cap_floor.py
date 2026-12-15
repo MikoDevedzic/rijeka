@@ -657,7 +657,8 @@ def _price_strip_core(
     off the curve from the period's start, and the curve's discount factor is one for every date up to the valuation
     date, so a period under way would be given a rate as if nothing had accrued in it. `shift` moves only the part
     of the rate the curve still projects, and the strip's sensitivity to rates is read with it: a basis point on the
-    curve moves a period two-thirds elapsed by about a third of a basis point, and a period that has fixed by none.
+    curve moves a period two-thirds elapsed, whose elapsed part has its fixing, by about a third of a basis point, and a
+    period that has fixed by none.
     """
     # Parse direction from the JSONB object
     if not isinstance(strike_schedule_obj, dict):

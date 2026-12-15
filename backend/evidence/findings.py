@@ -39,6 +39,8 @@ def _measure_cap_option_time() -> list[dict]:
     import pricing.cap_floor as cf
     from pricing.cap_floor import price_cap, price_floor
     from tests.reference import refmarket as T
+    import QuantLib as ql
+    day = ql.Settings.instance().evaluationDate            # the reference market sets QuantLib's date for the process: put it back
     T.set_eval(T.VAL)
     curve = T.rijeka_curve()
     now = cf.option_time
@@ -55,6 +57,7 @@ def _measure_cap_option_time() -> list[dict]:
             rows.append({"case": f"{name}, on 10,000,000", "was": round(before), "is": round(after), "change_pct": round(100 * (after / before - 1), 2)})
     finally:
         cf.option_time = now
+        ql.Settings.instance().evaluationDate = day
     return rows
 
 

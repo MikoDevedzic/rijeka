@@ -44,14 +44,16 @@ _TESTS = Path(__file__).resolve().parents[1] / "tests"
 
 
 def files(cell: dict) -> list[str]:
-    """The test files a cell names, as paths in the repository, for the page's links. A name two files share is
-    left out: the link would be a guess."""
+    """The test files a cell names, as paths in the repository, for the page's links. Where two files share a name
+    the one that defines the named test is meant; every named test has a file (tests/test_evidence_coverage.py)."""
     by_name: dict[str, list[Path]] = {}
     for p in _TESTS.rglob("test_*.py"):
         by_name.setdefault(p.name, []).append(p)
     out = []
-    for f, _ in named_tests(cell):
+    for f, fn in named_tests(cell):
         hit = by_name.get(Path(f).name, [])
+        if len(hit) > 1:
+            hit = [p for p in hit if re.search(rf"^\s*def {fn}\b", p.read_text(), re.M)]
         if len(hit) == 1:
             where = "backend/" + hit[0].relative_to(_TESTS.parent).as_posix()
             if where not in out:

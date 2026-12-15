@@ -59,7 +59,6 @@
 .ev-signed { color: var(--text-hi); }
 .ev-rownote { display: block; color: var(--text-dim); margin-top: 2px; }
 .ev-meta { font-family: var(--mono); font-size: 11px; color: var(--text-mute); letter-spacing: .04em; overflow-wrap: anywhere; }
-.ev-meta a { color: var(--accent); text-decoration: none; }
 .ev-more { align-self: flex-start; cursor: pointer; }
 .ev-table { border-collapse: collapse; width: 100%; }
 .ev-table th { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: var(--text-mute); text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border-hi); font-weight: 500; white-space: nowrap; }
@@ -79,7 +78,9 @@
 .open-page .legal-head nav a { white-space: nowrap; }
 .ev-m { display: none; }
 .ev-files { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 10px 0 0; }
-.ev-files a, .ev .doc-foot a { color: var(--accent); text-decoration: none; }
+/* a link inside a card or a cell is a link as the methodology's text has them; the footer's are the legal pages' */
+.ev-files a, .ev .ev-meta a { color: var(--blue); text-decoration: none; }
+.ev .doc-foot a { color: var(--accent); text-decoration: none; }
 .ev-files a:hover, .ev-meta a:hover, .ev .doc-foot a:hover { text-decoration: underline; }
 .ev-finding { margin: 22px 0 4px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--border-hi); border-radius: 3px; display: flex; flex-direction: column; gap: 12px; }
 .ev-finding h2 { margin: 0; font-size: 16px; }
@@ -109,10 +110,13 @@
   .ev-matrix td { display: block; min-width: 0; }
   .ev-cell { min-height: 44px; padding: 0; justify-content: center; border-left-width: 1px; border-top-width: 3px; }
   .ev-cell.benchmarked { border-top-color: var(--text-hi); }
-  .ev-cell.replicated { border-top-color: var(--text-mute); }
-  .ev-cell.by-hand { border-top-color: var(--amber); }
+  /* told apart without colour: a thick edge is an independent implementation, a thin one a workbook, a dotted one a
+     hand calculation, a dashed box nothing */
+  .ev-cell.replicated { border-top-color: var(--text-mute); border-top-width: 1px; }
+  .ev-cell.by-hand { border-top-color: var(--amber); border-top-style: dotted; }
+  .ev-kind.benchmarked { border-left-width: 3px; } .ev-kind.replicated { border-left-width: 1px; } .ev-kind.by-hand { border-left-style: dotted; }
   .ev-word, .ev-dot { display: none; }
-  .ev-m { display: block; font-size: 10px; letter-spacing: 0; }
+  .ev-m { display: block; font-size: 11px; letter-spacing: 0; }
   .ev-detail, .ev-finding { padding: 14px 12px; }
   .ev-table thead { display: none; }
   .ev-table, .ev-table tbody { display: block; }
@@ -121,5 +125,5 @@
   .ev-table td:first-child { min-width: 0; grid-column: 1 / -1; color: var(--text-hi); }
   .ev-table:not(.ev-was) td:nth-child(2) { grid-column: 1 / -1; }
   .ev-table .r { text-align: left; white-space: normal; }
-  .ev-table td[data-label]::before { content: attr(data-label) " "; font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--text-mute); }
+  .ev-table td[data-label]::before { content: attr(data-label) " "; font-family: var(--mono); font-size: 11px; letter-spacing: .1em; color: var(--text-mute); }
 }

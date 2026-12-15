@@ -1,7 +1,8 @@
 // EVIDENCE: what stands behind each figure, by product and by measure, and the cards that state a claim with its
 // level of evidence. The data is written by the backend (python -m scripts.build_evidence) from evidence/cards.py
 // and evidence/coverage.json and committed beside this page: the hosted API does not run the checks.
-// The page is open to everyone, with no account (App.jsx): it reads no API, and what it shows is in the repository.
+// The page is open to everyone, with no account (App.jsx): its content comes from no API, and what it shows is in the
+// repository.
 import { useRef, useState } from 'react'
 import '../Docs.css'
 import './Evidence.css'

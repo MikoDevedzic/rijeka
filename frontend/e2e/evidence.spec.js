@@ -59,6 +59,12 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   await app.screenshot({ path: 'e2e/.out/shots/evidence-not-covered.png' })
 
   await expectNoHorizontalOverflow(app.locator('.ev'), 'the evidence page')
+  // signed in on a phone: the page keeps its own bar, the app's bottom bar is not laid over it, and the bar fits a narrow phone
+  await app.setViewportSize({ width: 320, height: 700 })
+  await expect(app.getByRole('link', { name: 'THE DESK', exact: true })).toHaveAttribute('href', '/command-center')
+  await expect(app.locator('.ph-nav')).toHaveCount(0)
+  expect(await app.locator('.legal-head').evaluate(e => e.scrollWidth - e.clientWidth), 'the bar fits 320').toBeLessThanOrEqual(1)
+  await expect(app.locator('.ev .doc-foot')).toBeVisible()
   expectClean(problems)
 })
 

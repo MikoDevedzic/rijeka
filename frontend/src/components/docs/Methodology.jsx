@@ -8,7 +8,7 @@
 // The HTML in that file is ours, made at build time from our own source; nothing a user typed is ever in it.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { guestStopsHere } from '../../store/useGuestStore'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import 'katex/dist/katex.min.css'
 import { getSessionMaybe } from '../../lib/session'
 import ValidationLog from './ValidationLog'
@@ -172,7 +172,7 @@ export default function Methodology() {
         <span className="mr-name">METHODOLOGY</span>
         {doc && <span className="mr-tag" data-testid="mr-version">v{doc.version}</span>}
         <span className="mr-sp" />
-        <a className="mr-btn" href="/evidence" data-testid="mr-evidence-page">WHAT CHECKS EACH FIGURE</a>
+        <Link className="mr-btn" to="/evidence" data-testid="mr-evidence-page">WHAT CHECKS EACH FIGURE</Link>
         <a className="mr-btn" href={PDF} target="_blank" rel="noopener noreferrer">OPEN PDF ↗</a>
         <a className="mr-btn" href={`${GITHUB}/docs/methodology/rijeka_methodology.tex`} target="_blank" rel="noopener noreferrer">LATEX SOURCE ↗</a>
       </header>

@@ -12,8 +12,8 @@ methodology document carries its own version (v1.53). Commits on `main` are the 
   says what it does not cover. Eleven cells are not covered and are shown as such. Eight cards each state one
   claim, the level of its evidence (two are machine-checked proofs in Lean), the run of its check with every
   measurement, where each tolerance comes from, and what the card does not show.
-- **Open to everyone.** No account and no API: the page reads one file built from the code and committed with
-  it. It is linked from the methodology. On a phone nothing is pushed sideways.
+- **Open to everyone.** No account, and no API for its content: the page reads one file built from the code and
+  committed with it. It is linked from the methodology. On a phone nothing is pushed sideways.
 - **What the work found** is at the top of the page: the cap's option time, with the four reference cases as
   they were and as they are (below).
 - Journeys: `e2e/evidence.spec.js`, signed in and as a visitor with no account at a phone's width.

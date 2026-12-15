@@ -147,7 +147,8 @@ function AdminOnly({ children }) {
   return children
 }
 
-// A page anyone may read with no account: it calls no API and shows what is in the repository. Its bar says where
+// A page anyone may read with no account: its content is a file of the app's and what it shows is in the repository
+// (the app's own count of a page viewed is the one call made). Its bar says where
 // the desk is: a visitor's way in, or the way back for someone who is signed in.
 function OpenPage({ children }) {
   const { session } = useAuthStore()
@@ -157,7 +158,7 @@ function OpenPage({ children }) {
       <header className="legal-head">
         <Link to={inside ? '/command-center' : '/login'} className="legal-brand">RIJEKA</Link>
         <nav>
-          <Link to={inside ? '/command-center' : '/login'}>{inside ? 'BACK TO THE DESK' : 'TRY THE DESK'}</Link>
+          <Link to={inside ? '/command-center' : '/login'}>{inside ? 'THE DESK' : 'TRY THE DESK'}</Link>
           <a href="/methodology/rijeka_methodology.pdf" target="_blank" rel="noopener noreferrer">METHODOLOGY</a>
           <a className="wide-only" href="https://github.com/MikoDevedzic/rijeka" target="_blank" rel="noopener noreferrer">GITHUB</a>
         </nav>

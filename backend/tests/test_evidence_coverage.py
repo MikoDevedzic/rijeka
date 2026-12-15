@@ -146,4 +146,8 @@ def test_what_the_work_found_is_measured_and_the_page_holds_what_is_measured_now
     root = BACKEND.parent
     named = [f for group in (held["cells"], held["cards"], held["findings"]) for x in group for f in x["files"]]
     assert len(named) > 100 and [f for f in named if not (root / f).is_file()] == []
+    # every test a cell names has its file among the cell's links
+    for cell in C.matrix()["cells"]:
+        linked = {Path(f).name for f in C.files(cell)}
+        assert {Path(f).name for f, _ in C.named_tests(cell)} <= linked, (cell["product"], cell["measure"])
     assert "Devedzic" not in OUT.read_text()                           # the page is public: the role, not a name
