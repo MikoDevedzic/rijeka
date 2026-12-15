@@ -5,7 +5,8 @@ methodology document carries its own version (v1.52). Commits on `main` are the 
 
 ## 0.68.1 · 15 December 2026
 
-**New York's business days are Fedwire's: the Friday before a holiday on a Saturday is a business day.**
+**New York's business days are Fedwire's: the Friday before a holiday on a Saturday is a business day. A dollar
+leg's fixing dates are counted on the days SOFR is published.**
 
 - **What changed.** New York's calendar was the US federal holiday list as observed, which closes the Friday before
   a holiday that falls on a Saturday. The Federal Reserve's holiday schedule (the Board's K.8 release) keeps the
@@ -13,8 +14,8 @@ methodology document carries its own version (v1.52). Commits on `main` are the 
   holds the federal holidays on their own weekdays and the Monday after one on a Sunday, and not that Friday.
 - **Which days.** 28 Fridays from 2026 to 2061. The next are 18 June 2027, 24 and 31 December 2027 and
   10 November 2028, the dates the schedule itself names.
-- **What moves.** A date that fell on one of them, on any product that counts New York's days: a swap's payment,
-  accrual or fixing date, a spot or value date of a dollar pair, a digital asset's dollar settlement, the spot date
+- **What moves.** A date that fell on one of them, on any product that counts New York's days: a swap's payment
+  or accrual date, a spot or value date of a dollar pair, a digital asset's dollar settlement, the spot date
   the dollar curve's quotes start from, and the same dates in the currencies that have no calendar of their own
   here and count New York's (Singapore dollar, Swedish krona, Norwegian krone, New Zealand dollar, Hong Kong
   dollar, Mexican peso). It was put on the Monday after (or, at a month's end, the Thursday before) and now stays
@@ -34,12 +35,26 @@ methodology document carries its own version (v1.52). Commits on `main` are the 
   (`tests/reference/test_ref_schedules.py`); the Fridays and Mondays the schedule names, the 28 counted from the
   holidays' own dates, the signed record's bytes under both calendars, and the size of the move
   (`tests/test_new_york_calendar.py`). Methodology v1.52.
-- **Not done, and wider than it was.** A floating period's fixing date is counted on the leg's calendar, and the
-  reset ladder's days on the currency's, not on the days SOFR is published, which are the US government securities
-  market's. The two already differed on Good Friday. They now differ also on 17 of the 28 Fridays, which that
-  market takes and Fedwire does not (18 June and 24 December 2027 are the next), where the old list happened to
-  agree with it: a fixing date can be shown on a day with no SOFR. No value reads that date (a realised rate is
-  looked up from the period's start). The other six centres are unchanged.
+- **Fixing dates on the days SOFR is published.** A floating period's fixing date was counted on the leg's
+  calendar. SOFR is published on US government securities business days, which are not New York's: that market
+  takes Good Friday, and the Friday before Juneteenth, Independence Day or Christmas on a Saturday (17 of the 28
+  Fridays above), and Fedwire takes none of them. The old list agreed with it on those 17 by accident, so the
+  change above alone would have put a fixing date on a day with no SOFR, as Good Friday already did. A leg
+  projected on SOFR, and a dollar leg that names no index, now counts its fixing dates, two business days before
+  each period, on SOFR's own days, whatever calendar its payments roll on; the reset ladder lists a SOFR reset on
+  those days only (over Easter the Thursday's fixing counts for four days, and Good Friday is not listed).
+- **What that moves.** The fixing date shown on a cashflow and in the schedule preview, and the day a reset is
+  listed on. No value: a realised rate is looked up from the period's start, and the ladder's total is the same.
+  On a ten-year quarterly swap from 22 December 2026, two fixing dates move, each from Friday 18 June to Thursday
+  17 June; its price is the same to the cent.
+- **Checked by** QuantLib's SOFR calendar, every weekday holiday from 2026 to the end of 2061, none missing and none
+  extra, and the fixing date counted back from every calendar day of those years, none differing
+  (`tests/reference/test_ref_calendars.py`); the days, the leg's rule, the swap and the ladder
+  (`tests/test_fixing_calendar.py`).
+- **Not done.** The other currencies' fixing dates are counted on the leg's calendar, as before: their overnight
+  rates are published on their own centre's days, which is the leg's calendar unless the leg names another centre
+  or joins two. The securities market's days are a rule read from its past recommendations, which are made a year
+  or two ahead; an early close is not held. The other six centres are unchanged.
 
 ## 0.68.0 · 8 December 2026
 

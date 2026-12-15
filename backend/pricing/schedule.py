@@ -203,6 +203,7 @@ def generate_schedule(
     calendar:           Optional[str] = None,
     accrual_bdc:        Optional[str] = None,
     roll_convention:    Optional[str] = None,
+    fixing_calendar:    Optional[str] = None,
 ) -> List[CouponPeriod]:
     """
     Generate a list of CouponPeriod objects for a leg.
@@ -213,13 +214,16 @@ def generate_schedule(
         effective and the maturity date with them, as QuantLib's Schedule does) is moved to a business day
         of the leg's calendar and the accrual is counted between the moved dates.
       - payment_date applies BDC + lag to the unadjusted period end.
-      - fixing_date for float legs = 2 business days before period_start.
+      - fixing_date for float legs = 2 business days before period_start, counted on fixing_calendar: the days
+        the index is published (pricing.calendars.leg_fixing_calendar; SOFR's are not New York's). Left out,
+        the leg's calendar.
     """
     freq_upper = (frequency or "QUARTERLY").upper().replace("-", "_").replace(" ", "_")
     # Business days for the payment adjustment, the payment lag and the fixing date. Until 2026-11 the
     # adjustment always used New York and the lag and fixing date counted weekdays only, so a lag across
     # Thanksgiving, or a EUR leg on a TARGET holiday, paid on a holiday. Callers pass the leg's calendar.
     cal = calendar or "NEW_YORK"
+    fix_cal = fixing_calendar or cal
     accr = normalise_accrual_bdc(accrual_bdc)
     roll = normalise_roll(roll_convention)
     adj = (lambda d: d) if accr == "UNADJUSTED" else (lambda d: apply_bdc(d, accr, cal))
@@ -234,7 +238,7 @@ def generate_schedule(
         if accr != "UNADJUSTED" and adj(start) >= adj(end) and start < end:
             raise ScheduleError(_NO_PERIOD)
         start, end = adj(start), adj(end)
-        fix   = _fixing_date(start, cal) if is_float else None
+        fix   = _fixing_date(start, fix_cal) if is_float else None
         return [CouponPeriod(
             period_start=start,
             period_end=end,
@@ -315,7 +319,7 @@ def generate_schedule(
         s, e = adj(s), adj(e)
         if s >= e:                          # an odd period of a day or two that the adjustment closes
             continue
-        fix = _fixing_date(s, cal) if is_float else None
+        fix = _fixing_date(s, fix_cal) if is_float else None
         periods.append(CouponPeriod(
             period_start=s,
             period_end=e,
@@ -342,5 +346,5 @@ def _add_lag(d: date, lag: int, calendar: str = "NEW_YORK") -> date:
 
 
 def _fixing_date(period_start: date, calendar: str = "NEW_YORK") -> date:
-    """2 business days before period_start on the leg's calendar."""
+    """2 business days before period_start on the calendar the index is published on (else the leg's)."""
     return _cal_add_bd(period_start, -2, calendar)

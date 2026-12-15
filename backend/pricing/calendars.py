@@ -42,6 +42,14 @@ def _load(calendar: str, year: int) -> Set[date]:
             # Until 0.68.1 the federal list was read as observed, which closes that Friday (18 June 2027, 24 and
             # 31 December 2027: 28 Fridays from 2026 to 2061) and moved a payment off a day the cash moves on.
             hols = {d for d, n in _holidays.US(years=year).items() if not _friday_for_a_saturday(d, n)}
+        elif cal == US_GOVT_SECURITIES:
+            # The days SOFR is not published: the US government securities market's full closes. The federal list as
+            # observed (a holiday on a Saturday taken on the Friday before, which Fedwire does not), but not that
+            # Friday for New Year's Day or Veterans Day, and Good Friday, which is no federal holiday. A rule read
+            # from the market's past recommendations, which are made a year or two ahead and can depart from it.
+            hols = {d for d, n in _holidays.US(years=year).items()
+                    if not (_friday_for_a_saturday(d, n) and any(w in str(n) for w in ("New Year", "Veterans")))}
+            hols.add(easter_sunday(year) - timedelta(days=2))
         elif cal == 'TARGET':
             hols = set(target_holidays(year))
         elif cal == 'TORONTO':
@@ -171,6 +179,26 @@ def ccy_to_calendar(ccy: str) -> str:
 
 KNOWN = {"NEW_YORK", "LONDON", "TARGET", "TOKYO", "ZURICH", "SYDNEY", "TORONTO"}
 
+# The days a rate is published, where they are not its currency's centre's: SOFR on US government securities
+# business days. Not a centre a leg can name for its payments (it is not in KNOWN); a fixing date is counted on it.
+US_GOVT_SECURITIES = "US_GOVT_SECURITIES"
+PUBLICATION_CALENDAR = {"USD_SOFR": US_GOVT_SECURITIES}
+
+
+def index_calendar(index, currency=None, otherwise=None) -> str:
+    """The calendar an index fixes on: its publication calendar where one is held here (SOFR's), else `otherwise`
+    (a leg's own calendar), else its currency's. A dollar leg that names no index is taken to fix on SOFR."""
+    name = str(index or "").strip().upper()
+    if not name and str(currency or "").strip().upper() == "USD":
+        name = "USD_SOFR"
+    return PUBLICATION_CALENDAR.get(name) or otherwise or ccy_to_calendar(currency or "USD")
+
+
+def leg_fixing_calendar(leg: dict) -> str:
+    """The calendar a floating leg's fixing dates are counted on: its index's publication calendar (the curve it is
+    projected on names the index; a dollar leg that names none fixes on SOFR), else the leg's own."""
+    return index_calendar(leg.get("forecast_curve_id"), leg.get("currency"), leg_calendar(leg))
+
 
 def leg_calendar(leg: dict) -> str:
     """The calendar a leg's dates roll on: its payment_calendar when it names known calendars
@@ -186,7 +214,7 @@ def leg_calendar(leg: dict) -> str:
 # ── joint calendars and the names of their days (pricing/tenor_dates.py) ──────────────────────────
 
 LABEL = {"NEW_YORK": "New York", "LONDON": "London", "TARGET": "TARGET", "TOKYO": "Tokyo",
-         "ZURICH": "Zurich", "SYDNEY": "Sydney", "TORONTO": "Toronto"}
+         "ZURICH": "Zurich", "SYDNEY": "Sydney", "TORONTO": "Toronto", "US_GOVT_SECURITIES": "US government securities"}
 _NAMED_CACHE: dict = {}
 
 
@@ -227,9 +255,11 @@ def _named(calendar: str, year: int) -> dict:
         elif cal == "TORONTO":
             out = dict(toronto_holidays(year))
         elif _HAS_HOLIDAYS:
-            cls, sub = SUBDIV.get(cal, ("US" if cal == "NEW_YORK" else None, None))
+            cls, sub = SUBDIV.get(cal, ("US" if cal in ("NEW_YORK", US_GOVT_SECURITIES) else None, None))
             if cls:
                 out = {d: str(n) for d, n in getattr(_holidays, cls)(years=year, subdiv=sub, language="en_US").items()}
+            if cal == US_GOVT_SECURITIES:
+                out[easter_sunday(year) - timedelta(days=2)] = "Good Friday"
             if cal == "TOKYO":
                 out.update({date(year, 1, 2): "New Year Holiday", date(year, 1, 3): "New Year Holiday", date(year, 12, 31): "New Year's Eve"})
             if cal == "ZURICH":

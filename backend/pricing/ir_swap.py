@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Dict, Any
 
 from pricing.schedule import generate_schedule, schedule_terms, CouponPeriod
-from pricing.calendars import leg_calendar
+from pricing.calendars import leg_calendar, leg_fixing_calendar
 from pricing.curve import Curve
 from pricing.day_count import dcf as calc_dcf
 
@@ -383,6 +383,7 @@ def price_leg(
         payment_lag=payment_lag, stub_type=stub_type,
         first_period_start=fps, last_period_end=lpe,
         is_float=is_float, calendar=leg_calendar(leg),
+        fixing_calendar=leg_fixing_calendar(leg) if is_float else None,
         **schedule_terms(leg),
     )
 

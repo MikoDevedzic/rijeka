@@ -36,7 +36,7 @@ from datetime import date, timedelta
 from typing import Any, Callable, Optional
 
 from pnl.explain import LIVE
-from pricing.calendars import ccy_to_calendar, is_business_day
+from pricing.calendars import index_calendar, is_business_day
 
 log = logging.getLogger("rijeka.risk")
 HORIZON_DAYS = 92                 # calendar days of resets listed day by day: a quarter, the longest period most swaps have
@@ -119,7 +119,8 @@ def trade_resets(priced_legs: list[dict], legs: dict[str, dict], default_index: 
             continue
         meta = legs.get(str(pl.get("leg_id"))) or {}
         index = str(meta.get("forecast_curve_id") or default_index or "").upper()
-        cal = ccy_to_calendar(str(pl.get("currency") or meta.get("currency") or "USD"))      # the index's days, not the payment calendar's
+        # the days the index is published (SOFR: US government securities business days), not the payment calendar's
+        cal = index_calendar(index, str(pl.get("currency") or meta.get("currency") or "USD"))
         lev = _number(meta.get("leverage"), 1.0) if meta.get("leverage") is not None else 1.0
         for cf in pl.get("cashflows") or []:
             if str(cf.get("cashflow_type") or "COUPON").upper() != "COUPON":

@@ -26,6 +26,8 @@ QL_CALENDARS = {
     "SYDNEY": ql.Australia(),
     "TORONTO": ql.Canada(),
     "TOKYO": ql.Japan(),
+    # not a centre a leg names: the days SOFR is published, on which a dollar leg's fixing dates are counted (0.68.1)
+    "US_GOVT_SECURITIES": ql.UnitedStates(ql.UnitedStates.SOFR),
 }
 
 
@@ -88,22 +90,36 @@ def test_joined_calendars_against_quantlib():
         assert len(holidays_between(name, START, END)) > max(len(holidays_between(p, START, END)) for p in parts), name
 
 
-def test_the_fridays_sofr_is_not_published_on():
-    """A stated limit, counted (0.68.1): a floating period's fixing date is counted on the leg's calendar. Of the 28
-    Fridays New York now keeps open, the US government securities market, whose days SOFR is published on, takes 17
-    (QuantLib's SOFR calendar), and it takes every Good Friday, which New York does not."""
+def test_sofr_fixing_dates_against_quantlib_from_every_day_to_2061():
+    """A dollar leg's fixing date is two business days before the period's start on the days SOFR is published (0.68.1;
+    until then on the leg's calendar). From every calendar day of 2026 to 2061 as a period's start, the engine's date
+    is the one QuantLib's SOFR calendar counts back to; and none is a Good Friday or one of the 17 Fridays the US
+    government securities market takes and Fedwire does not, which New York's own calendar would have given."""
     from datetime import timedelta
 
-    from pricing.calendars import easter_sunday, is_business_day
+    from pricing.calendars import easter_sunday, is_business_day, leg_fixing_calendar
+    from pricing.schedule import _fixing_date
 
-    settlement, sofr = ql.UnitedStates(ql.UnitedStates.Settlement), ql.UnitedStates(ql.UnitedStates.SOFR)
-    fridays, d = [], date(2026, 1, 1)
-    while d <= date(2061, 12, 31):
+    cal = leg_fixing_calendar({"currency": "USD", "forecast_curve_id": "USD_SOFR", "payment_calendar": "NEW_YORK+LONDON"})
+    assert cal == "US_GOVT_SECURITIES"
+    sofr, settlement = ql.UnitedStates(ql.UnitedStates.SOFR), ql.UnitedStates(ql.UnitedStates.Settlement)
+    differ, on_new_york, d = [], set(), START
+    while d <= END:
+        ours = _fixing_date(d, cal)
+        if ours != pd_(sofr.advance(qd(d), -2, ql.Days)):
+            differ.append(d)
+        on_new_york.add(_fixing_date(d, "NEW_YORK"))
+        assert not sofr.isHoliday(qd(ours)), (d, ours)
+        d += timedelta(days=1)
+    assert differ == []
+
+    fridays, d = [], START
+    while d <= END:
         if d.weekday() == 4 and settlement.isHoliday(qd(d)) and is_business_day(d, "NEW_YORK"):
             fridays.append(d)
         d += timedelta(days=1)
-    assert len(fridays) == 28
-    closed = [d for d in fridays if sofr.isHoliday(qd(d))]
-    assert len(closed) == 17 and closed[:3] == [date(2026, 7, 3), date(2027, 6, 18), date(2027, 12, 24)]
+    closed = [f for f in fridays if sofr.isHoliday(qd(f))]
+    assert len(fridays) == 28 and len(closed) == 17 and closed[:3] == [date(2026, 7, 3), date(2027, 6, 18), date(2027, 12, 24)]
     good_fridays = [easter_sunday(y) - timedelta(days=2) for y in range(2026, 2062)]
-    assert all(is_business_day(g, "NEW_YORK") and sofr.isHoliday(qd(g)) for g in good_fridays)
+    # what the leg's calendar gave: a fixing date on those days, each of them a day with no SOFR
+    assert all(f in on_new_york and sofr.isHoliday(qd(f)) for f in closed + good_fridays)
