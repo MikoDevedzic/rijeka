@@ -29,6 +29,19 @@ period, where it was the middle.**
   last fixing is allowed for (0.02% to 0.07% of premium; `tests/reference/test_ref_options.py`). The option time
   against the integral it stands for (`tests/test_evidence_cards.py`). The cap, floor and collar workbooks carry
   the new formula in their cells. Methodology v1.53.
+- **Also mended: a booked cap whose period is under way.** The strip read each period's forward off the curve
+  from the period's start. The curve's discount factor is one for every date up to the valuation date, so a
+  period that had started was given a rate as if nothing had accrued in it: two months into a quarter, about a
+  third of the rate. The caplet is now on the rate the floating leg itself projects for the period, what has
+  fixed compounded with the forward over what is left. On a three-year 3.60% cap on ten million, two months into
+  its first period on a flat 4% curve, the first caplet was worth nothing and is worth 8,958; the cap 155,488
+  and now 164,446. A ticket being priced starts at spot and was not affected; a booked cap, floor or collar
+  was, from the day its first period began (`tests/test_leverage.py`).
+- **The first pricing after this ships** moves every booked cap, floor and collar by both changes at once, and
+  a day's P&L will show the step: it is this change, not the market.
+- **The methodology's account of cap volatility is corrected.** It said caplet volatilities were stripped and
+  a smile model fitted; the engine prices every caplet of a cap at the cap's one flat volatility, and the text
+  now says so. It also named two modules that do not exist.
 - **Not done.** The straight line is a model of how the volatility falls, not a measurement. The hosted demo's
   volatilities are made up; a desk's own quote comes with the convention it was quoted in.
 

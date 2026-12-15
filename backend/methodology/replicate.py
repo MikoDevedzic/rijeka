@@ -478,7 +478,7 @@ def _cap_like_workbook(mkt: Market, kind: str):
         f"(typed, so the replication does not depend on the cap surface).",
         "The periods are those of the leg the ticket books, and the value is the one the ticket shows and the booked trade carries: "
         "accruals between unadjusted dates, each paid two business days after its period ends (modified following, New York).",
-        formula + "T = time from the valuation date to the middle of the accrual period on ACT/365F (SOFR fixes in arrears over the period).",
+        formula + "T = time from the valuation date to the period's start plus a third of the period, on ACT/365F (SOFR compounds through the period, and its volatility is taken to fall in a straight line to the period's end).",
         "Side: the figures are the holder's. Set the yellow Side to −1 for the party that wrote the option: every figure of a written option is the holder's with its sign changed, "
         "which is how the ticket shows a SELL.",
         f"Rijeka NPV: {npv:,.2f} over {n} periods.",
@@ -533,7 +533,7 @@ def _cap_like_workbook(mkt: Market, kind: str):
         terms.append(("FLOOR STRIKE", f"{name}!H3", "0.000000%", "typed"))
     W.ticket(wb, "TERMS", terms + [("NORMAL VOL", f"{name}!B3", "0.0", "bp, typed")])
     rows = [("τ", "YEARFRAC(start, end, ACT/360)", f"{name}!D{r0}", "the first period", "0.000000"),
-            ("T", "time to the middle of the accrual period, ACT/365F", f"{name}!E{r0}", "SOFR fixes in arrears over the period", "0.000000"),
+            ("T", "time to the period's start plus a third of the period, ACT/365F", f"{name}!E{r0}", "SOFR fixes in arrears over the period", "0.000000"),
             ("F", "(DF(start)/DF(end) − 1)/τ", f"{name}!I{r0}", "", "0.0000%"), ("d", "(F − K)/(σ√T)", f"{name}!J{r0}", "", "0.000000")]
     if kind == "FLOOR":
         rows += [("floorlet", "N·τ·DF(pays)·[(K − F)·N(−d) + σ√T·n(d)]", f"{name}!K{r0}", "Bachelier put, paid two business days after the period", "#,##0.00"), ("floor", "Σ floorlets", f"{name}!E1", "", "#,##0.00")]

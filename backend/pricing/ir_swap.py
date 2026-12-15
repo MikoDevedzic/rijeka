@@ -504,6 +504,10 @@ def price_leg(
                     cashflow_type=cf_type,
                 ))
 
+        # the option is on the rate the leg itself projects: a period under way keeps what has fixed in it
+        _strip_fc = forecast_curve or discount_curve
+        _strip_forward = lambda p: _project_float_rate(_strip_fc, p, float(p.dcf), valuation_date, day_count, fixings, fixing_lookup, leg)
+
         for opt in embedded_opts:
             opt_type  = str(opt.get("type", "")).upper()
             direction_opt = str(opt.get("direction", "")).upper()
@@ -540,6 +544,7 @@ def price_leg(
                     valuation_date=valuation_date,
                     surface_rows=vol_surface_rows,
                     swap_tenor_y=swap_tenor_y,
+                    forward_of=_strip_forward,
                     **_vol_terms,
                 )
                 option_strips.append((opt_type, strip))
@@ -563,6 +568,7 @@ def price_leg(
                     valuation_date=valuation_date,
                     surface_rows=vol_surface_rows,
                     swap_tenor_y=swap_tenor_y,
+                    forward_of=_strip_forward,
                     **_vol_terms,
                 )
                 option_strips.append((opt_type, strip))

@@ -641,6 +641,7 @@ def _price_strip_core(
     vol_override_bp,
     vol_shift_bp=0.0,
     vol_atm_forward=None,
+    forward_of=None,
 ):
     """
     Shared core for caplet and floorlet strip pricing.
@@ -650,6 +651,11 @@ def _price_strip_core(
     vol each period is priced at, read or handed in; `vol_atm_forward` is the at-the-money forward the strike's place
     on the surface is read at (the unmoved curve's), so a moved curve does not move the trade along the smile.
     Neither set is the strip as it always was.
+
+    `forward_of(period)` is the period's rate as the floating leg projects it (pricing/ir_swap.py), which knows a
+    period under way: what has fixed, compounded with the forward over what is left. Without it the forward is read
+    off the curve from the period's start, and the curve's discount factor is one for every date up to the valuation
+    date, so a period under way would be given a rate as if nothing had accrued in it.
     """
     # Parse direction from the JSONB object
     if not isinstance(strike_schedule_obj, dict):
@@ -673,6 +679,8 @@ def _price_strip_core(
         df_e = forecast_curve.df(p.period_end)
         tau  = float(p.dcf)
         fwd  = (df_s / df_e - 1.0) / tau if tau > 0 and df_e > 1e-10 else 0.0
+        if forward_of is not None:
+            fwd = float(forward_of(p))
         K    = _resolve_strike_at(strike_entries, p.period_start, default_strike)
         N    = _resolve_notional_at(notional_schedule, p.period_start, default_notional)
         fwds.append(fwd)
@@ -795,6 +803,7 @@ def price_caplet_strip_over_periods(
     vol_override_bp=None,
     vol_shift_bp=0.0,
     vol_atm_forward=None,
+    forward_of=None,
 ):
     """Price a strip of Bachelier call caplets aligned to swap periods.
     Returns StripResult with SIGNED npv (direction from strike_schedule_obj)."""
@@ -806,7 +815,7 @@ def price_caplet_strip_over_periods(
         surface_rows=surface_rows, swap_tenor_y=swap_tenor_y,
         is_floor=False, fallback_vol_bp=fallback_vol_bp,
         vol_override_bp=vol_override_bp,
-        vol_shift_bp=vol_shift_bp, vol_atm_forward=vol_atm_forward,
+        vol_shift_bp=vol_shift_bp, vol_atm_forward=vol_atm_forward, forward_of=forward_of,
     )
 
 
@@ -825,6 +834,7 @@ def price_floorlet_strip_over_periods(
     vol_override_bp=None,
     vol_shift_bp=0.0,
     vol_atm_forward=None,
+    forward_of=None,
 ):
     """Price a strip of Bachelier put floorlets aligned to swap periods.
     The vol is read at the strike's signed distance from the money, where a cap at that strike is (lookup_cap_vol).
@@ -837,5 +847,5 @@ def price_floorlet_strip_over_periods(
         surface_rows=surface_rows, swap_tenor_y=swap_tenor_y,
         is_floor=True, fallback_vol_bp=fallback_vol_bp,
         vol_override_bp=vol_override_bp,
-        vol_shift_bp=vol_shift_bp, vol_atm_forward=vol_atm_forward,
+        vol_shift_bp=vol_shift_bp, vol_atm_forward=vol_atm_forward, forward_of=forward_of,
     )

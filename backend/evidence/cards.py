@@ -1,5 +1,6 @@
-"""The cards. Written by hand, reviewed like code, and holding no number: every figure a card shows comes from
-running its check (evidence/run.py).
+"""The cards. Written by hand and reviewed like code. Every figure in a card's table of measurements comes from
+running its check (evidence/run.py); a basis also says, in words and dated, what was measured when its tolerance was
+set, and those words are the record of that day and are not run again.
 
 A tolerance is set by a rule, and the rule, what was measured to apply it and a source are on the card
 (`basis`). `tolerances_signed` records that the project's owner accepted them; a card whose tolerances are not
@@ -108,9 +109,10 @@ CARDS: tuple[Card, ...] = (
                 _same_formula("On 15 December 2026 the largest differences were 4.4e-6% of premium against 0.001%, and 6e-8% against "
                               "1e-6% for a booked trade: each tolerance is ten to some hundreds of times the noise.",
                               "NPV, replica", "NPV through the swap pricer, replica", "option value on the leg (option_pv), replica"),
-                Basis(rule="Against QuantLib's own pricer of a cap on the compounded rate, which uses the same formula between the "
-                           "period's first and last fixing dates: the engine's value less the formula's difference between the two "
-                           "ends is the same formula on the same inputs, and is held to the tolerance of a value.",
+                Basis(rule="Against QuantLib's own pricer of a cap on the compounded rate. The row shows that pricer is the Bachelier "
+                           "formula at a third of the period between its first and last fixing dates, to the tolerance of a value. "
+                           "That the engine uses the same time between the period's start and end rests on the rows above it and on "
+                           "the option time's own test, not on this row.",
                       measured="On 15 December 2026 the largest of the four differences was 1.2e-6% of premium against 0.001%. Before "
                                "the day is allowed for, the engine is 0.02% to 0.07% of premium above QuantLib.",
                       source="P. Lyashenko and F. Mercurio, Looking forward to backward-looking rates, 2019, section 6.3, as cited in "
@@ -192,6 +194,8 @@ CARDS: tuple[Card, ...] = (
             "One swap, one set of parameters, exposure read once a year. The error of a finer grid is not on this card.",
             "Both sides use the same Hull-White model, so the card says the simulation is right for that model, not that the model is right.",
             "No collateral, no netting with other trades, no dependence between exposure and default.",
+            "Forty earlier runs averaged 0.19% and 0.15% below the closed form, which is nearly twice the error of that average: "
+            "a small bias low is possible and is inside the tolerance, not ruled out.",
         ),
     ),
     Card(

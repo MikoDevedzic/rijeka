@@ -236,7 +236,6 @@ def test_caps_and_floors_against_quantlibs_formula_and_its_own_pricer():
     assert len(rec) == 4 and all(m.passed and m.tolerance == 0.001 for m in rec)
     gaps = sorted(m.detail["engine_vs_quantlib_pct"] for m in rec)
     assert 0.01 < gaps[0] and gaps[-1] < 0.08                                   # was 0.75 to 3.21 with the half of the period
-    assert all(abs(m.detail["engine_vs_quantlib_pct"] - m.detail["option_time_difference_pct"]) < 1e-4 for m in rec)
     assert any("0.02% to 0.07%" in t for t in card.does_not_show)
 
 
