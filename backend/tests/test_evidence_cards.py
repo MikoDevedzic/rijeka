@@ -283,29 +283,70 @@ _REPO = pathlib.Path(__file__).resolve().parents[2]
 PROVEN = [c for c in CARDS if c.level is Level.PROVEN]
 
 
-def test_a_proved_card_names_theorems_that_are_in_the_source_and_the_source_has_no_hole():
-    """A card cannot name a theorem the file does not prove, and the file cannot leave a proof open: `sorry` and a
-    declared axiom are how a Lean file states something without proving it. The kernel's own check is `lake build`
-    in proofs/ (the proofs workflow); this test is what the unit suite can see without Lean."""
+def _lean_code(path) -> str:
+    """A Lean file without its comments: block comments, then what follows `--` on a line."""
+    code = _re.sub(r"/-.*?-/", "", path.read_text(), flags=_re.S)
+    return "\n".join(line.split("--")[0] for line in code.splitlines())
+
+
+# How a Lean file states something without proving it, or steps outside the kernel.
+_HOLE = _re.compile(r"\b(sorry\w*|admit|axiom|opaque|native_decide|unsafe|implemented_by|extern)\b")
+
+
+def test_a_proved_card_names_theorems_that_are_in_the_source_and_no_source_has_a_hole():
+    """A card cannot name a theorem the file does not prove, and no file of the project can leave a proof open or
+    declare an axiom. The kernel's own check is `lake build` in proofs/ (the proofs workflow), which alone says a
+    proof is a proof and the statement is the one written; this is what the unit suite can see without Lean."""
+    sources = [f for f in (_REPO / "proofs").rglob("*.lean") if ".lake" not in f.parts]
+    assert sources
+    for f in sources:
+        code = _lean_code(f)
+        assert not _HOLE.search(code), f.name
+        # nothing imported but the library and the project's own files
+        assert all(_re.fullmatch(r"(Mathlib|Rijeka)(\.\w+)*", m) for m in _re.findall(r"^import\s+(\S+)", code, _re.M)), f.name
+    pinned = (_REPO / "proofs" / "lean-toolchain").read_text().strip().split(":v")[-1]
+    assert f'rev = "v{pinned}"' in (_REPO / "proofs" / "lakefile.toml").read_text()
     for card in PROVEN:
-        source = (_REPO / card.proof.source).read_text()
-        code = _re.sub(r"/-.*?-/", "", source, flags=_re.S)
-        code = "\n".join(line.split("--")[0] for line in code.splitlines())
-        assert not _re.search(r"\b(sorry|admit|axiom|native_decide|unsafe)\b", code), card.id
+        code = _lean_code(_REPO / card.proof.source)
         for name in card.proof.theorem.split(","):
             short = name.strip().removeprefix("Rijeka.")
             assert _re.search(rf"^theorem {short}\b", code, _re.M), (card.id, name)
-            assert f"#print axioms Rijeka.{short}" in source, (card.id, name)
-        assert "Lean 4" in card.proof.checker and "Mathlib" in card.proof.checker
+            assert _re.search(rf"^#print axioms Rijeka\.{short}$", code, _re.M), (card.id, name)
+        assert f"Lean {pinned}" in card.proof.checker and f"Mathlib v{pinned}" in card.proof.checker
+
+
+def test_a_hole_in_a_proof_is_seen_in_every_spelling_and_a_comment_is_not_a_theorem():
+    for hole in ("theorem t : 1 = 2 := by sorry", "theorem t : 1 = 2 := sorryAx _", "axiom t : 1 = 2", "theorem t : 1 = 2 := by admit",
+                 "opaque t : 1 = 2", "theorem t : 2 = 2 := by native_decide"):
+        assert _HOLE.search(hole), hole
+    assert not _HOLE.search("theorem t : 1 = 1 := rfl")
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".lean") as f:
+        f.write("/- theorem ghost : 1 = 1 := rfl -/\n-- theorem ghost2 : 1 = 1 := rfl\n-- #print axioms Rijeka.ghost\ntheorem real : 1 = 1 := rfl -- sorry\n")
+        f.flush()
+        code = _lean_code(Path(f.name))
+    assert "ghost" not in code and "theorem real" in code and "sorry" not in code
+
+
+def test_a_proved_card_s_commit_holds_the_proof_as_it_is_now():
+    """Where the repository's history is at hand (not in a shallow checkout), the commit a card names exists and the
+    proof there is the proof here: a card cannot point at a commit of nothing, or at an older proof."""
+    import subprocess
+    for card in PROVEN:
         assert _re.fullmatch(r"[0-9a-f]{40}", card.proof.commit)
-        toolchain = (_REPO / "proofs" / "lean-toolchain").read_text().strip().split(":v")[-1]
-        assert toolchain in card.proof.checker, "the card names another version of the checker than the project pins"
+        there = subprocess.run(["git", "-C", str(_REPO), "show", f"{card.proof.commit}:{card.proof.source}"], capture_output=True, text=True)
+        if there.returncode != 0:
+            pytest.skip("the commit is not in this checkout's history")
+        assert there.stdout == (_REPO / card.proof.source).read_text(), card.id
 
 
 def test_a_proved_card_says_the_proof_is_not_of_the_code_and_carries_the_test_that_ties_them():
     for card in PROVEN:
         assert card.check is not None and "test" in card.proof.bridge.lower()
         assert any("not of the code" in limit for limit in card.does_not_show), card.id
+    limits = " ".join(by_id("floating-leg-telescopes").does_not_show)
+    assert "standard dollar SOFR swap is outside" in limits and "another schedule" in limits
+    assert "PFE" in " ".join(by_id("netting-never-increases-exposure").does_not_show)
 
 
 def test_the_engine_is_held_to_what_is_proved():
@@ -323,6 +364,25 @@ def test_the_floating_leg_check_fails_when_the_leg_is_outside_the_theorem(monkey
     hold: the check must refuse the leg and not report it as agreeing."""
     from evidence import checks
     lagged = checks._float_leg
-    monkeypatch.setattr(checks, "_float_leg", lambda *a: {**lagged(*a), "payment_lag": 2})
-    with pytest.raises(RuntimeError, match="not the one the theorem is about"):
-        checks.floating_leg_telescopes()
+    for outside in ({"payment_lag": 2}, {"spread": 0.001}, {"leverage": 2.0}, {"discount_curve_id": "USD_OTHER"}, {"effective_date": "2026-09-15"}):
+        monkeypatch.setattr(checks, "_float_leg", lambda *a, o=outside: {**lagged(*a), **o})
+        with pytest.raises((RuntimeError, KeyError), match="not the one the theorem is about|USD_OTHER"):
+            checks.floating_leg_telescopes()
+
+
+def test_the_netting_check_fails_when_the_netted_exposure_is_the_larger(monkeypatch):
+    """The check must be one that can fail: an engine that kept the absolute value where it should keep the positive
+    part gives a netted exposure above the sum for these sets, and the measurement is then outside its tolerance."""
+    import numpy as np
+
+    import ccr.exposure as E
+    from evidence import checks
+    real = E.exposures
+    def broken(v, t, csa, **kw):
+        out = dict(real(v, t, csa, **kw))
+        if v[:, 1:].std() > 2.2e5 * np.sqrt(30):               # the summed set alone: its paths are the widest
+            out["ee"] = (np.array(out["ee"]) * 3).tolist()
+        return out
+    monkeypatch.setattr(E, "exposures", broken)
+    m = checks.netting_never_increases_exposure()[0]
+    assert m.difference > m.tolerance and not m.passed

@@ -30,7 +30,9 @@ The levels are different in kind. They are not steps of one ladder, and a higher
 Two cards are `PROVEN` since 15 December 2026. Their proofs are in `proofs/` (Lean 4 with Mathlib; `proofs/README.md`
 says how to check them), compiled by the `proofs` workflow whenever they change. A proof is of the formula: each
 proved card also carries a check that computes the same quantities with the engine, and says in its limits that the
-tie between the two is that test and not the proof. Both theorems are textbook results. What the level adds is that
+tie between the two is that test and not the proof. Each holds only under its own conditions, which the card states: the
+standard dollar SOFR swap, with its two-day payment lag, is outside the floating-leg theorem, and a percentile of
+exposure is outside the netting one. Both theorems are textbook results. What the level adds is that
 the statement is machine-checked and the engine is held to it; it does not make the engine proved.
 
 ## What a card holds
@@ -118,7 +120,7 @@ Eight, on 15 December 2026. None with a check is signed, so none is ready to sho
 | `cva-against-a-strip-of-swaptions` | BENCHMARKED | 2: simulated CVA and DVA of a swap against a strip of QuantLib swaptions | signature, and no standard error on the simulated figures |
 | `rates-follow-one-factor` | MODEL_ASSUMPTION | none | nothing |
 | `floating-leg-telescopes` | PROVEN | 8: four floating legs against the first discount factor less the last, and four swaps at the par rate against nothing, with the engine (largest difference 4e-12 bp of notional) | signature |
-| `netting-never-increases-exposure` | PROVEN | 1: the engine's netted exposure against the sum of three separate ones, at every date of one simulation | signature |
+| `netting-never-increases-exposure` | PROVEN | 1: the engine's netted expected exposure against the sum of three separate ones, at every date of one simulation | signature |
 
 ## What is not decided or not built
 

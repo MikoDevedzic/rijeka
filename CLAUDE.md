@@ -507,3 +507,9 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   tolerance of infinity, a standard error of infinity, a "version" that was any digit, the other forms of a
   barred word, and an honest sentence the rule refused. For every rule that says no, try the empty, the
   not-a-number, the unbounded, the renamed and the near-miss spelling, and one honest input it must let through.
+
+- **A proved statement is read against the trade most often done (15 Dec 2026, the proved cards).** The first card
+  said a floating leg is worth the fall in the discount factor and named a payment lag among things that put "most"
+  swaps outside it. The standard dollar SOFR swap has that lag: the usual trade is outside the theorem, by about a
+  basis point of notional on a long leg. Before writing what a proof covers, take the product a desk books every
+  day and say first whether it is inside; and say "must satisfy under these conditions", not "relies on".

@@ -73,8 +73,13 @@ def floating_leg_telescopes() -> list[Measurement]:
         if priced.error:
             raise RuntimeError(priced.error)
         flows = priced.legs[0].cashflows
-        if any(cf.payment_date != cf.period_end for cf in flows) or any(a.period_end != b.period_start for a, b in zip(flows, flows[1:])):
-            raise RuntimeError("the leg is not the one the theorem is about: a coupon is not paid at its period's end")
+        outside = (any(cf.payment_date != cf.period_end for cf in flows) or any(a.period_end != b.period_start for a, b in zip(flows, flows[1:]))
+                   or leg["discount_curve_id"] != leg["forecast_curve_id"] or flows[0].period_start < val
+                   or any(leg.get(k) for k in ("spread", "spread_schedule", "notional_schedule", "payment_lag"))
+                   or float(leg.get("leverage") or 1.0) != 1.0)
+        if outside:
+            raise RuntimeError("the leg is not the one the theorem is about: one curve, each coupon paid at its period's end, "
+                               "no gap, no spread or leverage, a level notional, every period ahead")
         n = float(leg["notional"])
         fall = curve.df(flows[0].period_start) - curve.df(flows[-1].period_end)
         case = f"{freq.lower().replace('_', '-')} {dc} from {eff} to {mat}, {len(flows)} periods"
@@ -91,9 +96,10 @@ def floating_leg_telescopes() -> list[Measurement]:
 
 
 def netting_never_increases_exposure() -> list[Measurement]:
-    """The engine's exposure of three sets of simulated values netted together, against the sum of their separate
-    exposures, at every date: the largest amount by which the netted one exceeds the sum must not be positive. No
-    collateral: the theorem is about the positive part of a sum, and margin is another calculation."""
+    """The engine's expected exposure of three sets of simulated values added together, against the sum of their
+    separate expected exposures, at every date: the netted one must never exceed the sum. The values are added here
+    and handed to the engine, so this holds the engine's positive part and average to the theorem, not the way it
+    gathers trades into a set. No collateral: margin is another calculation."""
     import numpy as np
 
     from ccr.exposure import exposures
@@ -103,8 +109,10 @@ def netting_never_increases_exposure() -> list[Measurement]:
     sets = [np.cumsum(rng.normal(0.0, s, (4000, 61)), axis=1) * 1e5 + m for s, m in ((1.0, 2e5), (2.0, -3e5), (0.5, 0.0))]
     alone = sum(np.array(exposures(v, t, CSA())["ee"]) for v in sets)
     netted = np.array(exposures(sum(sets), t, CSA())["ee"])
-    worst = float((netted - alone).max())
-    case = "three sets of 4,000 simulated value paths, 60 dates, no collateral"
-    return [Measurement(case, "netted exposure less the sum of separate exposures, at its largest", float(netted.max()), float(alone.max()),
-                        max(worst, 0.0), "USD", 1e-6,
-                        note=f"the netted exposure is below the sum at every date; the smallest gap is {-worst:,.0f} USD")]
+    gap = alone - netted                                      # at each date; the theorem says it is never negative
+    excess = float(max(-gap.min(), 0.0))
+    case = "three sets of 4,000 simulated value paths, 60 dates, one currency, no collateral"
+    return [Measurement(case, "largest excess of the netted expected exposure over the sum of the separate ones", excess, 0.0, excess, "USD", 1e-6,
+                        note=f"at every date the netted expected exposure is below the sum; the smallest gap is {float(gap.min()):,.0f} USD "
+                             f"and the largest {float(gap.max()):,.0f} USD",
+                        detail={"smallest_gap_usd": float(gap.min()), "largest_gap_usd": float(gap.max())})]

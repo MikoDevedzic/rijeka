@@ -10,7 +10,7 @@ from evidence.model import Card, Check, Level, Proof
 
 _LEAN = "Lean 4.37.0-rc2 with Mathlib v4.37.0-rc2"
 _PROOFS = "proofs/Rijeka/Identities.lean"
-_PROOFS_COMMIT = "f0e359018f8c7d614b2e6572a09cc645013a1e6c"
+_PROOFS_COMMIT = "4b353aabcaac640363cf433b0a87e9d967456b6d"
 
 _REFERENCE_MARKET = "the frozen dollar curve of the reference suite, 30 October 2026 (tests/reference/refmarket.py)"
 
@@ -144,8 +144,8 @@ CARDS: tuple[Card, ...] = (
     ),
     Card(
         id="floating-leg-telescopes",
-        claim="A floating leg on one curve, each coupon paid the day its period ends, is worth the first discount factor less the last, "
-              "and a swap at the par rate this gives is worth nothing.",
+        claim="With one curve, no payment lag, no spread and every period ahead, a floating leg is worth the first discount factor less the "
+              "last, and a swap on the same periods at its par rate is worth nothing.",
         level=Level.PROVEN,
         product="Interest-rate swap",
         module="pricing/ir_swap.py",
@@ -153,32 +153,37 @@ CARDS: tuple[Card, ...] = (
         inventory="IRS, OIS, basis swaps",
         proof=Proof(
             theorem="Rijeka.floatLeg_telescopes, Rijeka.parSwap_is_worth_zero",
-            statement="For n consecutive periods with discount factors P(0) to P(n) and accruals that are not zero, the sum of the coupons "
-                      "accrual x ((P(i)/P(i+1) - 1)/accrual) x P(i+1) is P(0) - P(n); and with every coupon at the rate (P(0) - P(n)) over the "
-                      "sum of accrual x P(i+1), the fixed leg less the floating leg is zero.",
+            statement="For n consecutive periods with discount factors P(0) to P(n), none zero, and accruals that are not zero, the sum of the "
+                      "coupons accrual x ((P(i)/P(i+1) - 1)/accrual) x P(i+1) is P(0) - P(n); and with every coupon of a fixed leg on the same "
+                      "periods and accruals at the rate (P(0) - P(n)) over the sum of accrual x P(i+1), the fixed leg less the floating leg "
+                      "is zero.",
             checker=_LEAN, source=_PROOFS, commit=_PROOFS_COMMIT,
-            bridge="The engine projects a coupon by the same expression (pricing/ir_swap.py). The check prices four such legs with the "
-                   "engine and compares them with the difference of two discount factors, to a hundred-millionth of a basis point of "
-                   "notional. That comparison is a test on four cases; the proof is of the formula.",
+            bridge="The engine projects a coupon of a period still ahead by the same expression (pricing/ir_swap.py). The check prices four "
+                   "legs that meet the conditions with the engine and compares them with the difference of two discount factors, within a "
+                   "hundred-millionth of a basis point of notional. That comparison is a test on four cases; the proof is of the formula.",
         ),
         check=Check(
             sources=("evidence.checks:floating_leg_telescopes",),
             metrics=("floating leg less the fall in the discount factor", "swap at the par rate"),
             inputs="Four dollar legs on one smooth curve, monthly to yearly and two to thirty years, accrual dates adjusted so that each "
-                   "coupon is paid the day its period ends.",
+                   "coupon is paid the day its period ends, and a fixed leg on the same periods.",
         ),
         does_not_show=(
             "The proof is of the formula and not of the code: the code is tied to it by a test on four legs.",
-            "It holds under its own conditions only. A payment lag, a spread, a different discount curve or a period under way puts a leg "
-            "outside it, and most traded swaps have at least one of these.",
+            "The standard dollar SOFR swap is outside it: it pays two business days after each period ends, and the identity is then off "
+            "by the discounting over those days, of the order of a basis point of notional on a long leg.",
+            "A market swap's fixed leg is usually on another schedule and day count than its floating leg; the par rate here is for a "
+            "fixed leg on the same periods.",
+            "A spread, leverage, an amortising notional, a fixing already made, a period under way or a different discount curve each put "
+            "a leg outside it. The engine prices all of these by adding up their coupons.",
             "The result is a textbook one. What the card adds is that it is machine-checked and that the engine is held to it.",
             "It says nothing about whether the curve is the market's.",
         ),
     ),
     Card(
         id="netting-never-increases-exposure",
-        claim="The exposure of trades netted together, the positive part of their values added up, is at most the sum of each trade's own "
-              "exposure, for every finite set of trades and every set of values.",
+        claim="The expected exposure of trades netted together, the positive part of their values added up, is at most the sum of each "
+              "trade's own expected exposure, for every finite set of trades and every set of values.",
         level=Level.PROVEN,
         product="Counterparty exposure",
         module="ccr/exposure.py",
@@ -186,19 +191,24 @@ CARDS: tuple[Card, ...] = (
         inventory="Exposure, CSA, margin period of risk, SA-CCR (rates)",
         proof=Proof(
             theorem="Rijeka.netting_never_increases_exposure",
-            statement="For a finite set of real numbers v(i), max(sum of v(i), 0) is at most the sum of max(v(i), 0).",
+            statement="For a finite set of real numbers v(i), max(sum of v(i), 0) is at most the sum of max(v(i), 0). It holds on each "
+                      "path at each date, and so for the average over paths.",
             checker=_LEAN, source=_PROOFS, commit=_PROOFS_COMMIT,
-            bridge="The engine's exposure with no collateral is the positive part of a set's value on each path, averaged "
-                   "(ccr/exposure.py). The check runs it on three sets of simulated values, netted and apart, and compares at every date. "
-                   "That comparison is a test on one simulation; the proof is of the inequality.",
+            bridge="The engine's expected exposure with no collateral is the positive part of a set's value on each path, averaged "
+                   "(ccr/exposure.py). The check adds three sets of simulated values, hands the engine the sum and each set apart, and "
+                   "compares the averages at every date. That comparison is a test on one simulation; the proof is of the inequality.",
         ),
         check=Check(
             sources=("evidence.checks:netting_never_increases_exposure",),
-            metrics=("netted exposure less the sum of separate exposures, at its largest",),
-            inputs="Three sets of 4,000 simulated value paths over five years, 60 dates, no collateral, from a fixed seed.",
+            metrics=("largest excess of the netted expected exposure over the sum of the separate ones",),
+            inputs="Three sets of 4,000 simulated value paths over five years, 60 dates, one currency, no collateral, from a fixed seed.",
         ),
         does_not_show=(
             "The proof is of the inequality and not of the code: the code is tied to it by a test on one simulation.",
+            "Expected exposure only. A percentile of exposure (PFE) is not covered: the percentile of a netted set can exceed the sum of "
+            "the separate percentiles.",
+            "The values are added in the check and handed to the engine. How the engine gathers trades into a netting set, and converts "
+            "currencies, is not held to anything here.",
             "No collateral. With margin, a threshold or a margin period the exposure is another calculation, and this card does not cover it.",
             "It says netting cannot add exposure. It does not say by how much it reduces it, or that a netting agreement is enforceable.",
             "The result is elementary. What the card adds is that it is machine-checked and that the engine is held to it.",
