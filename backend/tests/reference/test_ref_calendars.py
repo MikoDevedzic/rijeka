@@ -86,3 +86,24 @@ def test_joined_calendars_against_quantlib():
     for name in JOINED:
         parts = [p.strip() for p in name.split("+")]
         assert len(holidays_between(name, START, END)) > max(len(holidays_between(p, START, END)) for p in parts), name
+
+
+def test_the_fridays_sofr_is_not_published_on():
+    """A stated limit, counted (0.68.1): a floating period's fixing date is counted on the leg's calendar. Of the 28
+    Fridays New York now keeps open, the US government securities market, whose days SOFR is published on, takes 17
+    (QuantLib's SOFR calendar), and it takes every Good Friday, which New York does not."""
+    from datetime import timedelta
+
+    from pricing.calendars import easter_sunday, is_business_day
+
+    settlement, sofr = ql.UnitedStates(ql.UnitedStates.Settlement), ql.UnitedStates(ql.UnitedStates.SOFR)
+    fridays, d = [], date(2026, 1, 1)
+    while d <= date(2061, 12, 31):
+        if d.weekday() == 4 and settlement.isHoliday(qd(d)) and is_business_day(d, "NEW_YORK"):
+            fridays.append(d)
+        d += timedelta(days=1)
+    assert len(fridays) == 28
+    closed = [d for d in fridays if sofr.isHoliday(qd(d))]
+    assert len(closed) == 17 and closed[:3] == [date(2026, 7, 3), date(2027, 6, 18), date(2027, 12, 24)]
+    good_fridays = [easter_sunday(y) - timedelta(days=2) for y in range(2026, 2062)]
+    assert all(is_business_day(g, "NEW_YORK") and sofr.isHoliday(qd(g)) for g in good_fridays)

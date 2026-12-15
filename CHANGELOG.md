@@ -14,18 +14,32 @@ methodology document carries its own version (v1.52). Commits on `main` are the 
 - **Which days.** 28 Fridays from 2026 to 2061. The next are 18 June 2027, 24 and 31 December 2027 and
   10 November 2028, the dates the schedule itself names.
 - **What moves.** A date that fell on one of them, on any product that counts New York's days: a swap's payment,
-  accrual or fixing date, a spot or value date of a dollar pair, a digital asset's dollar settlement. It was put
-  on the Monday after (or, at a month's end, the Thursday before) and now stays on the Friday. Four swaps built
-  to have such a date move by 0.002bp of notional at most; a swap with none does not move, and the first such Friday
-  ahead is 18 June 2027. A trade's stated dates are not rewritten, and a signed record, which holds the terms and
-  not the schedule, is the same byte for byte.
+  accrual or fixing date, a spot or value date of a dollar pair, a digital asset's dollar settlement, the spot date
+  the dollar curve's quotes start from, and the same dates in the currencies that have no calendar of their own
+  here and count New York's (Singapore dollar, Swedish krona, Norwegian krone, New Zealand dollar, Hong Kong
+  dollar, Mexican peso). It was put on the Monday after (or, at a month's end, the Thursday before) and now stays
+  on the Friday.
+- **By how much.** A payment that moves is paid, and discounted, one to three days sooner or later, so a swap moves
+  by its net coupon's interest over those days: 0.003bp of notional or less on four swaps struck near the market,
+  and 0.09bp on one struck 3.4% above it whose coupon moves three days. A swap with no such date does not move,
+  the 594 reference comparisons and the pinned book do not move, and the first such Friday ahead is 18 June 2027.
+- **What is and is not rewritten.** A trade's stated dates are not rewritten. Its projected cashflows are made
+  afresh at the next pricing, as always, now with the payment on the Friday; an amount typed over a period whose
+  adjusted end moved is reported as orphaned, as after any change of schedule (only a leg with adjusted accrual
+  dates, new in 0.68.0, has such a period). A signed record holds the terms and not the schedule, and is the same
+  byte for byte.
 - **Checked by** QuantLib's Federal Reserve calendar, every weekday holiday from 2026 to the end of 2061 with none
   missing and none extra (`tests/reference/test_ref_calendars.py`; it was QuantLib's settlement calendar, which
   closes those Fridays); the ten thousand generated schedules against QuantLib on that calendar, none differing
-  (`tests/reference/test_ref_schedules.py`); the Fridays and Mondays the schedule names
+  (`tests/reference/test_ref_schedules.py`); the Fridays and Mondays the schedule names, the 28 counted from the
+  holidays' own dates, the signed record's bytes under both calendars, and the size of the move
   (`tests/test_new_york_calendar.py`). Methodology v1.52.
-- **Not done:** a compounded SOFR period's fixing dates are counted on the leg's calendar, as before, not on the
-  calendar SOFR is published on (which also closes Good Friday); the other six centres are unchanged.
+- **Not done, and wider than it was.** A floating period's fixing date is counted on the leg's calendar, and the
+  reset ladder's days on the currency's, not on the days SOFR is published, which are the US government securities
+  market's. The two already differed on Good Friday. They now differ also on 17 of the 28 Fridays, which that
+  market takes and Fedwire does not (18 June and 24 December 2027 are the next), where the old list happened to
+  agree with it: a fixing date can be shown on a day with no SOFR. No value reads that date (a realised rate is
+  looked up from the period's start). The other six centres are unchanged.
 
 ## 0.68.0 · 8 December 2026
 

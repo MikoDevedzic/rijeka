@@ -47,3 +47,82 @@ def test_a_coupon_due_on_such_a_friday_is_paid_on_it():
     # quarterly from 18 Dec 2026: the second ends Friday 18 Jun 2027 (Juneteenth a Saturday); it was paid on Monday 21st
     q = generate_schedule(date(2026, 12, 18), date(2027, 12, 18), "QUARTERLY", "ACT/360", Decimal(1), calendar="NEW_YORK")[1]
     assert (q.period_end, q.payment_date) == (date(2027, 6, 18), date(2027, 6, 18))
+
+
+# ── what the change is said to do, each claim by a test ─────────────────────────────────────────────────────────────────
+FIXED_DATE_HOLIDAYS = ((1, 1), (6, 19), (7, 4), (11, 11), (12, 25))       # the federal holidays that can fall on a Saturday
+
+
+def _fridays_before_a_saturday_holiday(first=date(2026, 1, 1), last=date(2061, 12, 31)):
+    from datetime import timedelta
+    out, d = [], first
+    while d <= last:
+        nxt = d + timedelta(days=1)
+        if d.weekday() == 4 and (nxt.month, nxt.day) in FIXED_DATE_HOLIDAYS:
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def test_the_fridays_are_28_to_2061_and_every_one_is_a_business_day():
+    """Counted from the holidays' own dates, with neither the engine's list nor QuantLib."""
+    fridays = _fridays_before_a_saturday_holiday()
+    assert len(fridays) == 28
+    assert [d for d in fridays if d > date(2026, 12, 15)][:4] == [date(2027, 6, 18), date(2027, 12, 24), date(2027, 12, 31), date(2028, 11, 10)]
+    assert all(is_business_day(d, "NEW_YORK") for d in fridays)
+
+
+@pytest.fixture
+def the_list_as_observed(monkeypatch):
+    """Switches New York back to the federal list as observed (the calendar before 0.68.1) and forward again."""
+    import pricing.calendars as C
+
+    def switch(old: bool):
+        monkeypatch.setattr(C, "_friday_for_a_saturday", (lambda d, n: False) if old else _RULE)
+        C._CACHE.clear()
+    _RULE = C._friday_for_a_saturday
+    yield switch
+    monkeypatch.undo()
+    C._CACHE.clear()
+
+
+def test_the_signed_record_holds_the_terms_and_not_the_schedule(the_list_as_observed):
+    """A swap whose coupon falls on 31 December 2027: its schedule differs between the two calendars, the bytes that
+    are signed do not."""
+    from chain.canonical import canonical_bytes, canonical_payload
+    from tests.test_chain_confirmation import CP, OWN, _legs, _trade
+
+    eff, mat = date(2026, 12, 31), date(2028, 12, 31)
+    trade = _trade(effective_date=eff, maturity_date=mat)
+    legs = [{**leg, "effective_date": eff, "maturity_date": mat, "payment_lag": 0} for leg in _legs()]
+
+    def made():
+        pay = [p.payment_date for p in generate_schedule(eff, mat, "ANNUAL", "ACT/360", Decimal(1), calendar="NEW_YORK")]
+        return pay, canonical_bytes(canonical_payload(trade, legs, OWN, CP))
+
+    the_list_as_observed(True)
+    pay_before, bytes_before = made()
+    the_list_as_observed(False)
+    pay_after, bytes_after = made()
+    assert pay_before[0] == date(2027, 12, 30) and pay_after[0] == date(2027, 12, 31)
+    assert bytes_before == bytes_after
+
+
+@pytest.mark.parametrize("rate, low, high", [
+    (0.07, -0.10, -0.08),          # 3.4% above the market: the payer's net coupon leaves three days sooner
+    (0.01, 0.06, 0.08),            # 2.6% below it: the receiver's side of the same
+])
+def test_a_payment_moved_three_days_moves_a_swap_away_from_the_market_by_under_a_tenth_of_a_basis_point(the_list_as_observed, rate, low, high):
+    """Annual, 24 Dec 2026 to 2031, pay fixed: the coupon ending Friday 24 Dec 2027 was paid on Monday 27th. The value
+    moves by the net coupon's discounting over three days, in bp of notional; at the market's rate by 0.003bp."""
+    from tests.reference.test_ref_swaps import N, _legs, _rijeka
+
+    def moved(r):
+        legs = _legs(date(2026, 12, 24), date(2031, 12, 24), r)
+        the_list_as_observed(True)
+        was = _rijeka(legs).npv
+        the_list_as_observed(False)
+        return float(_rijeka(legs).npv - was) / float(N) * 1e4
+
+    assert low < moved(rate) < high
+    assert abs(moved(0.035)) < 0.005
