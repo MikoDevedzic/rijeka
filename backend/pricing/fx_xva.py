@@ -376,15 +376,15 @@ def exact_lag(legs: list, parts: list, steps: int, dt: float, m: np.ndarray, sv:
 
 
 def _paid_at_hit_since(inp: OptionXvaInput, x: dict, steps: int, j_of: np.ndarray):
-    """What a touch that pays at the hit has paid over the margin period to each grid date: its payout on the paths
+    """What a one-touch that pays at the hit has paid over the margin period to each grid date: its payout on the paths
     touched in it, nothing for any other option. The payout leaves the set when the level is touched, and a payment is
     not a fall in value: the value a margin period back is read with it taken off, as a swap's is with a coupon paid
     since (ccr.exposure.paid_by). Until 0.69.0 it was read as a fall, so the buyer's initial margin was the whole
     option (878,000 on a payout of a million, where the value itself falls by far less) and a touched path stood
     over-margined for the period."""
     spec = inp.spec
-    if spec.style != "TOUCH" or not spec.pay_at_hit:
-        return 0.0
+    if spec.style != "TOUCH" or spec.touch_type not in ("ONE_TOUCH", "DOUBLE_ONE_TOUCH") or not spec.pay_at_hit:
+        return 0.0                                  # a no-touch that is touched pays nothing: that is a fall in value
     seen, i_exp = x["knocked"], int(x["i_exp"])
     now = seen[:, np.minimum(np.arange(steps), i_exp) + 1]
     then = seen[:, np.maximum(np.minimum(j_of - 2, i_exp) + 1, 0)]

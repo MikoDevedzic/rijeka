@@ -568,7 +568,7 @@ def _trade_paths(trade, db: Session, user: dict, a: float, sigma: float, curve, 
     on the run's curve and the run's (a, σ). 422 when the engine cannot value the instrument on paths yet."""
     from ccr import calibration as C
     from ccr.simulate import deflator as deflator_of, simulate as simulate_factors
-    from ccr.valuation import NettingSet, flows_per_step, netted_paths, years
+    from ccr.valuation import NettingSet, flows_per_step, lagged_set, netted_paths, years
     from pnl.market import Market
     uid = user["sub"]
     dates = Market.dates(db, uid, upto=val_date)
@@ -636,7 +636,9 @@ def _trade_paths(trade, db: Session, user: dict, a: float, sigma: float, curve, 
             "one_curve": _two_floats_that_cancel(it),
             "grid": [d.isoformat() for d in p.grid[1:]],
             # each path's discounting over the curve's, per grid date: the charges read the exposure discounted on its path
-            "deflator": deflator_of(p, key)}
+            "deflator": deflator_of(p, key),
+            # a Bermudan's own value a margin period back; None for every other trade, whose values are bridged
+            "lag_values": lagged_set(ns, p, own)}
 
 
 @router.post("/simulate")
@@ -715,6 +717,7 @@ def simulate(
     own = _own_trade(body, db, user)
     paid = None
     path_deflator = None
+    lag_values = None
     maturity_y = body.maturity_y
     curve_source = "bootstrapped" if (body.curves and body.curves[0].quotes) else "db-snapshot"
     if own is not None:
@@ -726,6 +729,7 @@ def simulate(
         paths, T, DT, p0_grid, N, maturity_y = tp["paths"], tp["T"], tp["dt"], tp["p0_grid"], tp["notional"], tp["maturity_y"]
         paid = -np.cumsum(tp["flows"], axis=1)[:, 1:]          # the waterfall's `settled`: the payments' jumps, sign turned
         path_deflator = tp["deflator"]
+        lag_values = tp["lag_values"]
         anchor_v0 = tp["v0"]
         # the pricer's value and the paths' own value at the start are two engines' figures for one trade: both are
         # reported, and the paths are not moved to meet the pricer (the exposure is the paths' own)
@@ -733,7 +737,7 @@ def simulate(
         basis = {"kind": "TRADE", "instrument": tp["instrument"], "valued_as": tp["kind"], "currency": tp["currency"], "options": tp["options"],
                  "grid": "monthly from the valuation date", "first_date": tp["grid"][0] if tp["grid"] else None, "last_date": tp["grid"][-1] if tp["grid"] else None,
                  "run_as": tp["run_as"], "one_curve": tp["one_curve"],
-                 "note": ("This Bermudan was booked with no list of exercise dates, so it is run as its European: exercised at the expiry only, as its record says."
+                 "note": ("This Bermudan was booked with no exercise dates, or only with dates that deliver the same swap as its expiry, so it is run as its European: exercised at the expiry only."
                           if tp["run_as"] else
                           "Both floating legs are forecast off the one curve of the currency: the swap is worth nothing on every path, so the exposure charges are nil and capital's is the only one."
                           if tp["one_curve"] else None)}
@@ -783,6 +787,9 @@ def simulate(
         paths = paths + on_grid[None, :]
         v0 = v0 + float(value_at(cash, 0.0, theta)[0])
         fee_meta = {"count": len(cash), "pv": float(value_at(cash, 0.0, theta)[0]), "on_grid": [float(x) for x in on_grid]}
+        if lag_values is not None:                       # the fees a margin period back, on the line between the dates
+            trade_lag, fees_at = lag_values, np.concatenate(([fee_meta["pv"]], on_grid))
+            lag_values = lambda lag_y, rng, noise_out=None: trade_lag(lag_y, rng, noise_out) + np.interp((np.arange(T) + 1) * DT - lag_y, np.arange(T + 1) * DT, fees_at)[None, :]   # noqa: E731
     wf = run_waterfall(
         paths, v0, p0_grid,
         WaterfallParams(
@@ -799,6 +806,7 @@ def simulate(
         # a margined run draws the value a margin period back with the trade's coupons taken out: a coupon is not a
         # market move over the margin period (ccr/exposure.paid_by, 0.51.0)
         settled=paid if (paid is not None and csa.collateralised) else None,
+        lag_values=lag_values if csa.collateralised else None,
         # the charges on the exposure discounted on its own path (0.53.0); the generic swap below has no account
         # on its paths and stays on today's curve, and its answer says so
         deflator=path_deflator,
@@ -1546,7 +1554,7 @@ def incremental_xva(body: IncrementalXvaRequest, db: Session = Depends(get_db), 
                 h.trade_ref = f"LEG {n}"
         with_trades, without, mode = existing + hyps, existing, "INCREMENTAL"
 
-    def run(trades):
+    def run(trades, st=st):
         if not trades:
             return None
         try:
@@ -1557,7 +1565,9 @@ def incremental_xva(body: IncrementalXvaRequest, db: Session = Depends(get_db), 
             db.rollback()
             raise internal(422, "The credit engine could not value this set", e)
 
-    r0, r1 = run(without), run(with_trades)
+    r1 = run(with_trades)
+    # the set without the trade goes back over the margin period the way the set with it does
+    r0 = run(without, {**st, "exact_lag": bool((r1 or {}).get("exact_lag"))})
     if r1 is None or r1.get("empty"):
         reasons = "; ".join(f"{x.get('trade_ref')}: {x.get('reason')}" for x in (r1 or {}).get("skipped") or [])
         raise HTTPException(status_code=422, detail=f"The trade cannot be valued on the exposure paths yet. {reasons}".strip())

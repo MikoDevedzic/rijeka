@@ -12,6 +12,7 @@ CHECKED_ALL = date(2026, 12, 16)
 
 BERMUDAN = {
     "id": "bermudan-was-its-european",
+    "figure": "Value, USD",
     "found": CHECKED_ALL.isoformat(),
     "title": "A Bermudan swaption was worth no more than its European",
     "product": "bermudan",
@@ -31,6 +32,7 @@ BERMUDAN = {
 
 ONE_TOUCH = {
     "id": "one-touch-payout-read-as-a-loss",
+    "figure": "Margin, USD",
     "found": CHECKED_ALL.isoformat(),
     "title": "A one-touch option's payout was counted as a loss in its margin",
     "product": "fx-option-styles",
@@ -46,6 +48,7 @@ ONE_TOUCH = {
 
 CAP_OPTION_TIME = {
     "id": "cap-option-time",
+    "figure": "Premium, USD",
     "found": FOUND.isoformat(),
     "title": "A cap was priced 0.7% to 3% too high, and its test was green",
     "product": "capfloor",

@@ -237,7 +237,7 @@ def test_the_run_says_what_it_did_that_the_figures_do_not(client, auth_a, ids):
     eu = B.swaption(ids["a"], "RC-EU")
     berm = dict(eu, structure="BERMUDAN", terms={**eu["terms"], "exercise_type": "BERMUDAN"})          # booked with no list of dates
     e, b = _ticket(client, auth_a, trade=eu), _ticket(client, auth_a, trade=berm)
-    assert e["basis"]["run_as"] is None and b["basis"]["run_as"] == "EUROPEAN" and "no list of exercise dates" in b["basis"]["note"]
+    assert e["basis"]["run_as"] is None and b["basis"]["run_as"] == "EUROPEAN" and "booked with no exercise dates" in b["basis"]["note"]
     for k in FOUR:
         assert b["xva"][k] == e["xva"][k], k                    # which is what "run as its European" means
     basis = B.swap(ids["a"], "RC-BASIS")
@@ -292,3 +292,47 @@ def test_a_bermudan_is_exercised_on_its_dates_by_the_ticket_the_netting_set_and_
     assert client.post(f"/api/chain/confirm/{tid}", headers=auth_a).status_code == 201
     o = client.post(f"/api/chain/verify/{tid}", headers=auth_a).json()["canonical"]["option"]
     assert o["exercise_style"] == "BERMUDAN" and [float(y) for y in o["exercise_schedule_y"]] == berm["terms"]["exercise_schedule_y"]
+
+
+def test_a_margined_bermudan_is_one_calculation_on_the_ticket_in_the_set_and_in_the_capital_report(client, auth_a, ids):
+    """Under a margin agreement the value a margin period back is the option's own, in the rate's state then
+    (ccr.valuation.lagged_set), wherever the trade is run; and what a Bermudan adds to a swap is a difference of two
+    runs that go back the same way."""
+    import uuid
+    from datetime import date
+    from pricing.bermudan import exercise_dates, schedule_years
+    r = client.post("/api/counterparties/", json={"name": f"RC-VMIM-{uuid.uuid4().hex[:8]}", "csa_type": "NO_CSA"}, headers=auth_a)
+    cp = r.json()["id"]
+    try:
+        assert client.put(f"/api/counterparties/{cp}", json={"csa_type": "VM_IM", "csa_threshold_m": 0, "csa_mta_k": 0}, headers=auth_a).status_code == 200
+        eu = B.swaption(ids["a"], f"RC-VMIM-{uuid.uuid4().hex[:6]}")
+        trade = date.fromisoformat(B.TRADE_DATE)
+        fixed = next(lg for lg in eu["legs"] if lg["leg_type"] == "FIXED")
+        dates = exercise_dates(date.fromisoformat(eu["terms"]["expiry_date"]), date.fromisoformat(str(fixed["effective_date"])), date.fromisoformat(str(fixed["maturity_date"])))
+        berm = dict(eu, structure="BERMUDAN", terms={**eu["terms"], "exercise_type": "BERMUDAN", "exercise_schedule_y": schedule_years(dates, trade)})
+
+        def added(t):
+            _free()
+            r = client.post("/api/xva/incremental", json={"counterparty_id": cp, "trade": t, "n_paths": 1000}, headers=auth_a)
+            assert r.status_code == 200, r.text[:400]
+            return r.json()
+        net = added(berm)
+        assert net["csa"]["collateralised"] and net["csa"]["im_exchanged"]
+        tk = _ticket(client, auth_a, trade=berm, valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"],
+                     csa={"preset": "BILATERAL", "threshold_cp": 0, "threshold_own": 0, "mta": 0, "mpor_days": net["csa"]["mpor_days"], "im_exchanged": True})
+        for k in ("mva", "cva", "fca"):
+            assert tk["xva"][k] == pytest.approx(net["incremental"][k], rel=0.01, abs=2.0), (k, tk["xva"][k], net["incremental"][k])
+        assert tk["xva"]["mva"] < 0
+        # beside a swap: what the option adds to the margin is no more than it costs alone, and neither run fails
+        sw = B.swap(ids["a"], f"RC-VMIM-SW-{uuid.uuid4().hex[:6]}")
+        sw["counterparty_id"] = cp
+        r = client.post("/api/book/trade", json=sw, headers=auth_a)
+        assert r.status_code == 201, r.text[:300]
+        beside = added(berm)
+        assert beside["other_trades"] == 1 and beside["incremental"]["mva"] >= net["incremental"]["mva"] * 1.02
+        # the credit report of the counterparty, and the capital grid, take the same road
+        g = client.post("/api/capital/trade", json={"counterparty_id": cp, "trade": berm, "n_paths": 1000}, headers=auth_a)
+        assert g.status_code == 200, g.text[:300]
+    finally:
+        # the swap booked above keeps its counterparty from being deleted: the stack's database is thrown away
+        client.put(f"/api/counterparties/{cp}", json={"csa_type": "NO_CSA"}, headers=auth_a)

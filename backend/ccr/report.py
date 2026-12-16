@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ccr import calibration as C
 from ccr.exposure import csa_from_counterparty, cva as cva_of, exposures
 from ccr.simulate import deflator as deflator_of, simulate
-from ccr.valuation import NettingSet, flows_per_step, netted_paths
+from ccr.valuation import NettingSet, flows_per_step, lagged_set, netted_paths, rate_goes_back
 from db.models import Counterparty, Trade
 from pnl.explain import LIVE
 from pnl.market import Market
@@ -142,12 +142,14 @@ def counterparty_report(db: Session, user: dict, cp, trades: list, asof: date, m
         return {**base, "empty": True}
     rn, rw, curves, spots, spot_rates, flat_base, fx = P["rn"], P["rw"], P["curves"], P["spots"], P["spot_rates"], P["flat_base"], P["fx"]
     months, n_paths, csa, p_rn, V_rn, today, p0, gross = P["months"], P["n_paths"], P["csa"], P["p_rn"], P["V_rn"], P["today"], P["p0"], P["gross"]
+    # how the value a margin period back is read; a caller that sets two runs side by side gives both the same answer
+    exact = rate_goes_back(ns) if st.get("exact_lag") is None else bool(st["exact_lag"])
     # real world: exposure (the credit page's)
     if exposure:
         p_rw = simulate(rw, curves, spots, spot_rates, asof, months, n_paths, seed=7)
         V_rw, today = netted_paths(ns, p_rw, fx, flat_base)
         flows = flows_per_step(ns, p_rw, fx) if csa.collateralised else None
-        ex = exposures(V_rw, p_rw.t, csa, flows=flows)
+        ex = exposures(V_rw, p_rw.t, csa, flows=flows, lag_values=lagged_set(ns, p_rw, fx, exact) if csa.collateralised else None)
     else:
         p_rw, ex = p_rn, None
     # KVA on each trade's own asset class (the rows the capital report charges on): without them every set took
@@ -162,9 +164,9 @@ def counterparty_report(db: Session, user: dict, cp, trades: list, asof: date, m
         saccr_notes = ["no trade of the set maps to an SA-CCR row: its capital charge is the interest-rate add-on on the gross notional"]
     cv = cva_of(V_rn, p_rn.t, p0, csa, gross, cp_cds_bp=float(st["cp_cds_bp"]), lgd=float(st["lgd"]),
                 flows=flows_per_step(ns, p_rn, fx) if csa.collateralised else None,
-                maturity_y=max((ns.max_maturity - asof).days / 365.25, 1 / 12), deflator=P.get("deflator"), saccr=saccr_rows)
+                maturity_y=max((ns.max_maturity - asof).days / 365.25, 1 / 12), deflator=P.get("deflator"), saccr=saccr_rows, lag_values=lagged_set(ns, p_rn, fx, exact) if csa.collateralised else None)
     grid = [d.isoformat() for d in p_rw.grid[1:]]
-    out = {**base, "empty": False, "asof": asof.isoformat(), "grid": grid, "t": [float(x) for x in p_rw.t[1:]], "n_paths": n_paths, "months": months,
+    out = {**base, "empty": False, "exact_lag": exact, "asof": asof.isoformat(), "grid": grid, "t": [float(x) for x in p_rw.t[1:]], "n_paths": n_paths, "months": months,
            "csa_model": {"preset": csa.preset, "collateralised": csa.collateralised, "threshold_usd": csa.threshold_cp, "mta_usd": csa.mta, "mpor_days": csa.mpor_days, "im_exchanged": csa.im_exchanged},
            "trades_today": today, "gross_notional_usd": gross,
            "xva": {k: v for k, v in cv.items() if k not in ("ee_rn", "pfe95_rn")}, "ee_rn": cv["ee_rn"], "pfe95_rn": cv["pfe95_rn"],

@@ -106,7 +106,7 @@ def test_the_cells_marked_in_part():
     """A cell whose strongest evidence reaches only part of its figure says which part, and the page marks it."""
     part = {(c["product"], c["measure"]) for c in C.matrix()["cells"] if c.get("in_part")}
     assert part == {("irs", "risk"), ("crypto-forward", "npv"), ("crypto-forward", "exposure"), ("crypto-forward", "cva-dva"),
-                    ("crypto-forward", "mva"), ("fx-option-styles", "exposure"), ("bermudan", "mva")}
+                    ("crypto-forward", "mva"), ("fx-option-styles", "exposure")}
     m = json.loads(json.dumps(C.matrix()))
     m["cells"][0].update(reference=[], replication=[], by_hand=[], in_part="x")
     import pytest
@@ -146,7 +146,7 @@ def test_what_the_work_found_is_measured_and_the_page_holds_what_is_measured_now
     now = findings.measured()
     assert held["found"] == json.loads(json.dumps(now))
     was_is = [(r["was"], r["is"]) for r in now["bermudan-was-its-european"]]
-    assert was_is == [(140380, 212339), (140380, 195922), (372993, 549014), (372993, 480296)]      # at the money a payer's European is the receiver's
+    assert was_is == [(140380, 212339), (140380, 195922), (372990, 549014), (372990, 480296)]      # at the money a payer's European is the receiver's
     assert [r["was"] for r in now["one-touch-payout-read-as-a-loss"]] > [r["is"] for r in now["one-touch-payout-read-as-a-loss"]]
     cells = {(c["product"], c["measure"]) for c in C.matrix()["cells"]}
     assert all((f["product"], f["measure"]) in cells and now[f["id"]] for f in held["findings"])

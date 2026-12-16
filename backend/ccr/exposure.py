@@ -50,8 +50,9 @@ def paid_by(flows: Optional[np.ndarray]) -> Optional[np.ndarray]:
     return np.cumsum(fl if fl.ndim == 2 else fl[None, :], axis=1)[:, 1:]
 
 
-def exposures(V: np.ndarray, t: np.ndarray, csa: CSA, seed: int = 11, flows: Optional[np.ndarray] = None) -> dict[str, Any]:
-    """flows[i], or flows[path, i]: net trade flow paid in (t_{i−1}, t_i], as the jump it makes in V (one number per
+def exposures(V: np.ndarray, t: np.ndarray, csa: CSA, seed: int = 11, flows: Optional[np.ndarray] = None, lag_values=None) -> dict[str, Any]:
+    """`lag_values`: the set's own value a margin period back (ccr.valuation.lagged_set), in place of the bridge described
+    here. flows[i], or flows[path, i]: net trade flow paid in (t_{i−1}, t_i], as the jump it makes in V (one number per
     step, or one per path and step: a floating coupon is the path's own). The value a margin period back is drawn
     by a bridge between grid dates, and the bridge takes its noise from the spread of the step's change: with a
     coupon in the step that spread is the coupon's, not the market's. So the bridge is drawn on the value with
@@ -68,7 +69,7 @@ def exposures(V: np.ndarray, t: np.ndarray, csa: CSA, seed: int = 11, flows: Opt
     v_lag = None
     if csa.collateralised:
         paid = paid_by(flows)
-        v_lag = lagged_values(future if paid is None else future - paid, v0, dt, csa.mpor_years, rng)
+        v_lag = lag_values(csa.mpor_years, rng) if lag_values is not None else lagged_values(future if paid is None else future - paid, v0, dt, csa.mpor_years, rng)
         if paid is not None:
             v_lag = v_lag + paid
         coll = collateral_held(v_lag, csa)
@@ -101,7 +102,7 @@ def exposures(V: np.ndarray, t: np.ndarray, csa: CSA, seed: int = 11, flows: Opt
 
 def cva(V_rn: np.ndarray, t: np.ndarray, p0: list[float], csa: CSA, notional_usd: float, cp_cds_bp: float = 85.0, lgd: float = 0.40,
         flows: Optional[np.ndarray] = None, maturity_y: Optional[float] = None, deflator: Optional[np.ndarray] = None,
-        saccr: Optional[list] = None) -> dict[str, Any]:
+        saccr: Optional[list] = None, lag_values=None) -> dict[str, Any]:
     """The waterfall on the risk-neutral paths. The grid is monthly by the calendar and the waterfall takes one step
     length: the mean one (until 0.52.0 the first month's, 28 to 31 days, which set every later date a little off).
     `maturity_y` is the set's longest remaining life, for the capital add-on; the grid's end, a month later, when it
@@ -122,7 +123,7 @@ def cva(V_rn: np.ndarray, t: np.ndarray, p0: list[float], csa: CSA, notional_usd
     params = WaterfallParams(notional=max(notional_usd, 1.0), maturity_y=float(maturity_y) if maturity_y else float(t[-1]), dt=dt, theta=max(theta, 1e-6), cp_cds_bp=cp_cds_bp, lgd=lgd)
     paid = paid_by(flows) if csa.collateralised else None
     wf = run_waterfall(V_rn[:, 1:], v0, p0, params, csa, settled=None if paid is None else np.broadcast_to(-paid, V_rn[:, 1:].shape), deflator=deflator,
-                       saccr=saccr or None)
+                       saccr=saccr or None, lag_values=lag_values)
     f = lambda x: float(x)
     return {"cva_usd": f(wf.cva), "dva_usd": f(wf.dva), "fca_usd": f(wf.fca), "fba_usd": f(wf.fba), "fva_usd": f(wf.fca),          # the cost again, for an app from before 0.41.0 (api/routes/xva.py LEGACY_FVA); pnl/xva.py reads fca_usd
              "kva_usd": f(wf.kva), "mva_usd": f(wf.mva),

@@ -35,21 +35,25 @@ methodology document carries its own version (v1.54). Commits on `main` are the 
 - **What moves.** Everything on a Bermudan: one year into five years at the money, on the workbook's market, 238,808
   on 10,000,000 where the European under the same model is 154,992. A trade booked as a Bermudan before this holds its
   old list of dates, all before the swap starts: it is worth its European and is valued so.
+- **Its margin is its own.** The engine took the value ten days back with one spread for every path, which suits a swap
+  and not an option. It now values the option in the state rates were in then: the initial margin is within 2% of the
+  lattice's at every year, where it stood 9 to 15% under. A European swaption's, a cap's and a floor's are still taken
+  the old way; a European's reads 12 to 14% low.
 - **Evidence.** Sixty comparisons with QuantLib's finite differences (price, its European, vega, IR01, theta); a
   lattice written apart from the engine for the exposure, the exercises, every charge, capital and margin; a workbook
-  that gets the price by another method (238,812). Stated limits: one volatility for all dates, no exercise recorded on
-  a booked trade, and the engine's initial margin 5 to 17% under the lattice's.
+  that gets the price by another method (238,812). Stated limits: one volatility for all dates, and no exercise
+  recorded on a booked trade.
 
 **A one-touch that pays at the hit: the payout is a payment, not a loss.**
 
 - The initial margin the engine estimates for its buyer read the payout leaving as a fall in value: 878,000 on a
-  payout of 1,000,000, now 346,000, against 349,000 by a separate daily simulation on QuantLib's prices. A margined
+  payout of 1,000,000, now 347,000, against 349,000 by a separate daily simulation on QuantLib's prices. A margined
   run's exposure in the same step, and so its CVA, DVA and funding, move with it. Found by checking the margin of the
   option styles for the evidence page.
 
 **The other option styles' risk, funding, margin and collateral charges are checked.**
 
-- Delta, gamma, vega, both rate sensitivities and theta of nine American, digital, barrier, double barrier and touch options against
+- The change for a 1% move of spot, gamma, vega, both rate sensitivities and theta of nine American, digital, barrier, double barrier and touch options against
   QuantLib bumped the same way; funding and the carry of collateral against an integral of QuantLib's prices; the
   initial margin against a daily simulation written apart from the engine. Nothing but the one-touch above moved.
 

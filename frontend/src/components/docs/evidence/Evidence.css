@@ -100,6 +100,7 @@
 .ev-finding-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ev-finding-title { font-family: var(--sans); font-size: 14px; font-weight: 600; flex: 1; }
 .ev-finding-sum { white-space: nowrap; }
+.ev-finding-of { font-family: var(--sans); color: var(--text-dim); margin-right: 6px; }
 .ev-finding-more { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; color: var(--text-dim); min-width: 36px; text-align: right; }
 .ev-finding-body { padding: 4px 18px 16px; display: flex; flex-direction: column; gap: 12px; }
 .ev-finding h4 { margin: 0 0 4px; }
@@ -134,7 +135,10 @@
   .ev-cell.replicated { border-top-color: var(--text-mute); border-top-width: 1px; }
   .ev-cell.by-hand { border-top-color: var(--amber); border-top-style: dotted; }
   .ev-kind.benchmarked { border-left-width: 3px; } .ev-kind.replicated { border-left-width: 1px; } .ev-kind.by-hand { border-left-style: dotted; }
-  .ev-word, .ev-cell .ev-dot { display: none; }
+  .ev-word { display: none; }
+  .ev-cell { position: relative; }
+  .ev-cell .ev-dot { position: absolute; top: 4px; right: 4px; margin: 0; }
+  .ev-more { min-height: 44px; }
   .ev-m { display: block; font-size: 11px; letter-spacing: 0; }
   .ev-detail { padding: 14px 12px; }
   .ev-finding-head { padding: 10px 12px; gap: 10px; flex-wrap: wrap; }
@@ -148,5 +152,6 @@
   .ev-table td:first-child { min-width: 0; grid-column: 1 / -1; color: var(--text-hi); }
   .ev-table:not(.ev-was) td:nth-child(2) { grid-column: 1 / -1; }
   .ev-table .r { text-align: left; white-space: normal; }
+  .ev-table td[data-label]::before { display: block; }
   .ev-table td[data-label]::before { content: attr(data-label) " "; font-family: var(--mono); font-size: 11px; letter-spacing: .1em; color: var(--text-mute); }
 }

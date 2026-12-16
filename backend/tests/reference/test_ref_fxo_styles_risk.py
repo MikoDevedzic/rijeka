@@ -221,3 +221,14 @@ def test_the_initial_margin_is_a_daily_simulations_on_quantlibs_prices(name):
         assert g == pytest.approx(w, rel=0.06)
     disc = [math.exp(-RQ * (i + 1) * dt) for i in range(steps)]
     assert wf.mva == pytest.approx(-sum(x * 0.0065 * dt * d for x, d in zip(wf.im_profile, disc)), rel=1e-6)
+
+
+@pytest.mark.parametrize("touch_type, levels", [("NO_TOUCH", {"barrier": 1.23}), ("DOUBLE_NO_TOUCH", {"lower": 1.10, "upper": 1.23})])
+def test_a_no_touch_that_is_touched_has_paid_nothing_whatever_the_request_says_of_when(touch_type, levels, monkeypatch):
+    """"Paid at the hit" means something for a one-touch alone; a request can carry it for the others."""
+    csa = CSA(preset="VM_IM", collateralised=True, mpor_days=10.0, im_exchanged=True)
+    monkeypatch.setitem(CASES, "double x", (E("TOUCH", payout=Q, touch_type=touch_type, pay_at_hit=False, **levels), None, 182, 0.085, None))
+    plain, _ = _run("double x", csa)
+    monkeypatch.setitem(CASES, "double x", (E("TOUCH", payout=Q, touch_type=touch_type, pay_at_hit=True, **levels), None, 182, 0.085, None))
+    asked, _ = _run("double x", csa)
+    assert asked.im_profile == plain.im_profile and asked.cva == plain.cva and max(plain.im_profile) > 0

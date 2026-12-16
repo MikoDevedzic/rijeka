@@ -47,7 +47,7 @@ A netting set of a few trades simulates in a second or two (analytic valuation o
 
 ## Limits, stated
 
-- The margin period of risk is shorter than the monthly step, so the lagged value is a Brownian bridge inside the step; its noise is drawn independently per step, which makes the 99 % tail look jagged from one month to the next while the 95 % profile is smooth. Common random numbers across steps are a small next step.
+- The margin period of risk is shorter than the monthly step, so the lagged value is a Brownian bridge inside the step (for a set of swaps and swaptions that holds a Bermudan the rate is bridged and the trades are revalued in it, `ccr/valuation.lagged_set`, since 0.69.0); its noise is drawn independently per step, which makes the 99 % tail look jagged from one month to the next while the 95 % profile is smooth. Common random numbers across steps are a small next step.
 - Trade flows between grid points are margined by construction (the bridge's share of the jump is restored); settlement risk on a coupon is therefore not in the exposure, which is the usual CSA assumption and should be said when it is not the counterparty's.
 - One factor per currency: no curve twist in the exposure. The surface's term structure and smile are applied along the paths (since 2 November 2026: the risk-neutral spot steps with the ATM forward vols; an option is valued at each date at the forward vol for its remaining life and the smile at its path's moneyness, sticky-delta), but the surface's level does not move: no vol of vol. A pair without a surface uses a desk default vol, labelled.
 - The default spread for CVA is a desk default until the counterparty record carries its own.

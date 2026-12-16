@@ -65,9 +65,9 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   await expect(detail.locator('.ev-tests')).toHaveCount(0)
   await expect(app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: benchmarked' })).toHaveAttribute('aria-pressed', 'true')
   await app.screenshot({ path: 'e2e/.out/shots/evidence-bermudan.png' })
-  // a figure compared and found low says so, on the cell and in its words
-  await app.getByRole('button', { name: 'Bermudan swaption, MVA, margin: benchmarked, in part' }).click()
-  await expect(detail.locator('.ev-said')).toContainText('found 5 to 17% low')
+  // a figure known to read low says so in its words
+  await app.getByRole('button', { name: 'European swaption, MVA, margin: replicated' }).click()
+  await expect(detail.locator('.ev-said')).toContainText('it reads low')
   await app.getByRole('button', { name: 'Digital-asset forward, CVA, DVA: benchmarked, in part' }).click()
   await detail.getByRole('button', { name: 'SHOW THE TESTS' }).click()
   await expect(detail.locator('.ev-partly')).toContainText('In part:')

@@ -80,17 +80,20 @@ def bermudan_rows() -> list[Row]:
 
 
 # ── the pricer of the ticket, P&L and the paths (pricing/bermudan.py) ─────────
-def _fd(h, start, pays, K, payer, exercises, s=SIGMA):
+FINE = 3000          # the steps of the grid a day's change is read on
+
+
+def _fd(h, start, pays, K, payer, exercises, s=SIGMA, grid=400):
     """QuantLib's Hull-White finite-difference engine on the same dates, or Jamshidian's formula for one date."""
     sch = ql.Schedule([qd(d) for d in [start] + pays], ql.NullCalendar(), ql.Unadjusted)
     ois = ql.OvernightIndexedSwap(ql.Swap.Payer if payer else ql.Swap.Receiver, N, sch, K, ql.Actual360(), null_index(h))
     model = ql.HullWhite(h, A, s)
     if len(exercises) == 1:
         sw = ql.Swaption(ois, ql.EuropeanExercise(qd(exercises[0])))
-        sw.setPricingEngine(ql.FdHullWhiteSwaptionEngine(model, 400, 400, 0, 1e-7))
+        sw.setPricingEngine(ql.FdHullWhiteSwaptionEngine(model, grid, grid, 0, 1e-7))
     else:
         sw = ql.Swaption(ois, ql.BermudanExercise([qd(d) for d in exercises]))
-        sw.setPricingEngine(ql.FdHullWhiteSwaptionEngine(model, 400, 400, 0, 1e-7))
+        sw.setPricingEngine(ql.FdHullWhiteSwaptionEngine(model, grid, grid, 0, 1e-7))
     return sw.NPV()
 
 
@@ -125,14 +128,17 @@ def pricer_rows() -> list[Row]:
                 q = lambda hh=h, s=SIGMA, ex=dates: _fd(hh, start, pays, K, payer, ex, s)          # noqa: B023,E731
                 base = q()
                 ref = {"NPV": base, "vega (1bp of σ)": (q(s=SIGMA + 1e-4) - q(s=SIGMA - 1e-4)) / 2, "IR01": q(hh=up) - base, "European NPV": q(ex=dates[:1])}
-                ref["theta (1 day)"] = q(hh=_a_day_on(h)) - base
+                # A day's change is the difference of two grids, a few dollars in a million: at 400 steps it wanders by
+                # $15 on the long options, as much as the figure. At 3,000 it has settled.
+                today = _fd(h, start, pays, K, payer, dates, grid=FINE)
+                ref["theta (1 day)"] = _fd(_a_day_on(h), start, pays, K, payer, dates, grid=FINE) - today
                 set_eval(VAL)
                 got = {"NPV": r["npv"], "vega (1bp of σ)": r["vega"], "IR01": r["ir01"], "European NPV": r["european_npv"], "theta (1 day)": r["theta"]}
                 for m, v in ref.items():
-                    # a value to a twentieth of a basis point of notional, a sensitivity to a two-hundredth
-                    tol = 0.05 if "NPV" in m else 0.02 if m.startswith("theta") else 0.015
+                    # a value to a twentieth of a basis point of notional, a sensitivity to less
+                    tol = 0.05 if "NPV" in m else 0.003 if m.startswith("theta") else 0.015
                     rows.append(Row("Bermudan (pricer)", case, m, got[m], v, "bp of notional", tol, scale=1e4 / N,
-                                    cause="QuantLib's grid: a day's change is the difference of two grids, and moves by $12 as they are refined" if m.startswith("theta")
+                                    cause="QuantLib's grid, 3,000 steps each way: a day's change is the difference of two of them" if m.startswith("theta")
                                     else "quadrature on closed-form bonds against a finite-difference grid"))
     return rows
 

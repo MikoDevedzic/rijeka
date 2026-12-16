@@ -563,7 +563,7 @@ export function basisLine(basis) {
     // a Bermudan is exercised on the paths date by date (0.69.0); one booked with no list of dates on its expiry only
     const dates = Array.isArray(opt.exercise_dates) ? opt.exercise_dates : []
     if (dates.length) return `the option, exercised on the paths at ${dates.length === 1 ? dates[0] : `${dates.length} dates, ${dates[0]} to ${dates[dates.length - 1]}`}, then what is left of its swap${vol}`
-    const as = String(basis.run_as || '').toUpperCase() === 'EUROPEAN' ? ' · a Bermudan booked with no list of dates: exercised at the expiry only' : ''
+    const as = String(basis.run_as || '').toUpperCase() === 'EUROPEAN' ? ' · a Bermudan with no dates of its own: exercised at the expiry only' : ''
     return `the option to ${opt.expiry}, then its swap${vol}${as}`
   }
   const WORDS = { CAP: 'caps', FLOOR: 'floors' }

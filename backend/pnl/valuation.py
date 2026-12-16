@@ -199,6 +199,16 @@ def _value_swaption(db: Session, user: dict, trade, val_date: date, mkt: Market)
         return None
     start = date.fromisoformat(str(fixed["effective_date"])[:10])
     mat = date.fromisoformat(str(fixed["maturity_date"])[:10])
+    freq = str(fixed.get("payment_frequency") or "ANNUAL").upper()
+    period_y = {"ANNUAL": 1.0, "SEMI_ANNUAL": 0.5, "SEMIANNUAL": 0.5, "QUARTERLY": 0.25, "MONTHLY": 1 / 12}.get(freq, 1.0)
+    if ahead:
+        from pricing.bermudan import that_count
+        from pricing.swaption import swap_pay_dates
+        ahead = that_count(ahead, start, ([start] + swap_pay_dates(start, mat, period_y))[-2])
+        if ahead == [expiry]:                       # no date adds anything to the expiry: the European
+            ahead = []
+        if not ahead and expiry <= val_date:
+            return None
     ccy = str(fixed.get("currency") or trade.notional_ccy or "USD").upper()
     cid = fixed.get("discount_curve_id") or trade.discount_curve_id or "USD_SOFR"
     fallback = [] if mkt.quotes(cid) else [cid]
@@ -206,8 +216,6 @@ def _value_swaption(db: Session, user: dict, trade, val_date: date, mkt: Market)
     expiry_y = (expiry - val_date).days / 365.0
     tenor_y = max((mat - start).days / 365.25, 0.25)
     vol_bp, vol_src = swaption_vol_bp(mkt, ccy, expiry_y, tenor_y)
-    freq = str(fixed.get("payment_frequency") or "ANNUAL").upper()
-    period_y = {"ANNUAL": 1.0, "SEMI_ANNUAL": 0.5, "SEMIANNUAL": 0.5, "QUARTERLY": 0.25, "MONTHLY": 1 / 12}.get(freq, 1.0)
     notional = float(fixed.get("notional") or trade.notional or 0.0)
     if ahead:
         # A Bermudan, on the function its ticket is priced by (pricing/bermudan.py): the desk's mean reversion, and σ

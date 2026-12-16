@@ -24,7 +24,7 @@ from typing import Any, Optional
 import numpy as np
 
 from ccr.calibration import CURVE_OF
-from ccr.simulate import Paths, bond, growth
+from ccr.simulate import Paths, bond, bond_at, growth
 
 log = logging.getLogger("rijeka.ccr")
 DEFAULT_VOL_BP = 85.0
@@ -385,10 +385,12 @@ def swaption_terms(trade, legs: list[dict], asof: date) -> dict[str, Any]:
     return {"expiry": expiry, "K": K, "is_payer": is_payer, "sign": sign}
 
 
-def value_swaption(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], swap_value) -> np.ndarray:
+def value_swaption(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], swap_value, at: Optional[float] = None, x: Optional[np.ndarray] = None) -> np.ndarray:
     """swap_value(item, paths, j) values the underlying swap (struck at K) on the paths at grid j; the result
-    is from our side: negative when we sold the option and the holder exercises against us."""
-    return float(item.get("sign", 1.0)) * _value_swaption_long(item, paths, i, fx_to_usd, swap_value)
+    is from our side: negative when we sold the option and the holder exercises against us. With `at` (years from
+    as-of) and the rate's state `x` there, the value is at that time and not on the grid date, and swap_value too
+    values the swap there (ccr.valuation.lagged_set)."""
+    return float(item.get("sign", 1.0)) * _value_swaption_long(item, paths, i, fx_to_usd, swap_value, at, x)
 
 
 def swaption_flows(item: dict, asof: date) -> dict:
@@ -557,11 +559,11 @@ def bermudan_exercised(item: dict, paths: Paths) -> np.ndarray:
     return item["_taken"][1]
 
 
-def _value_bermudan_long(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], swap_value) -> np.ndarray:
+def _value_bermudan_long(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], swap_value, at: Optional[float] = None, x: Optional[np.ndarray] = None) -> np.ndarray:
     """The option while it is held, the swap it delivered from the exercise on. A path that has exercised more than
     once ago and one that exercised last hold the same swap as soon as the periods the later one left out are paid,
     so the swaps are valued together from there."""
-    asof = paths.grid[0]; t_i = float(paths.t[i])
+    asof = paths.grid[0]; t_i = float(paths.t[i]) if at is None else float(at)
     b = bermudan(item, paths)
     taken = bermudan_exercised(item, paths)
     key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"
@@ -570,7 +572,7 @@ def _value_bermudan_long(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, 
     v = np.zeros(paths.n_paths)
     if ahead < len(b.times):
         held = (taken < 0) | (taken >= ahead)
-        v = np.where(held, item["N"] * b.value(t_i, paths.x[key][:, i], ahead) * fx_to_usd.get(item["ccy"], 1.0), 0.0)
+        v = np.where(held, item["N"] * b.value(t_i, paths.x[key][:, i] if x is None else x, ahead) * fx_to_usd.get(item["ccy"], 1.0), 0.0)
     groups: dict[tuple, list] = {}
     for j in gone:
         legs = delivered_legs(item, item["exercises"][j])
@@ -583,10 +585,10 @@ def _value_bermudan_long(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, 
     return v
 
 
-def _value_swaption_long(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], swap_value) -> np.ndarray:
+def _value_swaption_long(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], swap_value, at: Optional[float] = None, x: Optional[np.ndarray] = None) -> np.ndarray:
     if item.get("exercises"):
-        return _value_bermudan_long(item, paths, i, fx_to_usd, swap_value)
-    asof = paths.grid[0]; t_i = float(paths.t[i])
+        return _value_bermudan_long(item, paths, i, fx_to_usd, swap_value, at, x)
+    asof = paths.grid[0]; t_i = float(paths.t[i]) if at is None else float(at)
     T_exp = _years(asof, item["expiry"])
     key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"
     k = fx_to_usd.get(item["ccy"], 1.0)
@@ -595,13 +597,16 @@ def _value_swaption_long(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, 
         if not fl["fixed"]:
             return np.zeros(paths.n_paths)
         seen: dict[float, np.ndarray] = {}
-        P = lambda T: seen[T] if T in seen else seen.setdefault(T, bond(paths, key, i, T))    # noqa: E731
+        P = lambda T: seen[T] if T in seen else seen.setdefault(T, bond(paths, key, i, T) if x is None else bond_at(paths, key, t_i, x, T))    # noqa: E731
         A = sum(tau * P(ty) for ty, tau in fl["fixed"])
         # the forward of the swap delivered: its floating leg over its annuity, on the path's bonds, so
         # N·A·(F − K) is that swap's value on the path and the option meets its own exercise at the expiry
         F = _sum_of_bond_products(fl["floating"], P) / np.maximum(A, 1e-12)
         return item["N"] * A * bachelier(F, item["K"], T_exp - t_i, hw_implied_vol(item, paths), item["is_payer"]) * k
     # at or after expiry: physical settlement on the paths that were in the money at expiry
+    if at is not None:
+        from ccr.valuation import value_swap                # the exercise is decided where it always is, at the expiry
+        return np.where(exercised(item, paths, lambda it, p, j: value_swap(it, p, j, {})), swap_value(item, paths, i), 0.0)
     return np.where(exercised(item, paths, swap_value), swap_value(item, paths, i), 0.0)
 
 

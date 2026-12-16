@@ -53,6 +53,16 @@ def exercise_dates(expiry: date, start: date, end: date) -> list[date]:
     return out
 
 
+def that_count(dates: Sequence[date], first: date, last: date) -> list[date]:
+    """The dates worth holding, of a swap whose first period starts on `first` and last on `last`. A date with nothing
+    left to deliver is dropped; so is one after which the same whole swap can still be had on a later date: the right
+    to a swap is never worth less than the swap, so it would not be used. (A trade booked before 0.69.0 holds each
+    year up to the expiry, all into one swap: it is the European it was sold as.)"""
+    roll = timedelta(days=ROLL_DAYS)
+    left = [d for d in sorted(set(dates)) if d <= last + roll]
+    return [d for d, nxt in zip(left, left[1:] + [None]) if nxt is None or nxt > first + roll]
+
+
 def schedule_years(dates: Sequence[date], trade_date: date) -> list[float]:
     """The dates as a booking and its signed record hold them: years of 365 days from the trade date."""
     return [round((d - trade_date).days / YEAR, 6) for d in dates]
@@ -210,7 +220,8 @@ def price_bermudan(notional: float, strike: float, is_payer: bool, expiry: date,
     right to exercise on the expiry alone (on the first date still to come, once the expiry has passed)."""
     from pricing.swaption import swap_pay_dates
     pays = swap_pay_dates(start, end, pay_freq_y)
-    left = [d for d in sorted(set(dates)) if d > asof]
+    ahead = [d for d in sorted(set(dates)) if d > asof]
+    left = that_count(ahead, start, ([start] + list(pays))[-2])
     if not left:
         raise ValueError("every exercise date has passed")
 
@@ -223,8 +234,9 @@ def price_bermudan(notional: float, strike: float, is_payer: bool, expiry: date,
     fit = None
     sigma_at = lambda bump: sigma + bump / 1e4                                                       # noqa: E731
     if sigma is None:
-        if vols_bp is None or len(vols_bp) != len(left):
+        if vols_bp is None or len(vols_bp) != len(ahead):
             raise ValueError("a vol for each exercise date still to come")
+        vols_bp = [v for d, v in zip(ahead, vols_bp) if d in left]
         sigma_at = lambda bump: coterminal_sigma(a, start, end, left, [max(x + bump, 0.01) for x in vols_bp], curve, asof, pay_freq_y)["sigma"]      # noqa: E731
         fit = coterminal_sigma(a, start, end, left, vols_bp, curve, asof, pay_freq_y)
         sigma = fit["sigma"]

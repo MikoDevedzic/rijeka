@@ -264,6 +264,22 @@ def rate_between(paths: Paths, key: str, T_years: float) -> np.ndarray:
     return state
 
 
+def states_at(paths: Paths, key: str, T_years: float, z: np.ndarray) -> np.ndarray:
+    """rate_between at a time that need not be a whole number of days from a grid date (a margin period of 10/250 of a
+    year is 14.6 days): between the states of the two days either side, with the variance a path has between them,
+    drawn from `z` (one standard normal per path). On a day, that day's state."""
+    i = min(max(int(np.searchsorted(paths.t, T_years + 1e-9)), 1), len(paths.t) - 1)
+    t0, D = float(paths.t[i - 1]), (paths.grid[i] - paths.grid[i - 1]).days
+    n = min(max((T_years - t0) * 365.25, 0.0), float(D))
+    d = int(math.floor(n + 1e-6))
+    f = max(n - d, 0.0)
+    lo = rate_between(paths, key, t0 + d / 365.25)
+    if f < 1e-6:
+        return lo
+    hi = rate_between(paths, key, t0 + (d + 1) / 365.25)
+    return lo + f * (hi - lo) + max(paths.calib.factors[key].sigma, 1e-6) * math.sqrt(f * (1.0 - f) / 365.25) * z
+
+
 def spot_between(paths: Paths, key: str, T_years: float) -> np.ndarray:
     """The spot of factor `key` on every path at a time that is not a grid date: the level the path passed through
     between the two grid levels either side. In logs the path is a straight line between them (its drift is linear

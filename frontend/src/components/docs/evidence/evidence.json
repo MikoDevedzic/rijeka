@@ -455,11 +455,11 @@
    "by_hand": [
     "generic waterfall tests"
    ],
-   "limits": "as rates G: IM is the engine's percentile estimate, no outside figure",
+   "limits": "as rates G: IM is the engine's percentile estimate, no outside figure Measured on 16 December 2026 against the lattice of tests/reference/lattice.py (one year into five, payer and receiver): the initial margin is 12 to 14 % low at every year, because the value a margin period back is drawn with one variance for every path.",
    "cards": [],
    "said": {
     "checked": "The run is rebuilt in a workbook and agrees.",
-    "not_checked": "It is the engine's own estimate. For an option on a rate it reads low: 5 to 17% low where we measured it, on the Bermudan."
+    "not_checked": "It is the engine's own estimate, and it reads low: 12 to 14% under a separate lattice where we measured it. The fix made for the Bermudan is not yet made here."
    },
    "kind": "REPLICATED",
    "files": []
@@ -523,11 +523,11 @@
     "tests/test_bermudan_paths.py::test_a_booked_bermudan_is_revalued_as_one_and_reads_the_surface (one basis point on the saved surface is the vega)",
     "tests/integration/test_scenario_shifts.py::test_a_bermudans_vol_shift_moves_the_surface_its_model_is_fitted_to"
    ],
-   "limits": "The vega compared is to the model's own volatility; that a basis point of the market's surface passes through the fit to the ticket's vega is held by the engine's own tests. The ladder by curve tenor and by point of the surface has no row of its own: it reprices with the function compared here. Theta is compared to 0.02 bp of notional, where QuantLib's own grid is the limit. No gamma is shown.",
+   "limits": "The vega compared is to the model's own volatility; that a basis point of the market's surface passes through the fit to the ticket's vega is held by the engine's own tests. The ladder by curve tenor and by point of the surface has no row of its own: it reprices with the function compared here. Theta is compared to 0.003 bp of notional on a grid of 3,000 steps: on a coarser one QuantLib's own figure has not settled. No gamma is shown.",
    "cards": [],
    "said": {
-    "checked": "The sensitivities to volatility, to rates and to the passing of a day match QuantLib bumped the same way.",
-    "not_checked": "The ladder by tenor has no comparison of its own."
+    "checked": "The change for a move in rates, for a move in the model's volatility and for the passing of a day matches QuantLib bumped the same way.",
+    "not_checked": "The ticket's vega moves the market's volatilities and fits the model again: that step is held by our own tests, not by an outside one. The ladder by tenor has no comparison."
    },
    "kind": "BENCHMARKED",
    "files": [
@@ -625,12 +625,11 @@
    ],
    "replication": [],
    "by_hand": [],
-   "limits": "The engine's margin for a Bermudan is 5 to 17 % under the lattice's 99th percentile fall over ten days: the engine steps every path back over the margin period with one variance, and an option does not move by the same amount on every path. The size is measured and held by the test; it is not yet mended. It is the engine's own estimate, not an industry margin model.",
+   "limits": "One option: a one-year into five-year swaption with five exercise dates, one curve and one (a, sigma), 100,000 paths, a payer and a receiver. The lattice was written for this check by the same team and shares none of the engine's pricing code. The margin we post is compared, at each year; the margin we call is the same calculation on the other side. In a set that also holds a cap, a currency or a digital-asset trade the older way is kept, which reads 9 to 15 % low for this option. It is the engine's own estimate, not an industry margin model.",
    "cards": [],
-   "in_part": "The margin is compared at each year and reads 5 to 17 % under the lattice's: a measured shortfall, not an agreement.",
    "said": {
-    "checked": "Compared with a separate lattice each year, and found 5 to 17% low.",
-    "not_checked": "The shortfall is measured and not yet mended. It is the engine's own estimate, not an industry margin model."
+    "checked": "Within 2% of a separate lattice's margin at every year. This check found ours 9 to 15% low, and it has been rebuilt.",
+    "not_checked": "One option. It is the engine's own estimate, not an industry margin model."
    },
    "kind": "BENCHMARKED",
    "files": [
@@ -811,7 +810,7 @@
    "cards": [],
    "said": {
     "checked": "The run is rebuilt in a workbook and agrees.",
-    "not_checked": "It is the engine's own estimate."
+    "not_checked": "It is the engine's own estimate, taken the way that reads low for a swaption; not measured for a cap."
    },
    "kind": "REPLICATED",
    "files": []
@@ -2156,6 +2155,7 @@
  "findings": [
   {
    "id": "bermudan-was-its-european",
+   "figure": "Value, USD",
    "found": "2026-12-16",
    "title": "A Bermudan swaption was worth no more than its European",
    "product": "bermudan",
@@ -2173,6 +2173,7 @@
   },
   {
    "id": "cap-option-time",
+   "figure": "Premium, USD",
    "found": "2026-12-15",
    "title": "A cap was priced 0.7% to 3% too high, and its test was green",
    "product": "capfloor",
@@ -2199,6 +2200,7 @@
   },
   {
    "id": "one-touch-payout-read-as-a-loss",
+   "figure": "Margin, USD",
    "found": "2026-12-16",
    "title": "A one-touch option's payout was counted as a loss in its margin",
    "product": "fx-option-styles",
@@ -3477,13 +3479,13 @@
    },
    {
     "case": "3Y into 10Y payer at the money, on 10,000,000",
-    "was": 372993,
+    "was": 372990,
     "is": 549014,
     "change_pct": 47.2
    },
    {
     "case": "3Y into 10Y receiver at the money, on 10,000,000",
-    "was": 372993,
+    "was": 372990,
     "is": 480296,
     "change_pct": 28.8
    }

@@ -96,7 +96,8 @@ class Lattice:
         """The 99th percentile of the fall over the margin period to step i, the period's own payments left out of both
         ends. From each node a period back the state moves to a normal with the model's own mean and variance."""
         d = back_by * self.dt
-        z, w = np.polynomial.hermite_e.hermegauss(81)
+        z = np.linspace(-6.0, 6.0, 1201)             # an even, fine grid: a percentile is read off the points themselves,
+        w = np.exp(-0.5 * z * z)                     # and a quadrature's 81 stood a third of a deviation apart in the tail
         w = w / w.sum()
         move, prob = [], []
         for p, v in zip(before, (v_held, v_taken)):

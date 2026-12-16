@@ -12,8 +12,8 @@ import pytest
 
 from ccr import options as O
 from ccr.simulate import account, deflator
-from ccr.valuation import NettingSet, flows_per_step, leg_schedule
-from pricing.bermudan import booked_dates, exercise_dates, price_bermudan, schedule_years
+from ccr.valuation import NettingSet, flows_per_step, lagged_set, leg_schedule
+from pricing.bermudan import booked_dates, exercise_dates, price_bermudan, schedule_years, that_count
 from pricing.csa import CSA
 from pricing.curve import Curve
 from pricing.xva_engine import WaterfallParams, run_waterfall
@@ -112,13 +112,36 @@ def test_the_initial_margin_is_the_lattices_ninety_ninth_percentile_fall_over_te
     par = WaterfallParams(notional=N, maturity_y=float(LAST), dt=dt, theta=0.0375, cp_cds_bp=85.0, ftp_bp=65.0)
     p0 = run.p.p0[KEY]
     disc = [float(p0(k * dt)) for k in range(len(run.p.t) + 1)]
-    wf = run_waterfall(run.V[:, 1:], run.V[0, 0], disc, par, csa, settled=-paid, deflator=run.w)
-    # The engine draws the value a margin period back by a bridge with one variance for all the paths, so it misses that
-    # the paths where the option moves most fill the tail: its margin stands 5 to 17 % below the lattice's, never above.
+    wf = run_waterfall(run.V[:, 1:], run.V[0, 0], disc, par, csa, settled=-paid, deflator=run.w, lag_values=lagged_set(_set(run.it), run.p, FX))
     for k in range(FIRST, LAST):
-        assert 0.80 * run.ref["im_post"][k] < wf.im_profile[12 * k - 1] < 1.02 * run.ref["im_post"][k], k
+        assert wf.im_profile[12 * k - 1] == pytest.approx(run.ref["im_post"][k], rel=0.03), k
+    # the bridge between two values, with one variance for every path, misses that the paths where the option moves most
+    # fill the tail: 9 to 15 % under the lattice, which is what stood here until the option was valued a margin period back
+    old = run_waterfall(run.V[:, 1:], run.V[0, 0], disc, par, csa, settled=-paid, deflator=run.w)
+    assert all(0.84 < old.im_profile[12 * k - 1] / run.ref["im_post"][k] < 0.92 for k in range(FIRST, LAST))
     # and the charge is that margin funded at the spread to the end
     assert wf.mva == pytest.approx(-sum(x * 0.0065 * dt * disc[i + 1] for i, x in enumerate(wf.im_profile)), rel=1e-9)
+
+
+def test_the_value_a_margin_period_back_is_the_price_and_moves_with_the_swap_beside_it(run):
+    """With what had been paid by then, it is worth today's price at every date, as the value on the grid is; the swap an
+    option is hedged with is read at the same state; and a set the function cannot value whole keeps the bridge."""
+    sign = {**run.it, "sign": -1.0}
+    lag = lagged_set(_set(run.it), run.p, FX)(0.04, np.random.default_rng(1))
+    paid = np.cumsum(flows_per_step(_set(run.it), run.p, FX, 0.04), axis=1)[:, 1:]
+    for i in (3, 12, 13, 30, 48, 71):
+        when = float(run.p.t[i]) - 0.04
+        # rolled to the date on the curve's own forward: the discounting of a fortnight moves with nothing that matters here
+        v = (lag[:, i - 1] + paid[:, i - 1]) / (run.A[:, i - 1] * (run.A[:, i] / run.A[:, i - 1]) ** ((when - run.p.t[i - 1]) / (run.p.t[i] - run.p.t[i - 1])))
+        cash = np.zeros(len(v)) if i == 3 else (np.cumsum(flows_per_step(_set(run.it), run.p, FX) / run.A, axis=1)[:, i - 1])
+        assert (v - cash).mean() == pytest.approx(run.V[0, 0], abs=noise(v - cash) + 60.0), i
+    two = _set(run.it)
+    two.items = [run.it, sign]
+    assert np.abs(lagged_set(two, run.p, FX)(0.04, np.random.default_rng(1))).max() < 1e-6            # bought and sold: nothing
+    two.items = [run.it, {"kind": "FX_FORWARD", "ccy": "USD"}]
+    assert lagged_set(two, run.p, FX) is None
+    two.items = [{**run.it, "exercises": None}]
+    assert lagged_set(two, run.p, FX) is None
 
 
 # ── the dates, and what a booking holds ──────────────────────────────────────
@@ -145,6 +168,19 @@ def test_dates_into_one_swap_are_worth_the_european_and_dates_into_what_is_left_
     assert old["npv"] == pytest.approx(old["european_npv"], rel=1e-4)
     assert new["european_npv"] == pytest.approx(old["european_npv"], rel=1e-9)
     assert new["npv"] > 1.3 * new["european_npv"]
+    # a surface that slopes does not move it: the dates that add nothing are not in the fit
+    vols = [60.0, 75.0, 90.0]
+    sloped = price_bermudan(*args, early, A_, curve, ASOF, vols_bp=vols, greeks=False)
+    assert sloped["npv"] == price_bermudan(*args, [expiry], A_, curve, ASOF, vols_bp=vols[2:], greeks=False)["npv"] and sloped["exercise_dates"] == [expiry]
+
+
+def test_a_date_that_delivers_nothing_new_or_nothing_at_all_is_left_out():
+    first, last = date(2027, 12, 16), date(2031, 12, 16)
+    d = exercise_dates(date(2027, 12, 14), first, date(2032, 12, 16))
+    assert that_count(d, first, last) == d
+    assert that_count([date(2026, 12, 14), date(2027, 6, 14)] + d, first, last) == d                    # before the swap starts, all into one swap
+    assert that_count(d + [date(2032, 6, 1)], first, last) == d                                         # after its last period has begun
+    assert that_count([date(2032, 6, 1)], first, last) == []
 
 
 # ── P&L: the booked option on the function its ticket is priced by ───────────
@@ -180,6 +216,10 @@ def test_a_booked_bermudan_is_revalued_as_one_and_reads_the_surface():
     # booked with no list, it is the option its record states: exercised on the expiry date alone
     eu = _booked_value(day)
     assert "Bermudan" not in str(eu.get("model")) and v["npv"] > 1.05 * eu["npv"] > 0
+    # booked before 0.69.0, with dates up to the expiry that all deliver the one swap: the European, to the cent
+    assert _booked_value(day, {"exercise_schedule_y": [0.25, 0.5, 1.0]})["npv"] == eu["npv"]
+    # a date with nothing left to deliver does not stop the trade being valued
+    assert _booked_value(day, {"exercise_schedule_y": held["exercise_schedule_y"] + [5.8]})["npv"] == pytest.approx(v["npv"], rel=1e-9)
     # past its first date it is an option still, on the dates left; past its last it is handed back to the swap
     later = _booked_value(date(2029, 6, 1), held)
     assert later["npv"] > 0 and "3 Europeans" in later["model"]

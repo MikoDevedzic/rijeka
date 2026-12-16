@@ -173,7 +173,10 @@ bridge, the estimate agrees to sampling error at 8 to 110 % vol (`tests/test_fx_
 tickets bridged between grid VALUES, which keeps the variance of the move but is Gaussian where the value is
 lognormal: the margin we call read within about 1 % at currency vols and 9 to 18 % low at 55 to 110 % (the
 validator's own figure on 10 November 2026 was 7 to 15 %). On a digital asset the level also has vol regimes since 0.24.0 (below), and the margin estimate is checked against a simulation day by day (`tests/test_vol_regimes.py`). The rates ticket and the netting-set engine
-(`ccr/exposure.py`: the credit page, the reserves, the incremental charge) still bridge between values, so a
+(`ccr/exposure.py`: the credit page, the reserves, the incremental charge) still bridge between values, except for a set of swaps and swaptions that holds a Bermudan (0.69.0,
+`ccr/valuation.lagged_set`): the rate is taken a margin period back and every trade valued in that state. A
+Bermudan's margin is then within 2 % of a separate lattice's, where the bridge stood 9 to 15 % low; a European
+swaption's, still bridged, is 12 to 14 % low. So a
 margined digital-asset position is charged a little differently there and on its ticket. The validator's own
 simulation (11 November 2026, her code, a Garman–Kohlhagen formula of her own) puts the forward's margin within
 1.1 % date by date and a European call's within 1.6 %, at 80 % vol and both margin periods. One approximation in the option's lag is the paths' own (a second, the time left in the expiry's own step running to the grid date, went in 0.64.0: see the expiry's own step below): a barrier or a touch carries the knock state of the grid dates before t − δ and is then valued by a closed form that monitors continuously, so a path beyond the barrier at t − δ that has not knocked on the grid is valued as knocked, though about a third of those are back inside at the next grid date. Near the barrier that overstates the move (the validator, 11 November 2026: 9 % of paths at the second month of a six-month up-barrier at 115 % of spot and 80 % vol; valued at the barrier instead, the margin called moved 13 % at that date and 2 to 3 % later). It goes when the paths monitor between grid dates.

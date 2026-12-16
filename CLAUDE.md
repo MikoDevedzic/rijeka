@@ -517,5 +517,5 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   benchmarked when one part of its figure was (CVA and not DVA, the valuation along paths and not the exposure).
   Where a summary word is derived, a cell that reaches part of its figure says which part, on the summary itself
   and not only in the detail. And a gate in the browser hides a page; say so, and never call hidden data private.
-- A figure with no check is not a gap in the paperwork: of the eleven that had none, checking them found two faults.
+- A figure with no check is not a gap in the paperwork: of the eleven that had none, checking them found three faults.
   Say "not yet checked" in plain words on the day it is found, then check it, before building anything on it.

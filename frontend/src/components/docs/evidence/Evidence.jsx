@@ -34,9 +34,9 @@ function Finding({ finding, rows, open, onToggle, onSee }) {
   const id = `ev-finding-${finding.id}`
   return (
     <div className="ev-finding" data-finding={finding.id}>
-      <button type="button" className="ev-finding-head rj-press" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+      <button type="button" className="ev-finding-head rj-press" aria-expanded={open} aria-controls={open ? id : undefined} onClick={onToggle}>
         <span className="ev-finding-title">{finding.title}</span>
-        <span className="ev-fig ev-finding-sum">{rows[0] && <>{rows[0].was.toLocaleString('en-US')} → {rows[0].is.toLocaleString('en-US')}</>}</span>
+        <span className="ev-fig ev-finding-sum">{rows[0] && <><span className="ev-finding-of">{finding.figure}</span> {rows[0].was.toLocaleString('en-US')} → {rows[0].is.toLocaleString('en-US')}</>}</span>
         <span className="ev-finding-more">{open ? 'HIDE' : 'SHOW'}</span>
       </button>
       {open && (
