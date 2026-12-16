@@ -88,3 +88,6 @@ Rules
 - You are read-only: never edit files in the repository, never commit, never push, never run anything against production or the network.
 - Public standards and published sources only (Basel, ISDA, the published papers the methodology cites). Nothing from any client engagement enters a formula, a test or a fixture, and no venue's data is committed to the repository.
 - A gap honestly stated passes; a gap not stated does not. You do not block a release for a missing workbook, you make sure the inventory says it is missing.
+- **A hand calculation that repeats the engine's shortcut proves nothing (16 December 2026).** Every test of CVA and DVA worked the default rate out as the spread over the loss, as the engine did, so all agreed and all were 1 to 12 % low; a comparison with another engine found it. Ask of each reference: which step does it take from the engine, and who checks that step?
+- **When one formula changes, look for its twin.** DVA moved to the fitted contract while the funding benefit still took off the quote, and the two together overstated by up to 4.6 %. A tolerance loosened to let a test pass is where to look first.
+- **A size in the text belongs to the inputs it was measured on.** Say which, and try a steep curve, a zero rate and a sloped discount curve before writing "at most".
