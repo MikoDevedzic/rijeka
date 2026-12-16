@@ -1561,7 +1561,7 @@
      {
       "rule": "Against QuantLib's own pricer of a cap on the compounded rate. The row shows that pricer is the Bachelier formula at a third of the period between its first and last fixing dates, to the tolerance of a value. That the engine uses the same time between the period's start and end rests on the rows above it and on the option time's own test, not on this row.",
       "measured": "On 15 December 2026 the largest of the four differences was 1.2e-6% of premium against 0.001%. Before the day is allowed for, the engine is 0.02% to 0.07% of premium above QuantLib.",
-      "source": "P. Lyashenko and F. Mercurio, Looking forward to backward-looking rates, 2019, section 6.3, as cited in QuantLib's source (ql/cashflows/blackovernightindexedcouponpricer.cpp); IEEE Std 754-2019, binary64: about sixteen significant digits; N. J. Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., SIAM 2002, on how rounding errors build up over a calculation",
+      "source": "A. Lyashenko and F. Mercurio, Looking forward to backward-looking rates, 2019, section 6.3, as cited in QuantLib's source (ql/cashflows/blackovernightindexedcouponpricer.cpp); IEEE Std 754-2019, binary64: about sixteen significant digits; N. J. Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed., SIAM 2002, on how rounding errors build up over a calculation",
       "metrics": [
        "NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer"
       ]
@@ -1835,7 +1835,7 @@
   "par-swap-reprices-its-quote": {
    "state": "READY",
    "held_for": [],
-   "ran_at": "2026-12-15",
+   "ran_at": "2026-12-16",
    "version": "0.68.1",
    "reference": "QuantLib 1.44",
    "passed": true,
@@ -2328,7 +2328,7 @@
   "hull-white-calibration-round-trip": {
    "state": "READY",
    "held_for": [],
-   "ran_at": "2026-12-15",
+   "ran_at": "2026-12-16",
    "version": "0.68.1",
    "reference": null,
    "passed": true,
@@ -2379,7 +2379,7 @@
   "cap-floor-against-bachelier": {
    "state": "READY",
    "held_for": [],
-   "ran_at": "2026-12-15",
+   "ran_at": "2026-12-16",
    "version": "0.68.1",
    "reference": "QuantLib 1.44",
    "passed": true,
@@ -2664,7 +2664,7 @@
   "schedule-dates-against-quantlib": {
    "state": "READY",
    "held_for": [],
-   "ran_at": "2026-12-15",
+   "ran_at": "2026-12-16",
    "version": "0.68.1",
    "reference": "QuantLib 1.44",
    "passed": true,
@@ -2897,7 +2897,7 @@
   "cva-against-a-strip-of-swaptions": {
    "state": "READY",
    "held_for": [],
-   "ran_at": "2026-12-15",
+   "ran_at": "2026-12-16",
    "version": "0.68.1",
    "reference": "QuantLib 1.44",
    "passed": true,
@@ -2939,7 +2939,7 @@
   "floating-leg-telescopes": {
    "state": "READY",
    "held_for": [],
-   "ran_at": "2026-12-15",
+   "ran_at": "2026-12-16",
    "version": "0.68.1",
    "reference": null,
    "passed": true,
@@ -3055,7 +3055,7 @@
   "netting-never-increases-exposure": {
    "state": "READY",
    "held_for": [],
-   "ran_at": "2026-12-15",
+   "ran_at": "2026-12-16",
    "version": "0.68.1",
    "reference": null,
    "passed": true,

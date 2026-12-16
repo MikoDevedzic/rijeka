@@ -115,7 +115,7 @@ CARDS: tuple[Card, ...] = (
                            "the option time's own test, not on this row.",
                       measured="On 15 December 2026 the largest of the four differences was 1.2e-6% of premium against 0.001%. Before "
                                "the day is allowed for, the engine is 0.02% to 0.07% of premium above QuantLib.",
-                      source="P. Lyashenko and F. Mercurio, Looking forward to backward-looking rates, 2019, section 6.3, as cited in "
+                      source="A. Lyashenko and F. Mercurio, Looking forward to backward-looking rates, 2019, section 6.3, as cited in "
                              "QuantLib's source (ql/cashflows/blackovernightindexedcouponpricer.cpp); " + _IEEE,
                       metrics=("NPV less the option-time difference, vs QuantLib's compounded-rate caplet pricer",)),
                 Basis(rule="Vega is a difference of two values a basis point of volatility apart, so it carries the noise of both "
