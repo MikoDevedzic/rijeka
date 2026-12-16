@@ -625,7 +625,7 @@
    ],
    "replication": [],
    "by_hand": [],
-   "limits": "One option: a one-year into five-year swaption with five exercise dates, one curve and one (a, sigma), 100,000 paths, a payer and a receiver. The lattice was written for this check by the same team and shares none of the engine's pricing code. The margin we post is compared, at each year; the margin we call is the same calculation on the other side. In a set that also holds a cap, a currency or a digital-asset trade the older way is kept, which reads 9 to 15 % low for this option. It is the engine's own estimate, not an industry margin model.",
+   "limits": "One option: a one-year into five-year swaption with five exercise dates, one curve and one (a, sigma), 100,000 paths, a payer and a receiver. The lattice was written for this check by the same team and shares none of the engine's pricing code. The margin we post is compared, at each year; the margin we call, the same calculation on the other side, is not. In a set that also holds a cap, a currency or a digital-asset trade the older way is kept, which reads 9 to 15 % low for this option. It is the engine's own estimate, not an industry margin model. The test on one seed allows 3 %.",
    "cards": [],
    "said": {
     "checked": "Within 2% of a separate lattice's margin at every year. This check found ours 9 to 15% low, and it has been rebuilt.",

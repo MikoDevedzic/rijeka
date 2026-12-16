@@ -294,7 +294,7 @@ def test_a_bermudan_is_exercised_on_its_dates_by_the_ticket_the_netting_set_and_
     assert o["exercise_style"] == "BERMUDAN" and [float(y) for y in o["exercise_schedule_y"]] == berm["terms"]["exercise_schedule_y"]
 
 
-def test_a_margined_bermudan_is_one_calculation_on_the_ticket_in_the_set_and_in_the_capital_report(client, auth_a, ids):
+def test_a_margined_bermudan_is_one_calculation_on_the_ticket_in_the_set_and_in_the_capital_report(client, auth_a, ids, monkeypatch):
     """Under a margin agreement the value a margin period back is the option's own, in the rate's state then
     (ccr.valuation.lagged_set), wherever the trade is run; and what a Bermudan adds to a swap is a difference of two
     runs that go back the same way."""
@@ -328,11 +328,31 @@ def test_a_margined_bermudan_is_one_calculation_on_the_ticket_in_the_set_and_in_
         sw["counterparty_id"] = cp
         r = client.post("/api/book/trade", json=sw, headers=auth_a)
         assert r.status_code == 201, r.text[:300]
+        import ccr.report
+        import ccr.valuation
+        real, ways = ccr.valuation.lagged_set, []
+
+        def watched(ns, *a, **k):
+            f = real(ns, *a, **k)
+            ways.append((any(it.get("exercises") for it in ns.items), f is not None))
+            return f
+        monkeypatch.setattr(ccr.report, "lagged_set", watched)
+        monkeypatch.setattr(ccr.valuation, "lagged_set", watched)
         beside = added(berm)
         assert beside["other_trades"] == 1 and beside["incremental"]["mva"] >= net["incremental"]["mva"] * 1.02
+        assert (True, True) in ways and (False, True) in ways, "the set without the Bermudan goes back the same way"
+        assert all(exact for _, exact in ways)
+        # a fee still to come is known money: it moves no margin, and one we are owed leaves the margined exposure be
+        fee = {"type": "UPFRONT", "direction": "RECEIVE", "currency": "USD", "amount": 500000, "date": "2028-06-19"}
+        owed = _ticket(client, auth_a, trade=berm, fees=[fee], valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"],
+                       csa={"preset": "BILATERAL", "threshold_cp": 0, "threshold_own": 0, "mta": 0, "mpor_days": net["csa"]["mpor_days"], "im_exchanged": True})
+        assert owed["fees"]["pv"] > 400000
+        assert owed["xva"]["mva"] == pytest.approx(tk["xva"]["mva"], rel=1e-3) and owed["xva"]["cva"] == pytest.approx(tk["xva"]["cva"], rel=0.05)
+        del ways[:]
         # the credit report of the counterparty, and the capital grid, take the same road
         g = client.post("/api/capital/trade", json={"counterparty_id": cp, "trade": berm, "n_paths": 1000}, headers=auth_a)
         assert g.status_code == 200, g.text[:300]
+        assert (True, True) in ways and (False, True) in ways and all(exact for _, exact in ways)
     finally:
         # the swap booked above keeps its counterparty from being deleted: the stack's database is thrown away
         client.put(f"/api/counterparties/{cp}", json={"csa_type": "NO_CSA"}, headers=auth_a)

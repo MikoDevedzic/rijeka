@@ -385,11 +385,12 @@ def lagged_set(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], exact:
         return None
     keys = {it["ccy"]: f"RATES:{CURVE_OF.get(it['ccy'], it['ccy'] + '_OIS')}" for it in ns.items}
 
-    done: dict[float, tuple] = {}                  # a report asks for one set under several regimes: one valuation a margin period
+    done: dict[tuple, tuple] = {}                  # a report asks for one set under several regimes: one valuation for a margin period and a seed
 
     def lag_values(lag_y: float, rng, noise_out=None) -> np.ndarray:
-        if lag_y in done:
-            out, draw = done[lag_y]
+        asked = (lag_y, str(rng.bit_generator.state))
+        if asked in done:
+            out, draw = done[asked]
             if noise_out is not None:
                 noise_out[:] = draw[0]
             return out.copy()
@@ -410,6 +411,6 @@ def lagged_set(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], exact:
                     out[:, i - 1] += O.value_swaption(it, paths, i, fx_to_usd, swap_at, at=t, x=state)
         # the payments' jumps made by then, turned as the waterfall's `settled` is: the value with its cash still in it
         out = out - np.cumsum(flows_per_step(ns, paths, fx_to_usd, max(lag_y, 0.0)), axis=1)[:, 1:]
-        done[lag_y] = (out, draw)
+        done[asked] = (out, draw)
         return out.copy()
     return lag_values

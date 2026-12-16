@@ -16,7 +16,7 @@ from ccr.valuation import NettingSet, flows_per_step, lagged_set, leg_schedule
 from pricing.bermudan import booked_dates, exercise_dates, price_bermudan, schedule_years, that_count
 from pricing.csa import CSA
 from pricing.curve import Curve
-from pricing.xva_engine import WaterfallParams, run_waterfall
+from pricing.xva_engine import WaterfallParams, lagged_values, model_im, run_waterfall
 from tests.reference.lattice import Lattice, charges
 from tests.test_ccr_swaption_expiry import A_, ASOF, FX, KEY, SIG, paths, swap_at, swaption
 
@@ -142,6 +142,43 @@ def test_the_value_a_margin_period_back_is_the_price_and_moves_with_the_swap_bes
     assert lagged_set(two, run.p, FX) is None
     two.items = [{**run.it, "exercises": None}]
     assert lagged_set(two, run.p, FX) is None
+
+
+def test_a_european_swaptions_margin_reads_low_and_the_rates_own_state_would_mend_it(run):
+    """A stated limit, held by a number: a European keeps the bridge between values, and stands 12 to 14 % under."""
+    eu = {**run.it, "exercises": None}
+    V = np.column_stack([O.value_swaption(eu, run.p, i, FX, swap_at) for i in range(len(run.p.t))])
+    ref = Lattice(A_, SIG, run.p.p0[KEY], LAST, 100).bermudan(K, [x[3] for x in eu["fixed_sched"]], FIRST, LAST, run.payer, [FIRST])["im_post"]
+    paid = np.cumsum(flows_per_step(_set(eu), run.p, FX), axis=1)[:, 1:]
+    dt = float(run.p.t[-1]) / (len(run.p.t) - 1)
+    bridged = model_im(V[:, 1:], lagged_values(V[:, 1:] - paid, V[0, 0], dt, 0.04, np.random.default_rng(43)) + paid)[1]
+    exact = model_im(V[:, 1:], lagged_set(_set(eu), run.p, FX, exact=True)(0.04, np.random.default_rng(43)) + paid)[1]
+    for k in range(FIRST, LAST):
+        assert 0.84 < bridged[12 * k - 1] / (N * ref[k]) < 0.90, k
+        assert exact[12 * k - 1] == pytest.approx(N * ref[k], rel=0.03), k
+
+
+def test_a_bermudan_and_the_swap_beside_it_go_back_together(run):
+    swap = {**run.it, "kind": "SWAP"}
+    both, one, other = _set(run.it), _set(run.it), _set(swap)
+    both.items = [run.it, swap]
+    back = lambda ns: lagged_set(ns, run.p, FX, exact=True)(0.04, np.random.default_rng(5))      # noqa: E731
+    assert np.allclose(lagged_set(both, run.p, FX)(0.04, np.random.default_rng(5)), back(one) + back(other), atol=1e-6)
+
+
+def test_one_valuation_serves_the_regimes_of_one_margin_period_and_seed(run, monkeypatch):
+    """The capital report runs one set under several regimes; each value handed out is the caller's own to change."""
+    calls = []
+    real = O.value_swaption
+    monkeypatch.setattr(O, "value_swaption", lambda *a, **k: calls.append(1) or real(*a, **k))
+    f = lagged_set(_set(run.it), run.p, FX)
+    first = f(0.041, np.random.default_rng(1))
+    once = len(calls)
+    keep = first.copy()
+    first[:] = 0.0
+    assert np.array_equal(f(0.041, np.random.default_rng(1)), keep) and len(calls) == once
+    other = f(0.041, np.random.default_rng(2))
+    assert len(calls) == 2 * once and not np.array_equal(other, keep)
 
 
 # ── the dates, and what a booking holds ──────────────────────────────────────
