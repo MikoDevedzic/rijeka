@@ -183,15 +183,16 @@ def _growth_weights(paths: Paths, key: str, a_t: float, b_t: float) -> dict[int,
     return w
 
 
-def growth_variance(paths: Paths, key: str, i: int, a_t: float, b_t: float) -> float:
+def growth_variance(paths: Paths, key: str, i: int, a_t: float, b_t: float, at: Optional[float] = None) -> float:
     """The variance of ln G(a, b), seen from grid date i (a ≥ t_i): Σ_j Σ_k w_j·w_k·Cov(x_j, x_k | x_i) over the grid
     dates after i, with Cov(x_j, x_k | x_i) = σ²/(2a)·e^(−a(t_k − t_j))·(1 − e^(−2a(t_j − t_i))) for i < j ≤ k: the factor
-    is stepped exactly (ccr.simulate), so this is the model's own figure, not an approximation of it."""
+    is stepped exactly (ccr.simulate), so this is the model's own figure, not an approximation of it. With `at` it is
+    seen from that time inside the step that ends at grid date i: the dates still to come are i and those after it."""
     f = paths.calib.factors[key]
     a, sig = max(f.a, 1e-4), max(f.sigma, 1e-6)
     t = paths.t
-    t_i = float(t[i])
-    w = {k: v for k, v in _growth_weights(paths, key, a_t, b_t).items() if k > i}
+    t_i = float(t[i]) if at is None else float(at)
+    w = {k: v for k, v in _growth_weights(paths, key, a_t, b_t).items() if (k > i if at is None else float(t[k]) > t_i + 1e-12)}
     ks = sorted(w)
     var = 0.0
     for j in ks:
@@ -223,10 +224,10 @@ def period_growth(paths: Paths, key: str, Ts: float, Te: float) -> np.ndarray:
     return kept[k]
 
 
-def _caplet_periods(item: dict, paths: Paths, i: int):
-    """Each period of each caplet strip still to be paid at grid date i: (strip, start, end, pay in years, τ, state),
+def _caplet_periods(item: dict, paths: Paths, i: int, at: Optional[float] = None):
+    """Each period of each caplet strip still to be paid at grid date i (or at the time `at`): (strip, start, end, pay in years, τ, state),
     state 'ENDED' (its amount is known on the path, waiting for its payment date) or 'OPEN'."""
-    asof = paths.grid[0]; t_i = float(paths.t[i])
+    asof = paths.grid[0]; t_i = float(paths.t[i]) if at is None else float(at)
     for c in item.get("caplets") or []:
         for (ps, pe, pay, tau) in c["periods"]:
             Tp = _years(asof, pay)
@@ -236,42 +237,44 @@ def _caplet_periods(item: dict, paths: Paths, i: int):
             yield c, Ts, Te, Tp, tau, ("ENDED" if Te <= t_i + 1e-9 else "OPEN")
 
 
-def value_caplets(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float]) -> np.ndarray:
+def value_caplets(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], at: Optional[float] = None, x: Optional[np.ndarray] = None) -> np.ndarray:
     """The item's caps and floors at grid date i, from our side, in USD: every period not yet paid.
       ended, waiting for its payment date   N·max(G(s, e) − X, 0)·P(t, p), the growth the path has realised
       running                               N·P(t, p)·Black(G(s, t)/P(t, e), X, v), v² the variance of ln G(t, e)
       not begun                             N·P(t, p)·Black(P(t, s)/P(t, e), X, v), v² the variance of ln G(s, e)
     with X = 1 + τK, and a floor the put. A payment after the period's end is discounted to its date as a swap's
-    floating coupon is (value_swap): the two days' convexity is not in it."""
+    floating coupon is (value_swap): the two days' convexity is not in it. With `at` (years from as-of) and the rate's
+    state `x` there, the value is at that time inside the step that ends at i: a margin period back (valuation.lagged_set)."""
     key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"
-    t_i = float(paths.t[i])
+    t_i = float(paths.t[i]) if at is None else float(at)
+    P = (lambda T: bond(paths, key, i, T)) if at is None else (lambda T: bond_at(paths, key, t_i, x, T))       # noqa: E731
     v = np.zeros(paths.n_paths)
     # kept on the path set itself, which owns the model's parameters and the grid: it goes when the paths go (kept
     # on the item under the paths' id, another path set given that id later would have read this one's figure)
     seen = paths.__dict__.setdefault("_growth_var", {})
-    for c, Ts, Te, Tp, tau, state in _caplet_periods(item, paths, i):
+    for c, Ts, Te, Tp, tau, state in _caplet_periods(item, paths, i, at):
         call = c["type"] == "CAP"
         X = 1.0 + tau * c["K"]
-        dfp = bond(paths, key, i, Tp)
+        dfp = P(Tp)
         if state == "ENDED":
             G = period_growth(paths, key, Ts, Te)
             unit = np.maximum(G - X, 0.0) if call else np.maximum(X - G, 0.0)
         else:
             begun = Ts <= t_i + 1e-9
-            M = (growth(paths, key, Ts, t_i) if begun else bond(paths, key, i, Ts)) / bond(paths, key, i, Te)
-            k = (key, i, round(Ts, 9), round(Te, 9))
+            M = (growth(paths, key, Ts, t_i) if begun else P(Ts)) / P(Te)
+            k = (key, round(t_i, 9), round(Ts, 9), round(Te, 9))
             if k not in seen:
-                seen[k] = math.sqrt(growth_variance(paths, key, i, max(Ts, t_i), Te))
+                seen[k] = math.sqrt(growth_variance(paths, key, i, max(Ts, t_i), Te, at))
             unit = black_on_growth(M, X, seen[k], call)
         v = v + c["sign"] * c["N"] * dfp * unit
     return v * fx_to_usd.get(item["ccy"], 1.0)
 
 
-def caplet_flows(item: dict, paths: Paths, fx_to_usd: dict[str, float]) -> np.ndarray:
+def caplet_flows(item: dict, paths: Paths, fx_to_usd: dict[str, float], lag_y: Optional[float] = None) -> np.ndarray:
     """What the item's caps and floors pay us in (t_{i−1}, t_i] on each path, shape (paths, T+1), with the sign
     ccr.valuation.flows_per_step keeps: the jump the payment makes in our value, so a caplet we hold that pays us
     is negative. The amount is the path's own, N·max(G − X, 0). Until 0.60.0 a caplet's payment was in no flow, and a
-    margined run read it as a market move."""
+    margined run read it as a market move. `lag_y` as in flows_per_step."""
     asof = paths.grid[0]
     key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"
     out = np.zeros((paths.n_paths, len(paths.grid)))
@@ -282,7 +285,7 @@ def caplet_flows(item: dict, paths: Paths, fx_to_usd: dict[str, float]) -> np.nd
             tp = _years(asof, pay)
             if tp <= 0 or tau <= 0:
                 continue
-            step = next((i for i in range(1, len(paths.t)) if float(paths.t[i - 1]) < tp <= float(paths.t[i]) + 1e-9), None)
+            step = next((i for i in range(1, len(paths.t)) if tp + (lag_y or 0.0) <= float(paths.t[i]) + 1e-9), None)
             if step is None:
                 continue
             G = period_growth(paths, key, _years(asof, ps), _years(asof, pe))

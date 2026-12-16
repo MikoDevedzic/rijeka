@@ -214,7 +214,8 @@
    ],
    "by_hand": [
     "tests/test_xva_engine.py::test_the_engines_margin_is_the_percentile_it_says_it_is, ::test_margin_period_move_has_correct_variance, ::test_mva_of_a_margin_the_desk_sets_is_its_funding_cost_over_the_life, ::test_im_received_reduces_exposure_and_costs_mva",
-    "tests/test_funding_adjustment.py::test_margin_is_funded_at_the_forward_spread_of_each_step"
+    "tests/test_funding_adjustment.py::test_margin_is_funded_at_the_forward_spread_of_each_step",
+    "tests/test_option_margin.py::test_the_bridge_between_values_is_right_for_a_swap_and_both_miss_half_a_margin_period_of_the_running_coupon (the percentile against a separate continuous-time simulation)"
    ],
    "limits": "IM is the engine's own 99th percentile of the model's change over the margin period at current vol, not an industry margin model, and it reads lower than one would, so MVA reads low against a regulatory margin. No library computes it; no independent MVA derivation for rates.",
    "cards": [],
@@ -358,18 +359,20 @@
   {
    "product": "swaption",
    "measure": "mva",
-   "reference": [],
+   "reference": [
+    "tests/test_bermudan_paths.py::test_a_european_swaptions_margin_is_the_lattices_too"
+   ],
    "replication": [
-    "workbook 'xva_swaption' Exposure IM / Waterfall MVA"
+    "workbook 'xva_swaption' Lag (the value a margin period back), Exposure IM, Waterfall MVA"
    ],
    "by_hand": [
     "generic waterfall tests"
    ],
-   "limits": "as rates G: IM is the engine's percentile estimate, no outside figure Measured on 16 December 2026 against the lattice of tests/reference/lattice.py (one year into five, payer and receiver): the initial margin is 12 to 14 % low at every year, because the value a margin period back is drawn with one variance for every path.",
+   "limits": "One option: one year into five, a payer and a receiver, one curve and one (a, sigma). The lattice was written for this check by the same team and shares none of the engine's pricing code. The margin we post is compared at each year; the margin we call is not. In a set that also holds a currency or a digital-asset trade the older way is kept, which reads 12 to 14 % low for this option. It is the engine's own estimate, not an industry margin model. The test allows 3 %.",
    "cards": [],
    "said": {
-    "checked": "The run is rebuilt in a workbook and agrees.",
-    "not_checked": "It is the engine's own estimate, and it reads low: 12 to 14% under a separate lattice where we measured it. The fix made for the Bermudan is not yet made here."
+    "checked": "Within 3% of a separate lattice's margin at every year. This check found ours 12 to 14% low, and it has been rebuilt.",
+    "not_checked": "One option. It is the engine's own estimate, not an industry margin model."
    }
   },
   {
@@ -500,7 +503,7 @@
    ],
    "replication": [],
    "by_hand": [],
-   "limits": "One option: a one-year into five-year swaption with five exercise dates, one curve and one (a, sigma), 100,000 paths, a payer and a receiver. The lattice was written for this check by the same team and shares none of the engine's pricing code. The margin we post is compared, at each year; the margin we call, the same calculation on the other side, is not. In a set that also holds a cap, a currency or a digital-asset trade the older way is kept, which reads 9 to 15 % low for this option. It is the engine's own estimate, not an industry margin model. The test on one seed allows 3 %.",
+   "limits": "One option: a one-year into five-year swaption with five exercise dates, one curve and one (a, sigma), 100,000 paths, a payer and a receiver. The lattice was written for this check by the same team and shares none of the engine's pricing code. The margin we post is compared, at each year; the margin we call, the same calculation on the other side, is not. In a set that also holds a currency or a digital-asset trade the older way is kept, which reads 9 to 15 % low for this option. It is the engine's own estimate, not an industry margin model. The test on one seed allows 3 %.",
    "cards": [],
    "said": {
     "checked": "Within 2% of a separate lattice's margin at every year. This check found ours 9 to 15% low, and it has been rebuilt.",
@@ -641,18 +644,20 @@
   {
    "product": "capfloor",
    "measure": "mva",
-   "reference": [],
+   "reference": [
+    "tests/test_option_margin.py::test_the_margin_posted_and_called_is_the_simulations"
+   ],
    "replication": [
-    "xva_cap/xva_floor/xva_collar Exposure IM, Waterfall MVA"
+    "workbooks xva_cap, xva_floor, xva_collar: Lag (the value a margin period back), Exposure IM, Waterfall MVA"
    ],
    "by_hand": [
     "generic waterfall tests"
    ],
-   "limits": "engine's percentile IM; no outside figure",
+   "limits": "Five years, quarterly: a cap at and out of the money, a floor and a collar, one curve and one (a, sigma), seven dates from the first month to the fourth year. The simulation was written for this check by the same team and shares none of the engine's pricing code. Measured within 3.5 %; the test allows 5 % on fewer paths. With one quarter left the margin reads 3 to 7 % low, because the rate earned inside a monthly step is the one the step began with. In a set that also holds a currency or a digital-asset trade the older way is kept, which reads 3 to 25 % low. It is the engine's own estimate, not an industry margin model.",
    "cards": [],
    "said": {
-    "checked": "The run is rebuilt in a workbook and agrees.",
-    "not_checked": "It is the engine's own estimate, taken the way that reads low for a swaption; not measured for a cap."
+    "checked": "Within 3.5% of a separate simulation, posted and called, to the fourth year of five. This check found ours up to 25% low, and it has been rebuilt.",
+    "not_checked": "In its last quarter it still reads 3 to 7% low. It is the engine's own estimate, not an industry margin model."
    }
   },
   {

@@ -50,7 +50,7 @@ def test_the_matrix_as_it_stands_on_16_december_2026():
     something: the eleven that had nothing on 15 December (a Bermudan's risk, exposure and adjustments; the risk,
     funding, margin and collateral adjustments of the option styles) have comparisons of their own."""
     cells = C.matrix()["cells"]
-    assert Counter(C.kind(c) for c in cells) == {C.BENCHMARKED: 33, C.REPLICATED: 37, C.BY_HAND: 2}
+    assert Counter(C.kind(c) for c in cells) == {C.BENCHMARKED: 35, C.REPLICATED: 35, C.BY_HAND: 2}
     assert all(C.kind(c) == C.BENCHMARKED for c in cells if c["measure"] == "npv" or c["product"] == "bermudan")
 
 

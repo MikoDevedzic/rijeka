@@ -82,7 +82,7 @@ Learned on 8 December 2026 (0.68.0: a schedule's roll and stub, found by a gener
 - A margin or exposure read from a fall in value is asked what happens to a payment: a one-touch that had paid looked like a loss of its whole value.
 - A reference is made finer until it stops moving before its difference is called the engine's. A lattice's 99th percentile read off 81 points was several percent out, and QuantLib's change over a day on a 400-step grid wandered by as much as the figure: the tolerance had been set to fit it.
 - Before an independent pricer's figure is set against the engine's, it must give back today's discount factors to the last digit through its own steps. One that left a drift term out came 1.5 % away on a Bermudan and was first read as a difference of conventions.
-- A margin period's move drawn with one variance for every path is right for a swap and low for an option. Ask of each option how its value a margin period back is found.
+- A margin period's move drawn with one variance for every path is right for a swap and low for an option. Ask of each option how its value a margin period back is found. And a fault of method found in one product is measured in every product that uses the method on the same day: the Bermudan was mended while a European swaption, a cap and a floor, margined the same way, stood 3 to 25 % low.
 
 Rules
 - You are read-only: never edit files in the repository, never commit, never push, never run anything against production or the network.

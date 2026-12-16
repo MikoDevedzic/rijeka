@@ -14,7 +14,7 @@ Variation margin held against the lagged MtM, from our side (+ = we hold theirs)
 
     C(t) = max(V(t−δ) − TH_cp, 0) − max(−V(t−δ) − TH_own, 0),   zeroed when |C| < MTA
 
-δ is the margin period of risk in years (mpor_days / 250); V(t−δ) is taken on the path between grid points: on a currency or digital-asset ticket exactly (the pair's forward bridged in logs, where it is a Brownian motion, and every leg valued on it: `fx_xva.exact_lag`, since 0.23.0); on a rates ticket and in the netting-set engine by a Brownian bridge between the grid values (`xva_engine.lagged_values`). Initial margin is exchanged each way: the desk's own amount, held for the life of the trade, or the engine's estimate from the paths at each date (Initial margin, below). The residuals are
+δ is the margin period of risk in years (mpor_days / 250); V(t−δ) is taken on the path between grid points: on a currency or digital-asset ticket exactly (the pair's forward bridged in logs, where it is a Brownian motion, and every leg valued on it: `fx_xva.exact_lag`, since 0.23.0); on a rates ticket and in the netting-set engine, for a set of rates trades that holds an option, by taking the rate back to t−δ and valuing every trade there (`ccr/valuation.lagged_set`, 0.69.0), and otherwise by a Brownian bridge between the grid values (`xva_engine.lagged_values`), which is right for a swap. Initial margin is exchanged each way: the desk's own amount, held for the life of the trade, or the engine's estimate from the paths at each date (Initial margin, below). The residuals are
 
     E⁺(t) = max(V − C − IM, 0)        EE(t)  = mean over paths
     E⁻(t) = min(V − C + IM, 0)        ENE(t) = mean over paths
@@ -173,10 +173,14 @@ bridge, the estimate agrees to sampling error at 8 to 110 % vol (`tests/test_fx_
 tickets bridged between grid VALUES, which keeps the variance of the move but is Gaussian where the value is
 lognormal: the margin we call read within about 1 % at currency vols and 9 to 18 % low at 55 to 110 % (the
 validator's own figure on 10 November 2026 was 7 to 15 %). On a digital asset the level also has vol regimes since 0.24.0 (below), and the margin estimate is checked against a simulation day by day (`tests/test_vol_regimes.py`). The rates ticket and the netting-set engine
-(`ccr/exposure.py`: the credit page, the reserves, the incremental charge) still bridge between values, except for a set of swaps and swaptions that holds a Bermudan (0.69.0,
-`ccr/valuation.lagged_set`): the rate is taken a margin period back and every trade valued in that state. A
-Bermudan's margin is then within 2 % of a separate lattice's, where the bridge stood 9 to 15 % low; a European
-swaption's, still bridged, is 12 to 14 % low. So a
+(`ccr/exposure.py`: the credit page, the reserves, the incremental charge) bridge between values for a set of swaps, and for one that holds a currency or a digital-asset trade. A set of
+rates trades with an option in it (a swaption of either kind, a cap, a floor, a collar, a capped leg) has the rate
+taken a margin period back and every trade valued in that state (0.69.0, `ccr/valuation.lagged_set`). A
+Bermudan's margin is then within 2 % of a separate lattice's and a European swaption's within 3 %, where the bridge
+stood 9 to 15 % and 12 to 14 % low; a cap's, a floor's and a collar's within 3.5 % of a separate simulation
+(`tests/test_option_margin.py`), where it stood 3 to 25 % low from the half year on. With one quarter left every
+rates trade's margin reads 3 to 7 % low, a swap's too: the rate earned inside a monthly step is the one the step
+began with. So a
 margined digital-asset position is charged a little differently there and on its ticket. The validator's own
 simulation (11 November 2026, her code, a Garman–Kohlhagen formula of her own) puts the forward's margin within
 1.1 % date by date and a European call's within 1.6 %, at 80 % vol and both margin periods. One approximation in the option's lag is the paths' own (a second, the time left in the expiry's own step running to the grid date, went in 0.64.0: see the expiry's own step below): a barrier or a touch carries the knock state of the grid dates before t − δ and is then valued by a closed form that monitors continuously, so a path beyond the barrier at t − δ that has not knocked on the grid is valued as knocked, though about a third of those are back inside at the next grid date. Near the barrier that overstates the move (the validator, 11 November 2026: 9 % of paths at the second month of a six-month up-barrier at 115 % of spot and 80 % vol; valued at the barrier instead, the margin called moved 13 % at that date and 2 to 3 % later). It goes when the paths monitor between grid dates.

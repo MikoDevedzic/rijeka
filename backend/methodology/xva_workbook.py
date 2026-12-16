@@ -185,14 +185,15 @@ def waterfall_for(eng: dict, csa_request: dict, **inputs):
     csa = CSA.from_request(csa_request)
     params = replace(eng["params"], **inputs) if inputs else eng["params"]
     return csa, run_waterfall(eng["V"][:, 1:], eng["v0"], eng["p0_grid"], params, csa,
-                              settled=eng["paid"] if csa.collateralised else None, deflator=eng["w"])
+                              settled=eng["paid"] if csa.collateralised else None, deflator=eng["w"],
+                              lag_values=eng["lag_values"] if csa.collateralised else None)
 
 
 def engine_runs(mkt, fit: dict, n_paths: int = N_PATHS, product: str = "swap") -> dict:
     """The ticket's own run (api/routes/xva._trade_paths) on the workbook's trade, and the waterfall under each preset."""
     from ccr import calibration as C
     from ccr.simulate import account, deflator, simulate
-    from ccr.valuation import flows_per_step, value_swap, years
+    from ccr.valuation import flows_per_step, lagged_set, value_swap, years
     val = mkt.valuation_date
     item, months = the_trade(val, product)
     key = f"RATES:{C.CURVE_OF.get('USD', 'USD_OIS')}"
@@ -226,7 +227,7 @@ def engine_runs(mkt, fit: dict, n_paths: int = N_PATHS, product: str = "swap") -
     v0 = float(V[:, 0].mean())
     maturity_y = max(years(val, item["maturity"]), dt)
     params = WaterfallParams(notional=NOTIONAL, maturity_y=maturity_y, dt=dt, theta=fit["theta"])
-    eng = {"V": V, "v0": v0, "p0_grid": p0_grid, "paid": paid, "w": w, "params": params}
+    eng = {"V": V, "v0": v0, "p0_grid": p0_grid, "paid": paid, "w": w, "params": params, "lag_values": lagged_set(SimpleNamespace(items=[item]), p, own)}
     runs = {preset: waterfall_for(eng, {"preset": preset}) for preset in PRESETS}
     opt = {}
     if item["kind"] == "SWAPTION":
@@ -247,7 +248,8 @@ def engine_runs(mkt, fit: dict, n_paths: int = N_PATHS, product: str = "swap") -
             mean = x[:, i_s - 1] * k["decay_d"] + k["c_d"] * (x[:, i_s] - x[:, i_s - 1] * k["decay_D"])
             opt["inside"] = {**k, "step": i_s, "x_e": x_e, "xi": (x_e - mean) / math.sqrt(k["var"])}
     return {"option": opt, "product": product, "params": params, "n": n_paths, "item": item, "p": p, "key": key, "a": a, "sig": sig, "T": T, "dt": dt, "V": V, "v0": v0, "flows": fl, "paid": paid, "w": w,
-            "z": z, "x": x, "A": account(p, key), "p0_grid": p0_grid, "maturity_y": maturity_y, "runs": runs, "sim": SimpleNamespace(z=z)}
+            "z": z, "x": x, "A": account(p, key), "p0_grid": p0_grid, "maturity_y": maturity_y, "runs": runs, "sim": SimpleNamespace(z=z), "lag_values": eng["lag_values"],
+            "back": _rate_a_margin_period_back(eng, p, key, a, sig, runs["BILATERAL"][1].bridge_noise) if eng["lag_values"] else None}
 
 
 
@@ -728,7 +730,7 @@ def _variance_sheet(wb, eng, periods):
             ws.cell(row=rS, column=2 + n_, value=(0 if k == jb else f"=EXP(-HW_a*({nxt}{rt}-{c}{rt}))*({nxt}{rw}+{nxt}{rS})")).number_format = "0.0000000000"
             ws.cell(row=rg, column=2 + n_, value=f"={c}{rw}*({c}{rw}+2*{c}{rS})").number_format = "0.000000000000"
         cv = 2 + len(ks)
-        cells = {}
+        cells = {"g": {k: f"Variance!${L(2 + n_)}${rg}" for n_, k in enumerate(ks)}}
         rr = rg + 1
         for i in range(0, T + 1):
             if not q["te"] > float(p.t[i]) + 1e-9:
@@ -752,7 +754,16 @@ def _normals_sheet(wb, eng, wf_noise):
     ws["A1"] = "THE ENGINE'S RANDOM DRAWS"; ws["A1"].font = W.F_TITLE
     ws["A2"] = f"Standard normals, path by path and step by step, as the engine's steps used them (seed {SEED} for the paths, 43 for the margin-period bridge). ENGINE mode uses these; LIVE mode ignores them."; ws["A2"].font = W.F_SUB
     z0, z1 = _block(ws, 4, n, T, lambda p, j, r, c: float(eng["z"][p, j - 1]), "0.000000", "Z: the Hull-White step's normal")
-    n0, n1 = _block(ws, z1 + 3, n, T, lambda p, j, r, c: float(wf_noise[p, j - 1]), "0.000000", "N: the margin-period bridge's normal")
+    back = eng.get("back")
+    if back:
+        # an option: the rate is taken a margin period back, so the draw is the rate's, one block for each margin period
+        n0, n1 = {}, z1
+        for bd, (_, xi) in back.items():
+            n0[bd], n1 = _block(ws, n1 + 3, n, T, lambda p, j, r, c, xi=xi: float(xi[p, j - 1]), "0.000000",
+                                f"E, margin period of {bd:g} business days: the normal of the factor's state a margin period before each date, between the two grid states either side (the engine's, standardised)")
+        n0 = {bd: (top_,) for bd, top_ in n0.items()}
+    else:
+        n0, n1 = _block(ws, z1 + 3, n, T, lambda p, j, r, c: float(wf_noise[p, j - 1]), "0.000000", "N: the margin-period bridge's normal")
     last = n1
     ins = (eng.get("option") or {}).get("inside")
     if ins:
@@ -765,7 +776,7 @@ def _normals_sheet(wb, eng, wf_noise):
                 c.fill = W.FILL_RJ
     W.widths(ws, [10] + [11] * T)
     ws.freeze_panes = "B6"
-    return (z0, z1), (n0, n1)
+    return (z0, z1), (n0 if back else (n0, n1))
 
 
 def _paths_sheet(wb, eng, periods, dates, idx, dr0, rB, rA, zrows, vcells=None):
@@ -832,7 +843,9 @@ def _paths_sheet(wb, eng, periods, dates, idx, dr0, rB, rA, zrows, vcells=None):
         return f"({out})"
 
     cap = eng.get("product") in CAP_LIKE
+    B["fn"] = SimpleNamespace(growth=growth, bond=bond, took=None)          # the Lag sheet writes its formulas with these
     floats = [qd for qd in periods if (qd["kind"] in ("CAP", "FLOOR") if cap else qd["kind"] == "FLOAT")]
+    B["floats"] = floats
     # each floating period's whole growth: what it pays is N·(G − 1); a cap's period pays N·max(G − X, 0), a floor's N·max(X − G, 0)
     gb = _block(ws, top, n, len(floats), lambda q, j, r, c: "=" + growth(q, floats[j - 1]["ps"], db=floats[j - 1]["pe"]), "0.0000000000",
                 "G: growth of one unit over each period (column = period, in the Trade sheet's order): "
@@ -980,6 +993,7 @@ def _paths_sheet(wb, eng, periods, dates, idx, dr0, rB, rA, zrows, vcells=None):
     if swaption:
         # the swap's coupons, on the paths that exercised, from the option's side (ccr.valuation.flows_per_step)
         took = (lambda q: f"B{xb2[0] + q}{'>' if o['is_payer'] else '<'}0") if ins else (lambda q: f"{L(1 + ie)}{sb[0] + q}>0")   # the exercise V reads
+        B["fn"].took = took
         B["PAID"] = _block(ws, top, n, T, lambda q, j, r, c: "=" + ("0" if j == 1 else f"{L(c - 1)}{r}")
                            + (f"+{sg}IF({took(q)},1,0)*(0{flow(q, j)})" if flow(q, j) else ""), "#,##0.00",
                            "PAID: the net cash the swap delivered has paid us by each date, on the paths that exercised: V + PAID is the value with its payments still in it")
@@ -995,11 +1009,215 @@ def _paths_sheet(wb, eng, periods, dates, idx, dr0, rB, rA, zrows, vcells=None):
     return B
 
 
+MARGIN_PERIODS = (MPOR_FLOOR_BILATERAL_BD, MPOR_FLOOR_CLEARED_BD)      # the presets' margin periods, in business days
+
+
+def _rate_a_margin_period_back(eng, p, key, a, sig, noise) -> dict:
+    """{margin period in business days: (the factor's state a margin period before each grid date, that state less its
+    mean given the two grid states either side, over its standard deviation)}: what ccr.valuation.lagged_set read."""
+    from ccr.simulate import states_at
+    out = {}
+    v = lambda s: sig * sig * (1.0 - math.exp(-2.0 * a * s)) / (2.0 * a)
+    x = p.x[key]
+    for bd in MARGIN_PERIODS:
+        lag = bd / BUSINESS_DAYS_PER_YEAR
+        xs, xi = np.zeros_like(noise), np.zeros_like(noise)
+        for k in range(1, len(p.t)):
+            t, lo, D = float(p.t[k]) - lag, float(p.t[k - 1]), float(p.t[k] - p.t[k - 1])
+            s = t - lo
+            if not 0.0 < s < D:
+                raise ValueError("the workbook's margin period is shorter than a grid step")
+            xs[:, k - 1] = states_at(p, key, t, noise[:, k - 1])
+            c = math.exp(-a * (D - s)) * v(s) / v(D)
+            mean = x[:, k - 1] * math.exp(-a * s) + c * (x[:, k] - x[:, k - 1] * math.exp(-a * D))
+            xi[:, k - 1] = (xs[:, k - 1] - mean) / math.sqrt(v(s) - c * c * v(D))
+        out[bd] = (xs, xi)
+    return out
+
+
+def _on(sheet: str, expr: str) -> str:
+    """A Paths formula's own cells, named with their sheet, for a formula that stands on another one."""
+    import re
+    return re.sub(r"(?<![A-Za-z0-9_!$.'\"])(\$?[A-Z]{1,3}\$?\d+)(?![A-Za-z0-9_(!])", lambda m: f"{sheet}!{m.group(1)}", expr)
+
+
+def _lag_sheet(wb, eng, periods, dates, idx, dr0, B, vcells, lrows):
+    """The trade a margin period before every grid date, valued from the rate's state there: ccr.valuation.lagged_set in
+    cells, for an option. Between the two grid states either side the factor is normal (the Ornstein-Uhlenbeck bridge);
+    every bond is read at that state, and the trade is valued as the Paths sheet values it, with the time it then has
+    left. What had been paid by then is added back, so a payment is not a move. Returns the block Exposure reads."""
+    from ccr.valuation import years
+    T, n, p = eng["T"], eng["n"], eng["p"]
+    val = p.grid[0]; t = [float(x) for x in p.t]
+    cap = eng["product"] in CAP_LIKE
+    ws = wb.create_sheet("Lag")
+    ws["A1"] = "THE TRADE A MARGIN PERIOD BEFORE EACH DATE"; ws["A1"].font = W.F_TITLE
+    ws["A2"] = ("An option moves far more on some paths than on others, so its value ten days back is not drawn between two values with one spread for all the paths, as a swap's is: "
+                "the RATE is taken back, x(t_k − δ) given x(t_(k−1)) and x(t_k), and the trade is valued in that state with the time it then has left. δ is the margin period "
+                "on the Exposure sheet (shorter than a step). Every cell is a formula."); ws["A2"].font = W.F_SUB
+    W.header(ws, 4, ["step k"] + [str(j) for j in range(1, T + 1)])
+    g = lambda j: GRID_R0 + j          # noqa: E731
+    R = {}
+    r = 5
+
+    def row(name, label, fn, fmt="0.0000000000"):
+        nonlocal r
+        ws.cell(row=r, column=1, value=label); R[name] = r
+        for j in range(1, T + 1):
+            f = fn(j, L(1 + j))
+            if f is not None:
+                ws.cell(row=r, column=1 + j, value=f).number_format = fmt
+        r += 1
+    row("t", "t = t_k − δ", lambda j, c: f"=Model!$C${g(j)}-Delta", "0.000000")
+    row("s", "s: the time since the last grid date", lambda j, c: f"={c}{R['t']}-Model!$C${g(j - 1)}", "0.000000")
+    row("day", "the day nearest t", lambda j, c: f"=ValDate+ROUND({c}{R['t']}*365.25,0)", "yyyy-mm-dd")
+    row("P0", "P(0, t), the curve at that day", lambda j, c: f"={_DF(c + str(R['day']))}", "0.00000000")
+    row("phi", "φ(t)", lambda j, c: f"=SigA2*(1-EXP(-HW_a*{c}{R['t']}))^2")
+    row("g2", "1 − e^(−2at)", lambda j, c: f"=1-EXP(-2*HW_a*{c}{R['t']})")
+    row("vs", "v(s) = σ²/2a·(1 − e^(−2as))", lambda j, c: f"=HW_sig^2/(2*HW_a)*(1-EXP(-2*HW_a*{c}{R['s']}))", "0.000000000000")
+    row("c", "c = e^(−a(Δ − s))·v(s)/v(Δ)", lambda j, c: f"=EXP(-HW_a*(Model!$D${g(j)}-{c}{R['s']}))*{c}{R['vs']}/Model!$G${g(j)}^2")
+    row("sd", "the standard deviation left: √(v(s) − c²·v(Δ))", lambda j, c: f"=SQRT({c}{R['vs']}-{c}{R['c']}^2*Model!$G${g(j)}^2)", "0.000000000000")
+    row("Bs", "B(t_(k−1), t): the bond from the last grid date to t", lambda j, c: f"=(1-EXP(-HW_a*{c}{R['s']}))/HW_a", "0.00000000")
+    row("As", "ln A(t_(k−1), t)", lambda j, c: f"=LN({c}{R['P0']}/Model!$E${g(j - 1)})-{c}{R['Bs']}*Model!$H${g(j - 1)}-SigA4*{c}{R['Bs']}^2*Model!$I${g(j - 1)}")
+    r += 1
+    ws.cell(row=r, column=1, value="B(t, T) and ln A(t, T) for each of the trade's dates: P(t, T) = exp(ln A − B·x). Both are zero, and the bond one, from the date on").font = W.F_SECTION; r += 1
+    rb, ra = {}, {}
+    for d in dates:
+        Td = f"Trade!$C${dr0 + idx[d]}"
+        live = lambda j, d=d: years(val, d) > t[j - 1] + 1e-12           # noqa: E731
+        row("tmp", f"B(t, {d.isoformat()})", lambda j, c, Td=Td, live=live: f"=(1-EXP(-HW_a*MAX({Td}-{c}{R['t']},0)))/HW_a" if live(j) else None, "0.00000000"); rb[d] = R["tmp"]
+        row("tmp", f"ln A(t, {d.isoformat()})", lambda j, c, Td=Td, live=live, d=d: f"=IF({Td}>{c}{R['t']},LN(Trade!$D${dr0 + idx[d]}/{c}{R['P0']})-{c}{rb[d]}*{c}{R['phi']}-SigA4*{c}{rb[d]}^2*{c}{R['g2']},0)" if live(j) else None); ra[d] = R["tmp"]
+    vrow = []
+    if cap:
+        r += 1
+        ws.cell(row=r, column=1, value="√variance of ln G over each period, seen from t: the weights of the Variance sheet, over the grid dates after t").font = W.F_SECTION; r += 1
+        for f, q in enumerate(periods):
+            def var(j, c, f=f, q=q):
+                if not q["te"] > t[j - 1] + 1e-9:
+                    return None
+                parts = [f"{ref}*(1-EXP(-2*HW_a*(Model!$C${g(k)}-{c}{R['t']})))" for k, ref in sorted(vcells[f]["g"].items()) if k >= j]
+                return f"=SQRT(MAX(HW_sig^2/(2*HW_a)*({'+'.join(parts)}),0))" if parts else "=0"
+            row("tmp", f"period {f + 1}", var); vrow.append(R["tmp"])
+    def block(at, fn, fmt, title):          # a block over the paths, its formula given the column's letter
+        return _block(ws, at, n, T, lambda q, j, rr, c: fn(q, j, rr, L(c)), fmt, title)
+    top = r + 1
+    xb, gb = B["X"], B["GROW"]
+    x_at = lambda q, j: "0" if j == 0 else f"Paths!{L(1 + j)}{xb[0] + q}"          # noqa: E731
+    pick = lambda q, c: "".join(f"IF(MPoR={bd},Normals!{c}{lrows[bd][0] + q}," for bd in MARGIN_PERIODS) + "NA()" + ")" * len(MARGIN_PERIODS)       # noqa: E731
+    sb = block(top, lambda q, j, rr, c: f"={x_at(q, j - 1)}*EXP(-HW_a*{c}${R['s']})+{c}${R['c']}*({x_at(q, j)}-{x_at(q, j - 1)}*Model!$F${g(j)})+IF(Mode=\"ENGINE\",{pick(q, c)},NORMSINV(RAND()))*{c}${R['sd']}",
+                "0.000000000000", "x(t_k − δ) = lo·e^(−as) + c·(hi − lo·e^(−aΔ)) + E·sd, lo and hi the grid states either side (E: the Normals sheet's; LIVE re-rolls it)")
+    top = sb[1] + 3
+    P = lambda q, j, d: f"EXP({L(1 + j)}${ra[d]}-{L(1 + j)}${rb[d]}*{L(1 + j)}{sb[0] + q})" if years(val, d) > t[j - 1] + 1e-12 else "1"       # noqa: E731
+    now = lambda j: f"{L(1 + j)}${R['t']}"          # noqa: E731
+
+    def when(at: float, ref: str, j: int, before: str, after: str) -> str:
+        """`before` while the time `at` (the cell `ref`) is still to come at t_k − δ, `after` from it on; a date in another
+        step is settled here, one inside this step by the cell."""
+        if at >= t[j] - 1e-9:
+            return before
+        if at <= t[j - 1] + 1e-9:
+            return after
+        return f"IF({ref}>{now(j)},{before},{after})"
+    ts, te, tp = (lambda qd: f"Trade!$H${qd['row']}"), (lambda qd: f"Trade!$I${qd['row']}"), (lambda qd: f"Trade!$J${qd['row']}")
+
+    def grown(q, j, qd):
+        """What a unit placed at the period's start has grown to by t, or today's read of it before the start: the
+        numerator of the growth the path expects."""
+        running = _on("Paths", B["fn"].growth(q, qd["ps"], j=j - 1)) if qd["ts"] < t[j - 1] - 1e-12 else "1"
+        first = _on("Paths", B["fn"].bond(q, j - 1, qd["ps"])) if qd["ts"] >= t[j - 1] - 1e-12 else "1"       # begun inside this step: from its start, at the step's bond
+        step = f"EXP({L(1 + j)}${R['As']}-{L(1 + j)}${R['Bs']}*{x_at(q, j - 1)})"
+        return when(qd["ts"], ts(qd), j, P(q, j, qd["ps"]), f"{running}*{first}/{step}")
+    floats = B["floats"]
+    if cap:
+        X = lambda f: f"Trade!$L${floats[f]['row']}"          # noqa: E731
+        payoff = lambda f, e: f"MAX({e}-{X(f)},0)" if floats[f]["call"] else f"MAX({X(f)}-{e},0)"          # noqa: E731
+        ended = lambda f, q: payoff(f, f"Paths!{L(2 + f)}{gb[0] + q}")          # noqa: E731
+        ub = []
+        for f, qd in enumerate(floats):
+            mb = block(top, lambda q, j, rr, c, qd=qd: f"={grown(q, j, qd)}/{P(q, j, qd['pe'])}" if qd["te"] > t[j - 1] + 1e-9 else None, "0.0000000000",
+                        f"M at t, period {f + 1}: the growth the path expects over {qd['ps'].isoformat()} to {qd['pe'].isoformat()}")
+            top = mb[1] + 3
+
+            def u_cell(q, j, rr, c, f=f, qd=qd, mb=mb):
+                if not qd["tp"] > t[j - 1] + 1e-9:
+                    return None
+                if not qd["te"] > t[j - 1] + 1e-9:
+                    return "=" + ended(f, q)
+                m, v = f"{c}{mb[0] + q}", f"{c}${vrow[f]}"
+                d1 = f"(LN({m}/{X(f)})+{v}^2/2)/MAX({v},1E-12)"
+                black = (f"{m}*NORMSDIST({d1})-{X(f)}*NORMSDIST({d1}-{v})" if qd["call"] else f"{X(f)}*NORMSDIST({v}-{d1})-{m}*NORMSDIST(-({d1}))")
+                return "=" + when(qd["te"], te(qd), j, f"IF({v}<1E-10,{payoff(f, m)},{black})", ended(f, q))
+            ub.append(block(top, u_cell, "0.0000000000", f"U at t, period {f + 1}: per unit of notional before discounting"))
+            top = ub[-1][1] + 3
+
+        def value(q, j, rr, c):
+            terms = [f"{'+' if qd['sign'] > 0 else '-'}Notl*" + when(qd["tp"], tp(qd), j, f"{P(q, j, qd['pay'])}*{c}{ub[f][0] + q}", "0") for f, qd in enumerate(floats) if qd["tp"] > t[j - 1] + 1e-9]
+            return "=" + ("".join(terms) or "0")
+
+        def flow(q, j):
+            return "".join(f"{'+' if qd['sign'] > 0 else '-'}Notl*" + when(qd["tp"], tp(qd), j, "0", ended(f, q)) for f, qd in enumerate(floats) if qd["step"] == j)
+        blocks = {}
+    else:
+        o = eng["option"]; sg = "-" if o["sign"] < 0 else ""
+        G = lambda q, qd: f"Paths!{L(2 + floats.index(qd))}{gb[0] + q}"          # noqa: E731
+
+        def swap(q, j, rr, c):
+            terms = []
+            for qd in periods:
+                if not qd["tp"] > t[j - 1] + 1e-9:
+                    continue
+                s = "+" if qd["sign"] > 0 else "-"
+                if qd["kind"] == "FIXED":
+                    terms.append(f"{s}Notl*" + when(qd["tp"], tp(qd), j, f"Kfix*Trade!$F${qd['row']}*{P(q, j, qd['pay'])}", "0"))
+                    continue
+                known = f"({G(q, qd)}-1)*{P(q, j, qd['pay'])}"
+                open_ = f"({grown(q, j, qd)}/{P(q, j, qd['pe'])}-1)*{P(q, j, qd['pay'])}" if qd["te"] > t[j - 1] + 1e-9 else known
+                terms.append(f"{s}Notl*" + when(qd["tp"], tp(qd), j, when(qd["te"], te(qd), j, open_, known), "0"))
+            return "=" + ("".join(terms) or "0")
+        vs = block(top, swap, "#,##0.00", "VS at t: the swap delivered"); top = vs[1] + 3
+        held = lambda j: o["t_exp"] > t[j - 1] + 1e-9          # noqa: E731  the option may still be held at t_k − δ
+        fut = [qd for qd in periods if qd["kind"] == "FIXED" and qd["tp"] > o["t_exp"] - 1e-9]
+        an = block(top, lambda q, j, rr, c: ("=" + "+".join(f"Trade!$F${qd['row']}*{P(q, j, qd['pay'])}" for qd in fut) if held(j) else None), "0.0000000000", "A at t: the annuity"); top = an[1] + 3
+        side = "+" if o["is_payer"] else "-"
+        fw = block(top, lambda q, j, rr, c: (f"=Kfix{side}{c}{vs[0] + q}/(Notl*{c}{an[0] + q})" if held(j) else None), "0.0000000000", "F at t: the forward rate of the swap delivered"); top = fw[1] + 3
+        took = lambda q: _on("Paths", B["fn"].took(q))          # noqa: E731
+
+        def value(q, j, rr, c):
+            after = f"IF({took(q)},{c}{vs[0] + q},0)"
+            if not held(j):
+                return f"={sg}{after}"
+            F = f"({c}{fw[0] + q}-Kfix)"
+            sT = f"(SigN*SQRT(MAX(Texp-{c}${R['t']},1E-12)))"           # the guard keeps the branch not taken a number
+            unit = f"{sT}*({F}/{sT}*NORMSDIST({F}/{sT})+EXP(-({F}/{sT})^2/2)/SQRT(2*PI()))" + ("" if o["is_payer"] else f"-{F}")
+            return f"={sg}" + when(o["t_exp"], "Texp", j, f"Notl*{c}{an[0] + q}*({unit})", after)
+
+        def flow(q, j):
+            parts = []
+            for qd in periods:
+                if qd["step"] == j:
+                    amt = f"Kfix*Trade!$F${qd['row']}" if qd["kind"] == "FIXED" else f"({G(q, qd)}-1)"
+                    parts.append(f"{'-' if qd['sign'] < 0 else '+'}Notl*" + when(qd["tp"], tp(qd), j, "0", amt))
+            return f"+{sg}IF({took(q)},1,0)*(0{''.join(parts)})" if parts else ""
+        blocks = {"VS": vs, "ANN": an, "FWD": fw}
+    vb = block(top, value, "#,##0.00", "V(t_k − δ): the trade in that state, with the time it then has left")
+    top = vb[1] + 3
+    paid = B["PAID"]
+    pb = block(top, lambda q, j, rr, c: "=" + ("0" if j == 1 else f"Paths!{L(j)}{paid[0] + q}") + flow(q, j), "#,##0.00",
+                "PAID by t_k − δ: what had been paid by the last grid date, and what has been since")
+    W.widths(ws, [64] + [14] * T)
+    ws.freeze_panes = "B5"
+    return {"X": sb, "V": vb, "PAID": pb, **blocks}
+
+
 def _exposure_sheet(wb, eng, B, nrows):
-    T, n = eng["T"], eng["n"]; vb, pb, wb_ = B["V"], B["PAID"], B["W"]; n0 = nrows[0]
+    T, n = eng["T"], eng["n"]; vb, pb, wb_ = B["V"], B["PAID"], B["W"]
+    back = B.get("LAG")                                  # an option's own value a margin period back (the Lag sheet)
+    n0 = None if back else nrows[0]
     ws = wb.create_sheet("Exposure")
     ws["A1"] = "THE CSA AND THE EXPOSURE"; ws["A1"].font = W.F_TITLE
-    ws["A2"] = ("The value a margin period back (a Brownian bridge between grid dates, drawn on the value with its payments still in it and the payments then taken out: a coupon is "
+    ws["A2"] = ("The value a margin period back (the option valued in the rate's state then: the Lag sheet, with the payments made by then), the collateral it calls, the residual, and "
+                "EE / ENE / PFE per step, plain and discounted on each path. Choose a preset or set the terms." if back else
+                "The value a margin period back (a Brownian bridge between grid dates, drawn on the value with its payments still in it and the payments then taken out: a coupon is "
                 "not a market move), the collateral it calls, the residual, and EE / ENE / PFE per step, plain and discounted on each path. Choose a preset or set the terms."); ws["A2"].font = W.F_SUB
     rows = [("Preset", DEFAULT_PRESET, "@"), ("Collateralised (1/0)", '=IF(Preset="UNCOLLATERALISED",0,1)', "0"),
             ("Threshold, counterparty", 0.0, "#,##0"), ("Threshold, own", 0.0, "#,##0"), ("Minimum transfer amount", 0.0, "#,##0"),
@@ -1019,19 +1237,20 @@ def _exposure_sheet(wb, eng, B, nrows):
             c.fill = W.FILL_IN
     W.dropdown(ws, "B4", list(PRESETS))
     _names(wb, {"Preset": "Exposure!B4", "Coll": "Exposure!B5", "THcp": "Exposure!B6", "THown": "Exposure!B7", "MTA": "Exposure!B8", "MPoR": "Exposure!B9",
-                "IMx": "Exposure!B10", "Pickup": "Exposure!B11", "Wlag": "Exposure!B14", "V0": "Exposure!B15", "IMq": "Exposure!B16", "IM0": "Exposure!B19", "CarryPost": "Exposure!B20", "CarryRecv": "Exposure!B21"})
+                "IMx": "Exposure!B10", "Pickup": "Exposure!B11", "Delta": "Exposure!B12", "Wlag": "Exposure!B14", "V0": "Exposure!B15", "IMq": "Exposure!B16", "IM0": "Exposure!B19", "CarryPost": "Exposure!B20", "CarryRecv": "Exposure!B21"})
     rs = 24
     ws.cell(row=rs - 1, column=1, value="PER STEP").font = W.F_SECTION
-    W.header(ws, rs, ["step", "t (grid date)", "s² = VARP(Δ whole)", "EE", "ENE", "PFE 95%", "EE gross", "ENE gross", "mean collateral", "mean residual", "IM we call (t)", "mean received", "mean posted",
+    W.header(ws, rs, ["step", "t (grid date)", "t − δ" if back else "s² = VARP(Δ whole)", "EE", "ENE", "PFE 95%", "EE gross", "ENE gross", "mean collateral", "mean residual", "IM we call (t)", "mean received", "mean posted",
                       "IM we post (t)", "EE on its path's discounting", "ENE on its path's discounting", "received, on its path's discounting", "posted, on its path's discounting"])
     V = lambda q, c: f"Paths!{L(c)}{vb[0] + q}"          # noqa: E731
     PAID = lambda q, c: f"Paths!{L(c)}{pb[0] + q}"       # noqa: E731
     whole = lambda q, c: f"({V(q, c)}+{PAID(q, c)})"     # noqa: E731
     top = rs + T + 3
-    dvb = _block(ws, top, n, T, lambda q, j, r, c: (f"={whole(q, c)}-V0" if j == 1 else f"={whole(q, c)}-{whole(q, c - 1)}"), "#,##0",
+    dvb = None if back else _block(ws, top, n, T, lambda q, j, r, c: (f"={whole(q, c)}-V0" if j == 1 else f"={whole(q, c)}-{whole(q, c - 1)}"), "#,##0",
                  "Δ whole: the step's change in the value with its payments still in it, (V + PAID)(t_k) − (V + PAID)(t_(k−1))")
-    top = dvb[1] + 3
-    lagb = _block(ws, top, n, T, lambda q, j, r, c: (f"=IF(Coll=1,{'V0' if j == 1 else whole(q, c - 1)}+Wlag*{L(c)}{dvb[0] + q}+IF(Mode=\"ENGINE\",Normals!{L(c)}{n0 + q},NORMSINV(RAND()))*SQRT(Wlag*(1-Wlag)*$C${rs + j})-{PAID(q, c)},{V(q, c)})"),
+    top = top if back else dvb[1] + 3
+    lagb = _block(ws, top, n, T, lambda q, j, r, c: f"=IF(Coll=1,Lag!{L(c)}{back['V'][0] + q}+Lag!{L(c)}{back['PAID'][0] + q}-{PAID(q, c)},{V(q, c)})",
+                  "#,##0", "V(t − δ): the Lag sheet's value with what had been paid by then, less the cash paid by t") if back else _block(ws, top, n, T, lambda q, j, r, c: (f"=IF(Coll=1,{'V0' if j == 1 else whole(q, c - 1)}+Wlag*{L(c)}{dvb[0] + q}+IF(Mode=\"ENGINE\",Normals!{L(c)}{n0 + q},NORMSINV(RAND()))*SQRT(Wlag*(1-Wlag)*$C${rs + j})-{PAID(q, c)},{V(q, c)})"),
                   "#,##0", "V(t − δ): lo + w·Δ + N·√(w(1−w)·s²) on the whole value (the Brownian bridge; LIVE mode re-rolls N too), less the cash paid by t")
     top = lagb[1] + 3
     mvb = _block(ws, top, n, T, lambda q, j, r, c: f"={V(q, c)}-{L(c)}{lagb[0] + q}", "#,##0",
@@ -1045,7 +1264,7 @@ def _exposure_sheet(wb, eng, B, nrows):
         r = rs + j; col = L(1 + j)
         ws.cell(row=r, column=1, value=j)
         ws.cell(row=r, column=2, value=f"=Model!C{GRID_R0 + j}").number_format = "0.0000"
-        ws.cell(row=r, column=3, value=f"=VARP({col}{dvb[0]}:{col}{dvb[1]})").number_format = "#,##0"
+        ws.cell(row=r, column=3, value=f"=Lag!{col}{5}" if back else f"=VARP({col}{dvb[0]}:{col}{dvb[1]})").number_format = "0.0000" if back else "#,##0"
         res = f"{col}{resb[0]}:{col}{resb[1]}"; vcol = f"Paths!{col}{vb[0]}:{col}{vb[1]}"; ccol = f"{col}{cb[0]}:{col}{cb[1]}"; wcol = f"Paths!{col}{wb_[0]}:{col}{wb_[1]}"
         ws.cell(row=r, column=4, value=f"=SUMPRODUCT(({res}-K{r}>0)*({res}-K{r}))/Npaths").number_format = "#,##0.00"
         ws.cell(row=r, column=5, value=f"=SUMPRODUCT(({res}+N{r}<0)*({res}+N{r}))/Npaths").number_format = "#,##0.00"
@@ -1240,6 +1459,25 @@ def _engine_paths(wb, eng, B):
                      (f"V on path {q_ + 1} at step {T - 1} ({kind})", float(eng["V"][q_, T - 1]), f"Paths!{L(T)}{B['V'][0] + q_}")]
             if kind == "exercised":
                 rows.append((f"the net cash path {q_ + 1} has been paid by step {T}", float(eng["paid"][q_, T - 1]), f"Paths!{last}{B['PAID'][0] + q_}"))
+    if eng["back"]:
+        # the rate and the trade a margin period back, under the margin period chosen
+        W.header(ws, r, ["A margin period back", "selected"] + [f"{bd:g} business days" for bd in MARGIN_PERIODS]); r += 1
+        lag = B["LAG"]; seen = {}
+        for bd in MARGIN_PERIODS:
+            whole = eng["lag_values"](bd / BUSINESS_DAYS_PER_YEAR, np.random.default_rng(43))
+            seen[bd] = whole
+        for label, values, ref in [
+                (f"x a margin period before step {mid} on path 1", [float(eng["back"][bd][0][0, mid - 1]) for bd in MARGIN_PERIODS], f"Lag!{midc}{lag['X'][0]}"),
+                *[(f"the value with its payments a margin period before step {k} on path {q + 1}", [float(seen[bd][q, k - 1]) for bd in MARGIN_PERIODS],
+                   f"Lag!{L(1 + k)}{lag['V'][0] + q}+Lag!{L(1 + k)}{lag['PAID'][0] + q}") for q, k in ((0, 1), (1, mid), (0, mid + 1), (1, T - 1), (0, T))]]:
+            ws.cell(row=r, column=1, value=label)
+            for n_, v in enumerate(values):
+                c = ws.cell(row=r, column=3 + n_, value=v); c.fill = W.FILL_RJ; c.number_format = "#,##0.00000000"
+            ws.cell(row=r, column=2, value=f"=IF(MPoR={MARGIN_PERIODS[0]},C{r},D{r})").number_format = "#,##0.00000000"
+            ws.cell(row=r, column=5, value=f"={ref}").number_format = "#,##0.00000000"
+            W.check(wb, "Lag", label, f"Engine!E{r}", f"Engine!B{r}", 1e-7)
+            r += 1
+        r += 1
     for label, v, ref in rows:
         ws.cell(row=r, column=1, value=label)
         c = ws.cell(row=r, column=2, value=v); c.fill = W.FILL_RJ; c.number_format = "#,##0.00000000"
@@ -1347,6 +1585,8 @@ def xva_rates_workbook(mkt, n_paths: int = N_PATHS, product: str = "swap"):
     vcells = _variance_sheet(wb, eng, periods) if cap else (_option_sheet(wb, eng, periods, idx, dr0) if swn else None)
     B = _paths_sheet(wb, eng, periods, dates, idx, dr0, rB, rA, zrows, vcells)
     B["VAR"] = vcells
+    if eng["back"]:
+        B["LAG"] = _lag_sheet(wb, eng, periods, dates, idx, dr0, B, vcells, nrows)
     rs, blocks_exp = _exposure_sheet(wb, eng, B, nrows)
     r0, r1, rt = _waterfall_sheet(wb, eng, rs)
     _engine_sheet(wb, eng, rs, rt, fit)
@@ -1392,7 +1632,9 @@ def xva_rates_workbook(mkt, n_paths: int = N_PATHS, product: str = "swap"):
           [("V", "−N·K·Σ τ·P(t, pay) on the fixed leg; per floating period N·(G − P(t, end)), or N·(G/P(t,end) − 1)·P(t, pay) where it pays after its end", f"Paths!B{vb[0]}", "the trade's value on path 1 at step 1", "#,##0.00")]),
         ("V(0)", "the same formula today: every bond is the curve's", "Exposure!B15", "", "#,##0.00"),
         ("w", "(1/A) / mean over the paths of (1/A): the path's discount factor over the curve's, mean one at every date", f"Paths!B{B['W'][0]}", "path 1, step 1", "0.00000000"),
-        ("V(t−δ)", "lo + w·Δ + N·√(w(1−w)·VARP(Δ)) on V + PAID, less PAID", f"Exposure!B{blocks_exp['LAG'][0]}", "the Brownian bridge over the margin period; a coupon is not a move", "#,##0"),
+        *([("x(t−δ)", "lo·e^(−as) + c·(hi − lo·e^(−aΔ)) + E·√(v(s) − c²·v(Δ)), s = Δ − δ, c = e^(−aδ)·v(s)/v(Δ), v(s) = σ²/2a·(1 − e^(−2as))", f"Lag!B{B['LAG']['X'][0]}", "the rate a margin period back, between the two grid states either side", "0.0000000000"),
+           ("V(t−δ)", "the option valued in that state with the time it then has left, plus what had been paid by then, less what has been paid by t", f"Exposure!B{blocks_exp['LAG'][0]}", "path 1, step 1; a payment is not a move", "#,##0")]
+          if eng["back"] else [("V(t−δ)", "lo + w·Δ + N·√(w(1−w)·VARP(Δ)) on V + PAID, less PAID", f"Exposure!B{blocks_exp['LAG'][0]}", "the Brownian bridge over the margin period; a coupon is not a move", "#,##0")]),
         ("C", "max(V_lag − TH_cp, 0) − max(−V_lag − TH_own, 0), zeroed under the MTA", f"Exposure!B{blocks_exp['C'][0]}", "", "#,##0"),
         ("EE, ENE, PFE", "mean(max(V−C−IM,0)), mean(min(V−C+IM,0)), 95th percentile of V−C", f"Exposure!D{rs + 1}", "step 1", "#,##0.00"),
         ("EE on its path's discounting", "mean(max(V−C−IM,0)·w): times P(0,t) it is E[D(t)·V⁺(t)]", f"Exposure!O{rs + 1}", "step 1: what CVA and FCA read", "#,##0.00"),

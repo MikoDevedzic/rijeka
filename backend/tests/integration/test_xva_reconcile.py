@@ -356,3 +356,25 @@ def test_a_margined_bermudan_is_one_calculation_on_the_ticket_in_the_set_and_in_
     finally:
         # the swap booked above keeps its counterparty from being deleted: the stack's database is thrown away
         client.put(f"/api/counterparties/{cp}", json={"csa_type": "NO_CSA"}, headers=auth_a)
+
+
+def test_a_margined_european_swaption_and_a_cap_are_one_calculation_on_the_ticket_and_in_the_set(client, auth_a, ids):
+    """The other rates options go back by the rate as a Bermudan does, on both routes."""
+    import uuid
+    r = client.post("/api/counterparties/", json={"name": f"RC-VMIM-{uuid.uuid4().hex[:8]}", "csa_type": "NO_CSA"}, headers=auth_a)
+    cp = r.json()["id"]
+    try:
+        assert client.put(f"/api/counterparties/{cp}", json={"csa_type": "VM_IM", "csa_threshold_m": 0, "csa_mta_k": 0}, headers=auth_a).status_code == 200
+        for t in (B.swaption(ids["a"], f"RC-VMIM-{uuid.uuid4().hex[:6]}"), B.cap(ids["a"], f"RC-VMIM-{uuid.uuid4().hex[:6]}")):
+            _free()
+            r = client.post("/api/xva/incremental", json={"counterparty_id": cp, "trade": t, "n_paths": 1000}, headers=auth_a)
+            assert r.status_code == 200, r.text[:400]
+            net = r.json()
+            assert net["csa"]["collateralised"] and net["csa"]["im_exchanged"]
+            tk = _ticket(client, auth_a, trade=t, valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"],
+                         csa={"preset": "BILATERAL", "threshold_cp": 0, "threshold_own": 0, "mta": 0, "mpor_days": net["csa"]["mpor_days"], "im_exchanged": True})
+            for k in ("mva", "cva", "fca"):
+                assert tk["xva"][k] == pytest.approx(net["incremental"][k], rel=0.01, abs=2.0), (t["instrument_type"], k)
+            assert tk["xva"]["mva"] < 0
+    finally:
+        client.delete(f"/api/counterparties/{cp}", headers=auth_a)

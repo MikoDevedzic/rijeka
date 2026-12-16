@@ -329,7 +329,7 @@ def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], la
                 out[:, step] += pay_sign * amt * k * weight
         # what the leg's caps and floors pay, on the path (a cap, a floor, a collar; a capped leg of a swap)
         if it["kind"] == "SWAP" and it.get("caplets"):
-            out += O.caplet_flows(it, paths, fx_to_usd)
+            out += O.caplet_flows(it, paths, fx_to_usd, lag_y)
     return out
 
 
@@ -361,25 +361,25 @@ def netted_paths(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], flat
 
 
 def rate_goes_back(ns: NettingSet) -> bool:
-    """Whether a set's value a margin period back is read off the rate's state then (lagged_set): it holds a Bermudan,
-    and nothing but swaps and swaptions."""
-    return any(it.get("exercises") for it in ns.items) and all(it["kind"] in ("SWAP", "SWAPTION") and not it.get("caplets") for it in ns.items)
+    """Whether a set's value a margin period back is read off the rate's state then (lagged_set): it holds a rates
+    option (a swaption of either kind, a cap, a floor, a collar, a capped leg), and nothing but rates trades."""
+    return any(it["kind"] == "SWAPTION" or it.get("caplets") for it in ns.items) and all(it["kind"] in ("SWAP", "SWAPTION") for it in ns.items)
 
 
 def lagged_set(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], exact: Optional[bool] = None):
     """What the set was worth a margin period before every grid date, on the path that led there: the waterfall's
-    `lag_values` (pricing.xva_engine.run_waterfall) for a set that holds a Bermudan, or None.
+    `lag_values` (pricing.xva_engine.run_waterfall) for a set of rates trades that holds an option, or None.
 
     The waterfall's own bridge runs between two VALUES, with one variance for all the paths. A swap moves by nearly
     the same amount for a basis point on every path, so it serves a swap. An option does not: out of the money it
     hardly moves, in the money it moves as the swap, and the 99th percentile is made by the paths where it moves most.
-    With one variance a Bermudan's initial margin stood 9 to 15 % below a lattice's (16 December 2026). Here the RATE is
+    With one variance a swaption's initial margin stood 9 to 15 % below a lattice's (16 December 2026). Here the RATE is
     taken a margin period back, between the two grid states it passed through, and every trade is valued in that
     state with the time it then had left: the option if it was still held, the swap if it had been exercised. What
     had been paid by then is taken out (`flows_per_step` with the lag), so a payment is not a move.
 
-    For a set of swaps and swaptions. One that also holds a cap, a currency or a digital-asset trade keeps the bridge:
-    the trades of a set must all be read at one state, and those have no value between grid dates here. `exact` is the
+    For a set of swaps, swaptions, caps and floors. One that also holds a currency or a digital-asset trade keeps the
+    bridge: the trades of a set must all be read at one state, and those have no value between grid dates here. `exact` is the
     answer given for another set: what a trade adds is a difference of two runs, and both must go back the same way."""
     if not (rate_goes_back(ns) if exact is None else exact):
         return None
@@ -406,6 +406,8 @@ def lagged_set(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], exact:
                 state = x[keys[it["ccy"]]]
                 if it["kind"] == "SWAP":
                     out[:, i - 1] += value_swap(it, paths, i, fx_to_usd, at=t, x=state)
+                    if it.get("caplets"):
+                        out[:, i - 1] += O.value_caplets(it, paths, i, fx_to_usd, at=t, x=state)
                 else:
                     swap_at = lambda item, p, j, at=t, x=state: value_swap(item, p, j, fx_to_usd, at=at, x=x)       # noqa: E731
                     out[:, i - 1] += O.value_swaption(it, paths, i, fx_to_usd, swap_at, at=t, x=state)

@@ -637,6 +637,9 @@ def test_xva_cap_workbook_is_the_cap_tickets_own_run():
     wb, total = xva_cap_workbook(mkt, 12)
     assert {"Model", "Trade", "Variance", "Bonds", "Normals", "Paths", "Exposure", "Waterfall", "Engine"} <= set(wb.sheetnames)
     assert wb["Model"]["A9"].value == "Cap strike K" and isinstance(total, float)
+    lag = [c.value for row in wb["Lag"].iter_rows() for c in row if isinstance(c.value, str)]
+    assert any("IF(MPoR=10,Normals!" in f and "IF(MPoR=5,Normals!" in f for f in lag), "the rate a margin period back: the engine's draw for the margin period chosen"
+    assert any("Lag!" in str(c.value) for row in wb["Exposure"].iter_rows() for c in row), "the collateral is called on the Lag sheet's value"
     paths = [c.value for row in wb["Paths"].iter_rows() for c in row if isinstance(c.value, str)]
     assert any("NORMSDIST(" in f and "Variance!" in f for f in paths), "the caplet is Black on the growth at the Variance sheet's figure"
     assert any("Notl*MAX(" in f and "Trade!$L$" in f for f in paths), "what a period pays is the payoff of its growth, N·max(G − X, 0)"
@@ -646,7 +649,7 @@ def test_xva_cap_workbook_is_the_cap_tickets_own_run():
     assert eng["v0"] > 0 and float(eng["V"].min()) >= -1e-6 and float(eng["paid"].min()) >= 0.0
     # the swap's book is the swap's still
     sw, _ = rep.build("xva_rates", mkt)
-    assert "Variance" not in load_workbook(io.BytesIO(sw)).sheetnames
+    assert not {"Variance", "Lag"} & set(load_workbook(io.BytesIO(sw)).sheetnames)
 
 
 def test_xva_cap_workbook_formulas_reproduce_the_engine_under_every_preset():
@@ -747,7 +750,7 @@ def test_xva_swaption_workbook_is_the_swaption_tickets_own_run_in_cells():
     assert eng["v0"] == pytest.approx(10_000_000.0 * o["hw"]["npv"], rel=1e-6), "the value today is the model's exact price"
     assert abs(sum(t["at_root"] for t in o["hw"]["terms"])) < 1e-10, "the swap delivered is worth nothing at the root"
     wb, total = xva_swaption_workbook(mkt, 12)
-    assert {"Model", "Trade", "Option", "Bonds", "Normals", "Paths", "Exposure", "Waterfall", "Engine"} <= set(wb.sheetnames) and isinstance(total, float)
+    assert {"Model", "Trade", "Option", "Lag", "Bonds", "Normals", "Paths", "Exposure", "Waterfall", "Engine"} <= set(wb.sheetnames) and isinstance(total, float)
     assert wb["Model"]["A9"].value.startswith("Strike K") and {"Texp", "SigN", "Xstar"} <= set(wb.defined_names)
     paths = [c.value for row in wb["Paths"].iter_rows() for c in row if isinstance(c.value, str)]
     assert any("SigN*SQRT(Texp-" in f and "NORMSDIST(" in f for f in paths), "until the expiry: Bachelier at the model's vol on the time left"

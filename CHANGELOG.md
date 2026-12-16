@@ -7,8 +7,8 @@ methodology document carries its own version (v1.54). Commits on `main` are the 
 
 **What checks each figure, on a page anyone can open: `/evidence`.**
 
-- **The page.** Nine products by eight measures, and every one of the 72 figures has been checked by something: 33
-  against an independent calculation, 37 in a workbook anyone can open, 2 by hand. Press a figure and it says in two
+- **The page.** Nine products by eight measures, and every one of the 72 figures has been checked by something: 35
+  against an independent calculation, 35 in a workbook anyone can open, 2 by hand. Press a figure and it says in two
   plain sentences what was checked and what was not; the tests behind it are one press further. Eight cards each state
   one claim, the level of its evidence (two are machine-checked proofs in Lean), the run of its check with every
   measurement, where each tolerance comes from, and what the card does not show.
@@ -37,12 +37,25 @@ methodology document carries its own version (v1.54). Commits on `main` are the 
   old list of dates, all before the swap starts: it is worth its European and is valued so.
 - **Its margin is its own.** The engine took the value ten days back with one spread for every path, which suits a swap
   and not an option. It now values the option in the state rates were in then: the initial margin is within 2% of the
-  lattice's at every year, where it stood 9 to 15% under. A European swaption's, a cap's and a floor's are still taken
-  the old way; a European's reads 12 to 14% low.
+  lattice's at every year, where it stood 9 to 15% under. The other rates options follow, below.
 - **Evidence.** Sixty comparisons with QuantLib's finite differences (price, its European, vega, IR01, theta); a
   lattice written apart from the engine for the exposure, the exercises, every charge, capital and margin; a workbook
   that gets the price by another method (238,812). Stated limits: one volatility for all dates, and no exercise
   recorded on a booked trade.
+
+**The initial margin of a European swaption, a cap, a floor and a collar no longer reads low.**
+
+- They had the Bermudan's fault: the value ten days back was drawn with one spread for every path, where an option moves
+  far more on some paths than on others. The option is now valued in the state rates were in then. Every margined
+  figure of theirs moves, on the ticket, the credit page and the capital report; a run without collateral does not.
+- **Measured.** A European swaption is within 3% of the lattice (it stood 12 to 14% under). A cap, a floor and a collar are
+  within 3.5% of a simulation written apart from the engine, from the first month to the fourth year of five; from the half
+  year on they stood 3 to 25% under, the most for a cap out of the money. A plain swap was right and is unchanged.
+- **Their workbooks rebuild it.** `xva_swaption`, `xva_cap`, `xva_floor` and `xva_collar` have a new sheet, Lag: the rate a
+  margin period before each date, the option valued there, and what had been paid by then, in cells. Every check passes
+  under each margin preset, with typed terms, on five valuation dates or six. They have not been opened in Excel itself.
+- **Limits.** With one quarter left the margin reads 3 to 7% low, for a swap too: the rate earned inside a month is the one
+  the month began with. A set that also holds a currency or a digital-asset trade is still taken the old way.
 
 **A one-touch that pays at the hit: the payout is a payment, not a loss.**
 
