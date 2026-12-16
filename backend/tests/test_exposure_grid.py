@@ -54,7 +54,7 @@ def _hand(paths, v0, p0, P, average):
         # funding while both are alive (the middle of the step); the benefit on the funding basis alone
         alive = 0.5 * (q(P.cp_cds_bp, P.lgd, i) * q(P.own_cds_bp, P.own_lgd, i) + q(P.cp_cds_bp, P.lgd, i + 1) * q(P.own_cds_bp, P.own_lgd, i + 1))
         fca -= P.ftp_bp / 1e4 * ee[i] * alive * P.dt * p0[i + 1]
-        fba += max(P.ftp_bp - P.own_cds_bp, 0.0) / 1e4 * abs(ene[i]) * alive * P.dt * p0[i + 1]
+        fba += max(P.ftp_bp / 1e4 - P.own_lgd * hazard(P.own_cds_bp, P.own_lgd, p0[len(p0) - 1], (len(p0) - 1) * P.dt), 0.0) * abs(ene[i]) * alive * P.dt * p0[i + 1]
     return cva, dva, fca, fba
 
 

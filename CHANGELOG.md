@@ -18,15 +18,19 @@ methodology document carries its own version (v1.55). Commits on `main` are the 
   they are: the Bermudan, the cap's option time and the one-touch's margin and the two readings a comparison with ORE showed up (all below).
 - Journeys: `e2e/evidence.spec.js`, signed in and as a visitor with no account at a phone's width.
 
-**Two readings corrected after a comparison with ORE 1.8.17: every CVA and DVA changes.** No ticket's price, sensitivity
-or P&L does.
+**Two readings corrected after a comparison with ORE 1.8.17: every CVA, DVA and FBA changes.** No ticket's price
+or sensitivity does, nor the P&L of a trade before XVA.
 
 - **Default probabilities are fitted to the CDS contract** (`pricing/credit.py`). The engine read a spread as a yearly
   chance of default by dividing it by the loss given default. That leaves out that the premium accrues on a 360-day
   year and, on a curve, that each tenor's quote is an average over its life. CVA and DVA are 0.5 to 1.4 % larger on one
-  spread for every tenor; on the spreads a new ticket opens with, CVA is 1.9 % larger at five years and 3.3 % at ten.
-  The fit is QuantLib's to 0.02 % of the default probability on flat spreads and 0.2 % on curves. Funding moves by less
-  than 0.1 %, through the chance that both parties are alive.
+  spread for every tenor (50 to 600 bp, rates 0 to 4 %); on the spreads a new ticket opens with, CVA is 1.9 % larger at five years and 3.3 % at ten.
+  The fit is QuantLib's to 0.02 % of the default probability on flat spreads and 0.2 % on curves.
+- **The funding benefit is charged on what funding costs above what DVA credits**, so the two together are still the
+  funding spread credited once, now on any curve. With 42 bp of own CDS and 55 bp of funding the basis is 12.6 bp where
+  it was 13, and FBA is 3 % smaller.
+- **On the day this ships** the XVA in the P&L moves once by the change of the level (about 1 % of it): the day's run is
+  set against one stored before. It is the model and not the market.
 - **The exposure paths' year is 365 days**, the ticket's, where it was 365.25. An option on the paths had 0.07 % less
   time than on its ticket, and a swaption was worth 0.1 % less there. Its value on the paths is now QuantLib's, on the
   same curve and model, to the last digit printed. Exposure, capital and the margin estimate move by a few hundredths

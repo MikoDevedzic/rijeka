@@ -127,4 +127,4 @@ def charges(epe, ene, dt: float, *, cp: float, own: float, ftp: float, lgd: floa
     epe, ene = np.asarray(epe), -np.asarray(ene)
     alive = (qc[:-1] * qo[:-1] + qc[1:] * qo[1:]) / 2
     return {"cva": -lgd * float(np.sum(epe * -np.diff(qc) * (qo[:-1] + qo[1:]) / 2)), "dva": own_lgd * float(np.sum(ene * -np.diff(qo) * (qc[:-1] + qc[1:]) / 2)),
-            "fca": -ftp * dt * float(np.sum(epe * alive)), "fba": max(ftp - own, 0.0) * dt * float(np.sum(ene * alive))}
+            "fca": -ftp * dt * float(np.sum(epe * alive)), "fba": max(ftp - own_lgd * hazard(own * 1e4, own_lgd, rate=rate), 0.0) * dt * float(np.sum(ene * alive))}

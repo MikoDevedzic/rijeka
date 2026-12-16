@@ -69,9 +69,8 @@ def legacy_waterfall(paths, p0_grid, P: WaterfallParams, im_0):
     h_ow = hazard(P.own_cds_bp, P.own_lgd, rate=zero)
     for i in range(T):
         t = (i + 1) * DT; disc = p0_grid[i + 1]
-        ow_s = interp_spread(P.own_cds_curve, P.own_cds_bp, t)
         ftp_t = interp_spread(P.ftp_curve, P.ftp_bp, t) if P.ftp_curve else ftp_flat
-        basis_t = max(ftp_t - ow_s, 0.0)                       # 0.49.0: the benefit is on the funding basis, not a share of the spread
+        basis_t = max(ftp_t - P.own_lgd * h_ow, 0.0)           # 0.49.0: the benefit is on what funding costs above what DVA credits
         nqcp = math.exp(-h_cp * t)
         nqow = math.exp(-h_ow * t)
         alive = 0.5 * (qcp * qow + nqcp * nqow)                # 0.49.0: funding while both are alive

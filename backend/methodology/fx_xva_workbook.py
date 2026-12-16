@@ -715,7 +715,7 @@ def _waterfall_sheet(wb, case, eng, rs, grid_r0, opt: bool = False):
     ws["A1"] = "THE WATERFALL"; ws["A1"].font = W.F_TITLE
     ws["A2"] = ("Per step: survival fitted to the CDS contract (the hazards beside the spreads), then CVA and DVA (a party's default in the step, counted while the other survives to the middle of it: first to default), FCA (the funding cost, on the whole funding spread) and FBA (the funding benefit, on the funding basis alone, since DVA already carries our own credit spread; FVA is the two together; both run only while the two parties are alive), the SA-CCR exposure at default and the capital it needs (KVA), the initial margin funded (MVA). "
                 "Costs negative, benefits positive. Discounting on the engine's P(0,t) = e^(−r_q·t)."); ws["A2"].font = W.F_SUB
-    params = [("Counterparty CDS (bp)", 85.0), ("Own CDS (bp)", 42.0), ("LGD", 0.40), ("Own LGD", 0.40), ("Funding spread ftp (bp)", 55.0), ("Funding basis (bp) = max(funding spread − own CDS, 0): the benefit is charged on this", "=MAX(FTP-CDSown,0)"),
+    params = [("Counterparty CDS (bp)", 85.0), ("Own CDS (bp)", 42.0), ("LGD", 0.40), ("Own LGD", 0.40), ("Funding spread ftp (bp)", 55.0), ("Funding basis (bp) = max(funding spread − what DVA credits: own LGD × own hazard, 0): the benefit is charged on this", "=MAX(FTP-LGDown*Hzown*10000,0)"),
               ("Hurdle rate", 0.12), ("Capital model (SA_CCR / CEM / IMM)", "SA_CCR"), ("Counterparty risk weight", 1.0), ("Wrong-way multiplier", 1.0),
               ("SA-CCR α", ALPHA), (f"Supervisory factor: {case['sf_basis']}", eng["sf"]), ("Capital ratio", CAP_R),
               ("CEM factor (the engine's older branch: 0.5 % of the quote notional × the maturity factor)", SF_IR)]

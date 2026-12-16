@@ -304,3 +304,10 @@ def test_the_waterfalls_unilateral_cva_and_dva_match_a_strip_of_quantlib_swaptio
     d_cva = old[0].extra["relative"] - rows[0].extra["relative"]
     d_dva = old[1].extra["relative"] - rows[1].extra["relative"]
     assert d_cva < -0.015 and d_dva > 0.015, (round(d_cva, 4), round(d_dva, 4))
+
+
+def test_a_swaptions_value_today_is_quantlibs_to_a_cent():
+    """On the ticket's year of 365 days. On 365.25, which the paths counted until 16 December 2026, it was 0.1 % low."""
+    today = [r for r in swaption_rows() if "value today" in r.metric]
+    assert len(today) == 3
+    assert all(abs(r.rijeka - r.quantlib) < 0.01 for r in today), [(r.case, r.rijeka - r.quantlib) for r in today]

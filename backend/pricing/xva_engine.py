@@ -490,7 +490,7 @@ def run_waterfall(
 
     # survival of each party to each grid date, fitted to its CDS quotes; discounting the contract at the run's own zero rate
     ends = [(k + 1) * DT for k in range(T)]
-    zero = -math.log(float(p0_grid[T])) / ends[-1] if float(p0_grid[T]) > 0 else 0.0
+    zero = -math.log(float(p0_grid[T])) / ends[-1] if T and float(p0_grid[T]) > 0 else 0.0
     surv_cp = survival(ends, params.cp_cds_bp, params.cp_cds_curve, lgd, zero)
     surv_ow = survival(ends, params.own_cds_bp, params.own_cds_curve, own_lgd, zero)
 
@@ -536,10 +536,10 @@ def run_waterfall(
         # the steps sum to one less the lowest survival, never more.
         nqcp, nqow = min(surv_cp[i], qcp), min(surv_ow[i], qow)
         dq_cp, dq_ow = qcp - nqcp, qow - nqow
-        # The basis is the difference of two quotes read alike: the funding spread of the step less our own credit spread
-        # of the step, each the forward of its curve. DVA charges the same own spread through the CDS contract (premiums on
-        # ACT/360), about 1 % more of it a year, so the two together credit the funding spread once to within that.
-        own_t = step_spread(params.own_cds_curve, params.own_cds_bp, t - DT, t)
+        # What DVA credits over this step, as a spread: own LGD times the hazard of the step, from the fitted CDS. The benefit
+        # is on what the funding spread is above THAT, so DVA and FBA together credit the funding spread once, on any curve.
+        # Where nobody is left to survive the step there is no hazard to read: the quoted curve's own forward.
+        own_t = own_lgd * math.log(qow / nqow) / DT if qow > 0 and nqow > 0 else step_spread(params.own_cds_curve, params.own_cds_bp, t - DT, t)
         basis_t = max(ftp_t - own_t, 0.0)
         # Funding is paid and earned only while the trade is alive: neither party has defaulted. The step is weighted
         # by the chance both survive it, read at its middle, on the curves as the market has them (default independent

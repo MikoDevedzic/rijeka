@@ -1308,7 +1308,7 @@ def _waterfall_sheet(wb, eng, rs):
     ws["A2"] = ("Per step: survival fitted to the CDS contract (the hazards beside the spreads), then CVA and DVA (a party's default in the step, counted while the other survives to the middle of it), FCA on the funding "
                 "spread and FBA on the funding basis, all four on the exposure discounted on its own path (E[D(t)·V⁺], not P(0,t)·E[V⁺]); then capital (SA-CCR) and margin, which read "
                 "expected amounts on today's curve. The waterfall counts time in equal steps of Δ, the grid's mean step."); ws["A2"].font = W.F_SUB
-    params = [("Counterparty CDS (bp)", 85.0), ("Own CDS (bp)", 42.0), ("LGD", 0.40), ("Own LGD", 0.40), ("Funding spread ftp (bp)", 55.0), ("Funding basis (bp) = max(funding spread − own CDS, 0): the benefit is charged on this", "=MAX(FTP-CDSown,0)"),
+    params = [("Counterparty CDS (bp)", 85.0), ("Own CDS (bp)", 42.0), ("LGD", 0.40), ("Own LGD", 0.40), ("Funding spread ftp (bp)", 55.0), ("Funding basis (bp) = max(funding spread − what DVA credits: own LGD × own hazard, 0): the benefit is charged on this", "=MAX(FTP-LGDown*Hzown*10000,0)"),
               ("Hurdle rate", 0.12), ("Capital model (SA_CCR / CEM / IMM)", "SA_CCR"), ("Counterparty risk weight", 1.0), ("Wrong-way multiplier", 1.0),
               ("SA-CCR α", ALPHA), ("Supervisory factor, rates", SF_IR), ("Capital ratio", CAP_R)]
     for i, (label, v) in enumerate(params, 4):

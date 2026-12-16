@@ -154,12 +154,12 @@ DEFAULT_RATE = {
     "believed": "The yearly chance of default is the credit spread divided by the loss if it happens. The rule is taught everywhere, and the engine, "
                 "its workbooks and its own checks all used it, so they all agreed.",
     "found_that": "A run beside ORE 1.8.17, which fits the credit default swap itself, did not agree. The rule forgets that the premium is "
-                  "counted on a 360-day year and is paid only while the name is alive. On one spread for every date that is 1% or less. "
-                  "On a curve that rises or falls with the tenor it was up to 12% at ten years.",
+                  "counted on a 360-day year and is paid only while the name is alive. With one spread at every tenor the chance of default came out 0.5% to 1.4% low. "
+                  "With spreads that differ by tenor it was worse: 3% at ten years on the spreads a new ticket opens with, and 11% on a steep set.",
     "changed": "The engine finds the default rate at which each quoted contract is fair, one tenor after another.",
     "then": "The fit agrees with QuantLib's to two hundredths of a percent on one spread and to a fifth of a percent on a curve. The "
             "workbooks carry the formula in a cell.",
-    "source": "The standard contract's terms (quarterly premium, ACT/360, accrued premium paid on default), as in ISDA's standard model and QuantLib's helper",
+    "source": "The terms of the standard contract: a premium paid each quarter, counted on a 360-day year, and owed up to the day of a default",
     "files": ["backend/pricing/credit.py", "backend/tests/reference/test_ref_credit.py", "backend/tests/cds_by_hand.py"],
 }
 
@@ -173,10 +173,10 @@ YEAR = {
     "believed": "The ticket counts an option's time in years of 365 days and the simulation in years of 365.25. The difference was known, "
                 "stated in the methodology and called too small to matter.",
     "found_that": "It is 0.07% of time, and it counts twice in a swaption: less time for the option and a shorter swap behind it. Beside "
-                  "QuantLib and ORE every swaption on the paths stood about a tenth of a percent low, always on the same side.",
+                  "QuantLib every swaption on the paths stood about a tenth of a percent low, always on the same side.",
     "changed": "The simulation counts 365 days to the year, as the ticket does and as volatilities are quoted.",
-    "then": "A swaption's value on the paths is QuantLib's to the last digit printed, on the same curve and model.",
-    "source": "The day count the volatility is quoted on, ACT/365 Fixed",
+    "then": "A swaption's value on the paths is QuantLib's to within a cent on 10,000,000, on the same curve and model.",
+    "source": "The convention volatilities are quoted on: 365 days to the year",
     "files": ["backend/ccr/simulate.py", "backend/ccr/options.py", "backend/ccr/valuation.py", "backend/tests/reference/test_ref_ccr.py"],
 }
 

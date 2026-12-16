@@ -86,8 +86,8 @@ def test_dva_and_the_funding_benefit_now_carry_one_weight_and_credit_the_funding
     qc = lambda k: math.exp(-hazard(85.0, P.lgd, P0[T], T * DT) * k * DT)
     qo = lambda k: math.exp(-hazard(42.0, P.own_lgd, P0[T], T * DT) * k * DT)
     once = sum(55.0 / 1e4 * ene[i] * 0.5 * (qc(i) * qo(i) + qc(i + 1) * qo(i + 1)) * DT * P0[i + 1] for i in range(T))
-    assert wf.dva + wf.fba == pytest.approx(once, rel=8e-3)              # over by the 365/360 of a CDS premium, on the DVA part (0.64 %)
-    assert (wf.dva_unilateral + wf.fba) / once - 1.0 == pytest.approx(0.0564, abs=0.002), "without the weight: 5.6 % over (4.8 % until the CDS was fitted)"
+    assert wf.dva + wf.fba == pytest.approx(once, rel=2e-6)              # second order in the step
+    assert (wf.dva_unilateral + wf.fba) / once - 1.0 == pytest.approx(0.0488, abs=0.002), "what it was: 4.8 to 4.9 % over"
 
 
 def test_where_a_default_is_linked_to_the_market_the_weight_is_that_partys_survival_on_the_path():
