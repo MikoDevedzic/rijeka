@@ -20,6 +20,7 @@ import numpy as np
 from ccr import options as O
 from ccr.calibration import CURVE_OF
 from ccr.simulate import Paths, bond, growth
+from pricing.bermudan import ROLL_DAYS
 from pnl.valuation import _currency_terms
 
 log = logging.getLogger("rijeka.ccr")
@@ -115,7 +116,9 @@ class NettingSet:
         self.max_maturity = max([it["maturity"] for it in self.items], default=asof)
 
     def _swaption(self, t, legs: list[dict], ccy: str, mkt) -> dict:
-        """A European swaption as an item: the underlying's legs re-dated to start at expiry, struck at K."""
+        """A swaption as an item: the underlying's legs re-dated to start at expiry, struck at K. A Bermudan carries its
+        exercise dates still to come (`exercises`); one booked with no dates is exercised on its expiry alone, as its
+        signed record says. A date that has passed is read as not exercised: no exercise is recorded on a trade."""
         terms = O.swaption_terms(t, legs, self.asof)
         expiry = terms["expiry"]
         if expiry is None:
@@ -140,7 +143,12 @@ class NettingSet:
         N = max(float(lg.get("notional") or 0.0) for lg in under)
         self.options.append({"trade_ref": t.trade_ref, "kind": "PAYER SWAPTION" if terms["is_payer"] else "RECEIVER SWAPTION", "strike": terms["K"],
                              "expiry": expiry.isoformat(), "vol_bp": vol, "vol_source": src, "side": "LONG" if terms["sign"] > 0 else "SHORT"})
-        return {"trade": t, "kind": "SWAPTION", "ccy": ccy, "legs": scheds, "fixed_sched": fixed_sched, "start": start, "maturity": maturity,
+        from pricing.bermudan import booked_dates
+        dates = booked_dates(dict(getattr(t, "terms", None) or {}), getattr(t, "trade_date", None) or self.asof, expiry)
+        ahead = [d for d in dates or [] if d > self.asof]
+        if len(dates or []) > 1 and ahead:
+            self.options[-1]["exercise_dates"] = [d.isoformat() for d in ahead]
+        return {"trade": t, "kind": "SWAPTION", "exercises": ahead if len(dates or []) > 1 else None, "ccy": ccy, "legs": scheds, "fixed_sched": fixed_sched, "start": start, "maturity": maturity,
                 "expiry": expiry, "K": terms["K"], "is_payer": terms["is_payer"], "N": N, "vol": vol / 1e4, "sign": terms["sign"]}
 
     def _fx_option(self, t, mkt) -> dict:
@@ -285,7 +293,10 @@ def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float]) ->
         # 0.52.0 a swaption had no flows here, so a margined run drew the exercised swap's coupons as market moves,
         # the error 0.51.0 mended for a swap: the model validator, 17 November 2026.)
         weight = 1.0
-        if it["kind"] == "SWAPTION":
+        taken = None
+        if it["kind"] == "SWAPTION" and it.get("exercises"):
+            taken = O.bermudan_exercised(it, paths)            # a payment is made on the paths whose exercise delivered its period
+        elif it["kind"] == "SWAPTION":
             t_exp = years(asof, it["expiry"])
             i_exp = min((j for j in range(len(paths.t)) if float(paths.t[j]) >= t_exp - 1e-9), default=None)
             if i_exp is None:
@@ -304,6 +315,9 @@ def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float]) ->
                 step = next((i for i in range(1, len(paths.t)) if float(paths.t[i - 1]) < tp <= float(paths.t[i]) + 1e-9), None)
                 if step is None:
                     continue
+                if taken is not None:
+                    by = [j for j, d in enumerate(it["exercises"]) if (ps - d).days >= -ROLL_DAYS]
+                    weight = float(it.get("sign", 1.0)) * np.isin(taken, by).astype(float)
                 if fixed:
                     amt = N * float(lg.get("fixed_rate") or 0.0) * tau
                 else:

@@ -19,7 +19,7 @@ import { SwapTermsBody, SwaptionTermsBody, CapTermsBody,
          FloorTermsBody, CollarTermsBody } from '../product-terms'
 import { toRateSchedule, toNotionalSchedule, toSpreadSchedule } from '../schedule_translator'
 import { tenorYears, swaptionDatesProblem, scheduleTerms, FREQ_PER_YEAR, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS,
-         CCY_CURVE, swaptionExpiry, swaptionUnderlying, swaptionVol, capStrike, capVol } from '../product-defaults'
+         CCY_CURVE, swaptionExpiry, swaptionUnderlying, swaptionExerciseDates, swaptionVol, capStrike, capVol } from '../product-defaults'
 import { capFloorLeg } from '../booking'
 
 // ── Shared helpers ──────────────────────────────────────────────────────────
@@ -381,10 +381,8 @@ registerProduct({
 
   analytics: {
     metrics: r => {
-      // Sprint 13B: when structure='BERMUDAN', the response carries
-      // `early_exercise_premium` (Bermudan NPV - European-equivalent NPV).
-      // Display it in place of the HW1F cross-check, which doesn't apply
-      // to the tree path (the tree IS HW1F).
+      // a Bermudan's answer carries what its later dates are worth over the European on the expiry; it is shown in
+      // place of the Hull-White cross-check, which a Bermudan (priced on that model) has no use for
       const isBermudan = r.structure === 'BERMUDAN'
       const m = [
         metricCurrency('OPTION NPV', r.npv),
@@ -431,43 +429,19 @@ registerProduct({
       const { years: expiry_y, problem } = swaptionExpiry(state)
       if (problem) throw new Error(problem)                 // said in the footer: nothing is priced on an expiry that has passed
       const under = swaptionUnderlying(state)
-      const datesProblem = swaptionDatesProblem(state)      // no swap to deliver, or a Bermudan on dates that are no tenor's
+      const datesProblem = swaptionDatesProblem(state)      // no swap to deliver
       if (datesProblem) throw new Error(datesProblem)
       const strikeRaw = String(state.strike ?? SWAPTION_DEFAULTS.strike).trim()
       const strike   = strikeRaw !== '' && isFinite(parseFloat(strikeRaw)) ? parseFloat(strikeRaw) / 100 : null
       const vol      = swaptionVol(state)           // typed, or none: the engine reads the surface for this expiry and tenor
       if (vol.problem) throw new Error(vol.problem)
-      // ── Sprint 13B: Bermudan dispatch ────────────────────────────────────
-      // When structure === 'BERMUDAN', send a default annual exercise
-      // schedule from year 1 through expiry_y (inclusive): "annual European
-      // on every coupon up to expiry", the most common market convention.
-      // User can override via state.exerciseScheduleY when the editor lands.
-      const isBermudan = state.structure === 'BERMUDAN'
-      let exercise_schedule_y = null
-      if (isBermudan) {
-        if (Array.isArray(state.exerciseScheduleY) && state.exerciseScheduleY.length) {
-          exercise_schedule_y = state.exerciseScheduleY
-            .map(Number)
-            .filter(t => Number.isFinite(t) && t > 0)
-            .sort((a, b) => a - b)
-        } else {
-          // Default: [1, 2, ..., floor(expiry_y)] union {expiry_y}.
-          // Snap-aligned to dt=1/12 by integer years; expiry_y itself is
-          // appended to guarantee the Bermudan ≥ European invariant holds
-          // tautologically (the European exercise is in the schedule).
-          const E = expiry_y
-          const out = []
-          for (let y = 1; y <= Math.floor(E); y++) out.push(y)
-          if (out.length === 0 || out[out.length - 1] !== E) out.push(E)
-          exercise_schedule_y = out
-        }
-      }
+      const dates = swaptionExerciseDates(state)           // a Bermudan's, each into what is then left of the swap
       return {
         notional:            Number(state.notional) || 0,
         expiry_y,
         tenor_y:             tenorYears(state),                 // the point of the surface the vol is read at
         strike,
-        vol_bp:              state.structure === 'BERMUDAN' ? null : vol.bp,   // a tree prices at the model's own σ
+        vol_bp:              state.structure === 'BERMUDAN' ? null : vol.bp,   // a Bermudan's model is fitted to the surface at its own dates
         side:                state.optionSide || SWAPTION_DEFAULTS.optionSide,   // the answer carries the side's sign
         is_payer:            state.direction === 'PAY',
         pay_freq_y:          1.0,
@@ -476,14 +450,13 @@ registerProduct({
         maturity_date:       under.end,
         curve_id:            CCY_CURVE[state.ccy] || 'USD_SOFR',
         exercise_type:       state.structure || 'EUROPEAN',
-        // Sprint 13B
         structure:           state.structure || 'EUROPEAN',
-        exercise_schedule_y,
+        // the dates still to come: a booked option may have passed some
+        exercise_dates:      dates.length ? dates.filter(d => d > state.valDate) : null,
       }
     },
     parseResponse: r => r,
-    timeoutMs: 60000,    // Sprint 13B: bumped from 30000 — Bermudan tree
-                         // takes ~7s base + ~14s vega bumps on dt=1/12
+    timeoutMs: 60000,
   },
 })
 

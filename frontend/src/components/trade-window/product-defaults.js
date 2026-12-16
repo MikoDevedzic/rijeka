@@ -259,20 +259,17 @@ const nearestTenor = (years) => EXPIRY_TENORS.reduce((best, t) => (Math.abs(EXPI
 // - A booked trade (state.readOnly) keeps the expiry date it was booked with, whatever the rule was that day.
 // - `years` is the option's time: the days from the valuation date to the expiry over 365 (ACT/365), as the booked
 //   option is revalued for P&L, VaR and the ladder (backend pnl/valuation._value_swaption), so a ticket and its
-//   booking agree and a booked European option shows the time it has left. A Bermudan keeps the tenor's whole
-//   years: its tree steps in twelfths of a year and takes no other date, so a typed date falls back to the nearest
-//   tenor.
+//   booking agree and a booked option shows the time it has left.
 // - `shiftDays`: the days from the valuation date to the expiry (from the trade's own date on a booked trade),
 //   which is how far after the spot-starting swap of PRIMARY ECONOMICS the delivered swap starts.
-// - `expired`: the expiry is not after the valuation date. On a new ticket that is a `problem`, said in words: the
+// - `expired`: the expiry (a booked Bermudan's last exercise date) is not after the valuation date. On a new ticket that is a `problem`, said in words: the
 //   request and the booking refuse it (a date typed in the past priced a one-day option and booked it). A booked
 //   option past its expiry is the swap it delivered: the ticket shows the booked legs' value, not an option's.
 export function swaptionExpiry(state = {}) {
   const val = isIso(state.valDate) ? state.valDate : null
   const anchor = state.readOnly && isIso(state.tradeDate) ? state.tradeDate : val
-  const bermudan = state.structure === 'BERMUDAN'
   const booked = !!state.readOnly && isIso(state.expiryDate)
-  const typed = !bermudan && state.expiry === EXPIRY_DATE && isIso(state.expiryDate)
+  const typed = state.expiry === EXPIRY_DATE && isIso(state.expiryDate)
   let tenor = EXPIRY_Y[state.expiry] ? state.expiry : null
   if (!tenor && !typed) tenor = isIso(state.expiryDate) && anchor ? nearestTenor(daysBetween(anchor, state.expiryDate) / 365.25) : SWAPTION_DEFAULTS.expiry
   let date = null, rolledFrom = null
@@ -280,9 +277,13 @@ export function swaptionExpiry(state = {}) {
   else if (anchor) { const raw = addMonthsIso(anchor, Math.round(EXPIRY_Y[tenor] * 12)); date = offWeekend(raw); if (date !== raw) rolledFrom = raw }
   const rolledWhy = rolledFrom ? (new Date(rolledFrom + 'T00:00:00Z').getUTCDay() === 6 ? 'Saturday' : 'Sunday') : null
   const shiftDays = date && anchor ? Math.max(daysBetween(anchor, date), 0) : Math.round(EXPIRY_Y[tenor || SWAPTION_DEFAULTS.expiry] * 365.25)
-  const expired = !!(date && val && daysBetween(val, date) <= 0)
+  // a booked Bermudan is an option until its last exercise date, not its first
+  const held = state.readOnly && state.structure === 'BERMUDAN' && Array.isArray(state.exerciseScheduleY) && state.exerciseScheduleY.length > 1 && anchor
+    ? addDays(anchor, Math.round(Math.max(...state.exerciseScheduleY.map(Number).filter(Number.isFinite)) * 365)) : null
+  const ends = held && date && held > date ? held : date
+  const expired = !!(ends && val && daysBetween(val, ends) <= 0)
   const left = date && val ? daysBetween(val, date) / 365 : EXPIRY_Y[tenor || SWAPTION_DEFAULTS.expiry]
-  const years = bermudan ? EXPIRY_Y[tenor] : Math.max(left, 1 / 365)
+  const years = Math.max(left, 1 / 365)
   const problem = expired && !state.readOnly ? `The expiry ${date} is not after the valuation date ${val}: type a later date or choose a tenor.` : null
   return { tenor: typed ? null : tenor, date, custom: typed, rolledFrom, rolledWhy, years, shiftDays, expired, problem }
 }
@@ -306,18 +307,40 @@ export function swaptionUnderlying(state = {}) {
 }
 // What stops a new swaption being priced on the ticket's dates, in words, or null. No swap to deliver (the dates
 // not yet made, or not in order): the request would go with no dates and be priced as five years from the expiry.
-// A Bermudan on dates that are no tenor's: its tree steps in whole periods of the swap, and would price the nearest
-// whole number of them, which is not the swap on the ticket. A booked trade (state.readOnly) is shown as it was
-// booked: there is no tenor to choose on it.
+// A booked trade (state.readOnly) is shown as it was booked.
 export function swaptionDatesProblem(state = {}) {
   if (state.readOnly) return null
   const under = swaptionUnderlying(state)
   if (!under.start || !under.end) return isIso(state.effDate) && isIso(state.matDate)
     ? `The maturity date ${state.matDate} is not after the effective date ${state.effDate}: type the dates again or choose a tenor.`
     : 'The effective and maturity dates are still loading: price again in a moment.'
-  if (state.structure === 'BERMUDAN' && !TENOR_Y[state.tenor]) return `A Bermudan is priced on a tree that takes a whole tenor: the dates make ${tenorWords(state)}. Choose a tenor.`
   return null
 }
+// The dates a Bermudan may be exercised on, each into what is then left of the swap: the expiry, and each anniversary
+// of the swap's start after it that leaves a year or more, the days of notice (from the expiry to the start) before the
+// anniversary, on the weekday before when that is a weekend. The engine's rule (backend/pricing/bermudan.py
+// exercise_dates). A booked trade has the dates it was booked with, in years of 365 days from its trade date; one booked
+// with none is exercised on its expiry only, as its signed record says. [] for a European.
+export function swaptionExerciseDates(state = {}) {
+  if (state.structure !== 'BERMUDAN') return []
+  const { date: expiry } = swaptionExpiry(state)
+  if (!expiry) return []
+  if (state.readOnly) {
+    const held = Array.isArray(state.exerciseScheduleY) && isIso(state.tradeDate) ? state.exerciseScheduleY.map(Number).filter(y => Number.isFinite(y) && y > 0) : []
+    const dates = held.map(y => addDays(state.tradeDate, Math.round(y * 365))).map(d => (Math.abs(daysBetween(d, expiry)) <= 7 ? expiry : d))
+    return dates.length > 1 ? [...new Set(dates)].sort() : [expiry]
+  }
+  const { start, end } = swaptionUnderlying(state)
+  if (!start || !end) return [expiry]
+  const notice = Math.max(daysBetween(expiry, start), 0), last = addDays(end, 7), out = [expiry]
+  for (let k = 1; addMonthsIso(start, 12 * (k + 1)) <= last; k += 1) {
+    const d = addDays(addMonthsIso(start, 12 * k), -notice), dow = new Date(d + 'T00:00:00Z').getUTCDay()
+    out.push(addDays(d, dow === 6 ? -1 : dow === 0 ? -2 : 0))
+  }
+  return out
+}
+// The same dates as a booking and its signed record hold them: years of 365 days from the trade date.
+export const exerciseYears = (dates, tradeDate) => dates.map(d => Number((daysBetween(tradeDate, d) / 365).toFixed(6)))
 // `months` calendar months after an ISO date, on the same day of the month or the month's last (fx-legs.addMonths).
 function addMonthsIso(iso, months) {
   const [y, m, d] = iso.split('-').map(Number)

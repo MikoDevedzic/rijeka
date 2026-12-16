@@ -110,7 +110,7 @@ test('a cap ticket\'s tenor follows its dates, and the dates are what is priced'
   expectClean(problems)
 })
 
-test('a swaption reads its vol at the length of its dates, and a Bermudan asks for a tenor', async ({ app, problems }) => {
+test('a swaption reads its vol at the length of its dates, and a Bermudan is priced on them', async ({ app, problems }) => {
   const win = await ticket(app, 'IR SWAPTION')
   const tenor = win.getByTestId('rates-tenor'), eff = win.getByTestId('rates-eff-date'), mat = win.getByTestId('rates-mat-date')
   const spot = await eff.inputValue()
@@ -124,14 +124,19 @@ test('a swaption reads its vol at the length of its dates, and a Bermudan asks f
   expect(sent.maturity_date, 'and the swap delivered runs as long as the dates').toBe(after(sent.effective_date, 30))
   await win.screenshot({ path: `${SHOTS}/conventions-swaption-custom.png` })
 
-  // a tree steps in whole periods: dates that are no tenor's are refused in words, and nothing is priced
+  // a Bermudan on the same dates: two and a half years leave one anniversary with a year to run, so two exercise dates
   await win.getByRole('button', { name: 'BERMUDAN', exact: true }).click()
+  await expect(win.getByTestId('swaption-exercise-dates')).toContainText('any one of 2 dates')
+  const berm = post(app, '/api/price/swaption')
+  await win.getByRole('button', { name: '▶ PRICE' }).click()
+  const answer = await berm, held = answer.request().postDataJSON(), quote = await answer.json()
+  expect(held.maturity_date, 'the swap of the dates, not of a tenor').toBe(after(held.effective_date, 30))
+  expect(held.exercise_dates).toHaveLength(2)
+  expect(quote.exercise_dates, 'priced on the dates the ticket shows').toEqual(held.exercise_dates)
+  expect(quote.npv).toBeGreaterThan(quote.european_npv)
+  await win.screenshot({ path: `${SHOTS}/conventions-bermudan-custom.png` })
   let asked = 0
   app.on('request', r => { if (r.url().endsWith('/api/price/swaption') && r.method() === 'POST') asked += 1 })
-  await win.getByRole('button', { name: '▶ PRICE' }).click()
-  await expect(win.getByText(/A Bermudan is priced on a tree that takes a whole tenor: the dates make CUSTOM · 2Y 6M/).first()).toBeVisible()
-  expect(asked, 'no request is sent').toBe(0)
-  await win.screenshot({ path: `${SHOTS}/conventions-bermudan-asks.png` })
 
   // a maturity that is not after the effective date: no swap to deliver, so nothing is priced (it went as five years)
   await win.getByRole('button', { name: 'EUROPEAN', exact: true }).click()

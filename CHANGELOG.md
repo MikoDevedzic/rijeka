@@ -1,22 +1,57 @@
 # Changelog
 
 By date, newest first. The API reports its version and commit on `GET /api/ops/health`; the
-methodology document carries its own version (v1.53). Commits on `main` are the detail.
+methodology document carries its own version (v1.54). Commits on `main` are the detail.
 
 ## Not yet released
 
 **What checks each figure, on a page anyone can open: `/evidence`.**
 
-- **The page.** Nine products by eight measures. A cell says what kind of evidence stands behind that figure (an
-  independent implementation, a workbook, a hand calculation, or nothing), lists it, links the tests it names and
-  says what it does not cover. Eleven cells are not covered and are shown as such. Eight cards each state one
-  claim, the level of its evidence (two are machine-checked proofs in Lean), the run of its check with every
+- **The page.** Nine products by eight measures, and every one of the 72 figures has been checked by something: 33
+  against an independent calculation, 37 in a workbook anyone can open, 2 by hand. Press a figure and it says in two
+  plain sentences what was checked and what was not; the tests behind it are one press further. Eight cards each state
+  one claim, the level of its evidence (two are machine-checked proofs in Lean), the run of its check with every
   measurement, where each tolerance comes from, and what the card does not show.
 - **Open to everyone.** No account, and no API for its content: the page reads one file built from the code and
   committed with it. It is linked from the methodology. On a phone nothing is pushed sideways.
-- **What the work found** is at the top of the page: the cap's option time, with the four reference cases as
-  they were and as they are (below).
+- **What the work found** is at the top of the page, three faults in the engine with their figures as they were and as
+  they are: the Bermudan, the cap's option time and the one-touch's margin (all below).
 - Journeys: `e2e/evidence.spec.js`, signed in and as a visitor with no account at a phone's width.
+
+**A Bermudan swaption is a Bermudan: every Bermudan's price, risk and XVA change.**
+
+- **What was wrong.** The ticket's exercise dates ran up to the expiry, and each delivered the same forward swap. A
+  right to one fixed swap is never worth using early, so the price was the European's. Once booked it was valued as
+  a European, and its XVA ran the European and said so.
+- **What it is now.** The exercise dates are the expiry and each anniversary of the swap's start that leaves a year
+  or more of it, each into what is then left. The ticket lists them, sends them and books them, and the paper
+  confirmation prints them. One module values the option on the ticket, in the P&L, on the ladder, in VaR and on the
+  exposure paths (`pricing/bermudan.py`).
+- **The model's vol is fitted to the surface** at those dates, so the surface moves the price and the vega is the
+  surface's. A stored calibration is no longer needed to price one. IR01 and theta are on the ticket for the first time. A
+  Bermudan takes the same typed dates a European does.
+- **On the paths** the holder decides at each date, on each path. An uncollateralised run carries the exposure of the
+  swap after an early exercise.
+- **What moves.** Everything on a Bermudan: one year into five years at the money, on the workbook's market, 238,808
+  on 10,000,000 where the European under the same model is 154,992. A trade booked as a Bermudan before this holds its
+  old list of dates, all before the swap starts: it is worth its European and is valued so.
+- **Evidence.** Sixty comparisons with QuantLib's finite differences (price, its European, vega, IR01, theta); a
+  lattice written apart from the engine for the exposure, the exercises, every charge, capital and margin; a workbook
+  that gets the price by another method (238,812). Stated limits: one volatility for all dates, no exercise recorded on
+  a booked trade, and the engine's initial margin 5 to 17% under the lattice's.
+
+**A one-touch that pays at the hit: the payout is a payment, not a loss.**
+
+- The initial margin the engine estimates for its buyer read the payout leaving as a fall in value: 878,000 on a
+  payout of 1,000,000, now 346,000, against 349,000 by a separate daily simulation on QuantLib's prices. A margined
+  run's exposure in the same step, and so its CVA, DVA and funding, move with it. Found by checking the margin of the
+  option styles for the evidence page.
+
+**The other option styles' risk, funding, margin and collateral charges are checked.**
+
+- Delta, gamma, vega, both rate sensitivities and theta of nine American, digital, barrier, double barrier and touch options against
+  QuantLib bumped the same way; funding and the carry of collateral against an integral of QuantLib's prices; the
+  initial margin against a daily simulation written apart from the engine. Nothing but the one-touch above moved.
 
 **A cap, a floor and a collar are worth less: a caplet's option time is the period's start plus a third of the
 period, where it was the middle.**

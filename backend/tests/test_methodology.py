@@ -895,3 +895,38 @@ def test_a_floor_at_the_money_is_worth_the_cap_and_a_written_option_is_the_holde
     wb, _ = rep.floor_workbook(mkt)
     assert wb["Floor"]["H1"].value == 1 and wb["Floor"]["H2"].value == "=H1*E1"
     assert {"floor", "collar"} <= {p["id"] for p in rep.PRODUCTS} and {"floor", "collar"} <= set(rep.BUILDERS)
+
+
+@pytest.mark.parametrize("day,payer,shift", [("2026-08-03", 1, 0), ("2026-11-20", -1, 0), ("2028-02-27", 1, 1)])
+def test_the_bermudan_workbooks_cells_reproduce_the_engine(day, payer, shift):
+    """0.69.0. The Bermudan's book works the option back on a grid in another measure than the engine's; every row of its
+    Checks sheet evaluated outside Excel. Then what a reader can type: the receiver, and a basis point on every zero
+    rate, whose change is the IR01 the engine reports (sigma held). Skipped where pycel is not installed."""
+    pytest.importorskip("pycel")
+    import tempfile
+    from pycel import ExcelCompiler
+    from methodology import workbook as W
+    from methodology.bermudan_workbook import bermudan_workbook, the_option
+    from pricing.bermudan import price_bermudan
+    from scripts.check_workbook import evaluation_copy, run_checks, test_market
+    mkt = test_market(date.fromisoformat(day))
+    wb, npv = bermudan_workbook(mkt)
+    W.finish(wb)
+    if payer == 1 and not shift:
+        rows = run_checks(wb)
+        assert len(rows) == 8 and all(r["ok"] for r in rows), [r for r in rows if not r["ok"]]
+        return
+    o = the_option(mkt)
+    eng = price_bermudan(10_000_000, o["strike"], payer == 1, o["expiry"], o["start"], o["end"], o["dates"], o["a"], mkt.curve, mkt.valuation_date, vols_bp=o["vols"])
+    cell = next(f"B{r}" for r in range(1, 60) if wb["Bermudan"].cell(row=r, column=1).value == "Bermudan (formulas)")
+
+    def priced(**cells):
+        for a, v in cells.items():
+            wb["Bermudan"][a] = v
+        with tempfile.NamedTemporaryFile(suffix=".xlsx") as f:
+            evaluation_copy(wb).save(f.name)
+            return float(ExcelCompiler(filename=f.name, plugins=("scripts.check_workbook",)).evaluate(f"Bermudan!{cell}"))
+    if payer == -1:
+        assert priced(B3=-1) == pytest.approx(eng["npv"], rel=2e-4)
+    else:
+        assert priced(B6=0.5) - priced(B6=-0.5) == pytest.approx(eng["ir01"], rel=0.01)

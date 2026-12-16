@@ -71,11 +71,21 @@ test('a swaption expires on a tenor to ten years or on a typed date, and says wh
   await expect(win.getByTestId('tbw-footer-error')).toContainText('The expiry 2020-01-15 is not after the valuation date')
   expect(await before, 'no request for an option that has expired').toBe('nothing sent')
 
-  // a Bermudan takes a tenor only, and says why
+  // a Bermudan takes the same expiry, typed or by tenor, and names the dates it may be exercised on: the expiry first
   await tenor.selectOption('2Y')
   await win.getByRole('button', { name: /^BERMUDAN$/i }).click()
-  await expect(date).toBeDisabled()
-  await expect(under).toContainText('Bermudan: a tenor only')
+  await expect(date).toBeEnabled()
+  await date.fill(iso)
+  const on = win.getByTestId('swaption-exercise-dates')
+  await expect(on).toContainText('any one of 5 dates')
+  await expect(on).toContainText(`: ${iso} · `)
+  const berm = app.waitForResponse(r => /\/api\/price\/swaption$/.test(r.url()) && r.request().method() === 'POST' && r.ok(), { timeout: 90_000 })
+  await win.getByRole('button', { name: '▶ PRICE' }).click()
+  const held = await berm, list = held.request().postDataJSON().exercise_dates, worth = await held.json()
+  expect(list[0]).toBe(iso)
+  expect(list).toHaveLength(5)
+  expect(worth.npv, 'the right to wait is worth something').toBeGreaterThan(worth.european_npv)
+  await win.screenshot({ path: 'e2e/.out/shots/bermudan-exercise-dates.png' })
   expectClean(problems)
 })
 

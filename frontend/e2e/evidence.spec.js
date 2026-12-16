@@ -1,29 +1,41 @@
-// The evidence page: what stands behind each figure by product and measure, the cells with nothing shown as such,
+// The evidence page: what stands behind each figure by product and measure, in plain words first and the tests behind them,
 // and the cards with their level, their run and what they do not show. Open to everyone: no account, no API.
 import { test, expect, expectClean, expectNoHorizontalOverflow } from './fixtures.js'
 
 test('evidence: the matrix names every cell\'s kind, a cell lists its evidence and its limits, and a card shows its run, where its tolerances come from and who accepted them', async ({ app, problems }) => {
   await app.goto('/evidence')
   await expect(app.getByRole('heading', { level: 1, name: 'EVIDENCE' })).toBeVisible()
-  // what the work found is on the page, with what it was worth, and leads to what checks a cap now
+  // what the work found is on the page, with what it was worth: three faults, the first one open, one open at a time
   const found = app.locator('.ev-finding')
-  await expect(found).toContainText('FOUND BY THIS WORK')
-  await expect(found.locator('.ev-was tbody tr')).toHaveCount(4)
-  await expect(found.locator('.ev-was tbody tr').first()).toContainText('53,459')
-  await expect(found.locator('.ev-was tbody tr').first()).toContainText('\u22123.05%')
-  await expect(found.locator('.ev-files a').first()).toHaveAttribute('href', /github\.com\/MikoDevedzic\/rijeka\/blob\/main\/backend\//)
+  await expect(found).toHaveCount(3)
+  await expect(found.first()).toContainText('A Bermudan swaption was worth no more than its European')
+  await expect(found.first().locator('.ev-was tbody tr')).toHaveCount(4)
+  await expect(found.first().locator('.ev-was tbody tr').first()).toContainText('140,380')
+  await expect(found.first().locator('.ev-was tbody tr').first()).toContainText('212,339')
+  await app.getByRole('button', { name: /A cap was priced/ }).click()
+  const cap = app.locator('[data-finding="cap-option-time"]')
+  await expect(cap.locator('.ev-was tbody tr').first()).toContainText('53,459')
+  await expect(cap.locator('.ev-was tbody tr').first()).toContainText('\u22123.05%')
+  await expect(app.locator('.ev-was')).toHaveCount(1)
+  await expect(cap.locator('.ev-files a').first()).toHaveAttribute('href', /github\.com\/MikoDevedzic\/rijeka\/blob\/main\/backend\//)
   const cells = app.locator('.ev-matrix .ev-cell')
   await expect(cells).toHaveCount(72)
-  // the four counts add up to the matrix, and the cells with nothing are on the page
+  // the counts add up to the matrix, and no figure is unchecked
   const counts = await app.locator('.ev-legend .ev-count').allTextContents()
   expect(counts.map(Number).reduce((a, b) => a + b, 0)).toBe(72)
-  expect(await app.locator('.ev-matrix .ev-cell.not-covered').count()).toBe(Number(counts[3]))
-  expect(Number(counts[3])).toBeGreaterThan(0)
+  await expect(app.locator('.ev-matrix .ev-cell.not-covered')).toHaveCount(0)
+  await expect(app.locator('.ev')).not.toContainText('NOT YET CHECKED')
 
   // it opens on a swap's NPV: benchmarked, with its comparisons, its limits and its cards
   const detail = app.locator('.ev-detail')
   await expect(detail.getByRole('heading', { level: 2 })).toContainText('Interest-rate swap · NPV')
-  await expect(detail).toContainText('WHAT THE EVIDENCE DOES NOT COVER')
+  // plain words first; the tests are one press away
+  await expect(detail.locator('.ev-said')).toContainText('match QuantLib')
+  await expect(detail.locator('.ev-said')).toContainText('WHAT WAS NOT')
+  await expect(detail.locator('.ev-said')).not.toContainText('test_')
+  await expect(detail.locator('.ev-tests')).toHaveCount(0)
+  await detail.getByRole('button', { name: 'SHOW THE TESTS' }).click()
+  await expect(detail.locator('.ev-tests')).toContainText('THE LIMITS IN FULL')
   const proven = detail.locator('[data-card="floating-leg-telescopes"]')
   await expect(proven.locator('.ev-level')).toHaveText('PROVEN')
   await expect(proven).toContainText('standard dollar SOFR swap is outside it')
@@ -34,7 +46,7 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   await expect(app.locator('.ev')).not.toContainText('Devedzic')
   // a card and a cell lead to the files they name
   await expect(proven.locator('.ev-files a').first()).toHaveAttribute('href', /blob\/main\/backend\/pricing\/ir_swap\.py$/)
-  await expect(detail.locator('> .ev-files a').first()).toHaveAttribute('href', /blob\/main\/backend\/tests\//)
+  await expect(detail.locator('.ev-tests > .ev-files a').first()).toHaveAttribute('href', /blob\/main\/backend\/tests\//)
   await expect(proven).toContainText('8 of 8 measurements within tolerance')
   await proven.getByRole('button', { name: /SHOW THE 8 MEASUREMENTS/ }).click()
   await expect(proven.locator('.ev-table tbody tr')).toHaveCount(8)
@@ -46,17 +58,23 @@ test('evidence: the matrix names every cell\'s kind, a cell lists its evidence a
   await proven.screenshot({ path: 'e2e/.out/shots/evidence-card-proven.png' })
   await app.locator('.ev-all [data-card="cva-against-a-strip-of-swaptions"]').screenshot({ path: 'e2e/.out/shots/evidence-card-cva.png' })
 
-  // a cell with nothing says so, and says why
-  await app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: not covered' }).click()
+  // another figure: its own words, its tests closed again, the cell marked as chosen
+  await app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: benchmarked' }).click()
   await expect(detail.getByRole('heading', { level: 2 })).toContainText('Bermudan swaption · CVA, DVA')
-  await expect(detail.locator('.ev-list .ev-none')).toHaveCount(3)
-  await expect(app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: not covered' })).toHaveAttribute('aria-pressed', 'true')
-  // a cell whose evidence reaches part of the figure says so, on the cell and when opened
+  await expect(detail.locator('.ev-said')).toContainText('a separate lattice')
+  await expect(detail.locator('.ev-tests')).toHaveCount(0)
+  await expect(app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: benchmarked' })).toHaveAttribute('aria-pressed', 'true')
+  await app.screenshot({ path: 'e2e/.out/shots/evidence-bermudan.png' })
+  // a figure compared and found low says so, on the cell and in its words
+  await app.getByRole('button', { name: 'Bermudan swaption, MVA, margin: benchmarked, in part' }).click()
+  await expect(detail.locator('.ev-said')).toContainText('found 5 to 17% low')
   await app.getByRole('button', { name: 'Digital-asset forward, CVA, DVA: benchmarked, in part' }).click()
+  await detail.getByRole('button', { name: 'SHOW THE TESTS' }).click()
   await expect(detail.locator('.ev-partly')).toContainText('In part:')
-  await app.getByRole('button', { name: 'Bermudan swaption, CVA, DVA: not covered' }).click()
-  await expect(detail).toContainText('computed as its European swaption\'s')
-  await app.screenshot({ path: 'e2e/.out/shots/evidence-not-covered.png' })
+  // one card fills the panel
+  await app.getByRole('button', { name: 'Interest-rate swap, CVA, DVA: benchmarked' }).click()
+  const [panel, only] = [await detail.boundingBox(), await detail.locator('.ev-card').boundingBox()]
+  expect(only.width).toBeGreaterThan(panel.width * 0.9)
 
   await expectNoHorizontalOverflow(app.locator('.ev'), 'the evidence page')
   // signed in on a phone: the page keeps its own bar, the app's bottom bar is not laid over it, and the bar fits a narrow phone
@@ -88,7 +106,9 @@ test('evidence: a visitor with no account reads the page, on a phone nothing is 
   await page.screenshot({ path: 'e2e/.out/shots/evidence-phone-top.png' })
   await page.locator('.ev-matrix').screenshot({ path: 'e2e/.out/shots/evidence-phone-matrix.png' })
   // the finding's button opens the cap's value and brings its evidence into view
-  await page.getByRole('button', { name: 'SEE WHAT CHECKS A CAP NOW' }).click()
+  await page.getByRole('button', { name: /A cap was priced/ }).click()
+  expect(await wide(), 'nothing wider than the phone with a finding open').toBeLessThanOrEqual(1)
+  await page.getByRole('button', { name: 'SEE WHAT CHECKS IT NOW' }).click()
   const detail = page.locator('.ev-detail')
   await expect(detail.getByRole('heading', { level: 2 })).toContainText('Cap, floor, collar · NPV')
   await expect(detail).toBeInViewport()

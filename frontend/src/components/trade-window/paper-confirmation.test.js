@@ -121,9 +121,9 @@ describe('a signed record as a sheet of paper', () => {
     expect(fixed['Effective date']).toBe('23 November 2027'); expect(fixed['Termination date']).toBe('23 November 2032'); expect(fixed['Fixed rate']).toBe('3.859304 %')
     expect(p.gap).toBeNull()
     // a Bermudan says when it can be exercised; no premium in the record is said, not left blank
-    const berm = paperOf({ ...swaption, canonical: { ...swaption.canonical, option: { ...swaption.canonical.option, exercise_style: 'BERMUDAN', exercise_schedule_y: ['1', '2', '3.5'], premium_amount: null, premium_currency: null, premium_payment_date: null } } })
-    expect(rows(berm.blocks[0])).toMatchObject({ Exercise: 'Bermudan', 'Exercise times': '1, 2, 3.5 years from the trade date', Premium: 'None in the record' })
-    expect(rows(paperOf({ ...swaption, canonical: { ...swaption.canonical, option: { ...swaption.canonical.option, exercise_style: 'BERMUDAN' } } }).blocks[0])['Exercise times']).toBe('On the expiry date only')
+    const berm = paperOf({ ...swaption, canonical: { ...swaption.canonical, option: { ...swaption.canonical.option, exercise_style: 'BERMUDAN', exercise_schedule_y: ['1', '2.00274', '2.994521'], premium_amount: null, premium_currency: null, premium_payment_date: null } } })
+    expect(rows(berm.blocks[0])).toMatchObject({ Exercise: 'Bermudan', 'Exercise dates': 'Any one of 19 November 2027, 19 November 2028, 16 November 2029', Premium: 'None in the record' })
+    expect(rows(paperOf({ ...swaption, canonical: { ...swaption.canonical, option: { ...swaption.canonical.option, exercise_style: 'BERMUDAN' } } }).blocks[0])['Exercise dates']).toBe('On the expiry date only')
   })
   it('a swaption signed before record v3 is printed as its record holds it, and the sheet says what the record does not hold', () => {
     const old = paperOf({ ...swaption, canonical: { ...swaption.canonical, schema_version: 2, option: undefined, trade: { ...swaption.canonical.trade, effective_date: '2026-11-23', maturity_date: '2031-11-23' } } })

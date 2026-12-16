@@ -201,6 +201,7 @@ function viewProductState(trade, legs = []) {
       expiryDate: iso(t.expiry_date) || undefined,
       // the swap it delivers, as its legs were booked (the option's pricer and the ticket's note read these, not a rule)
       underStart: iso(fixed?.effective_date) || undefined, underEnd: iso(fixed?.maturity_date) || undefined,
+      exerciseScheduleY: Array.isArray(t.exercise_schedule_y) ? t.exercise_schedule_y : undefined,      // a Bermudan's dates, as booked
       volBp:  t.vol_bp != null ? String(t.vol_bp) : undefined,
       strike: pctStr(t.strike ?? fixed?.fixed_rate) ?? '',
     })

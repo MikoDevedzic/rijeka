@@ -45,16 +45,23 @@ def test_the_kind_is_the_strongest_evidence_listed_and_an_empty_cell_is_not_cove
     assert set(C.KINDS) == {C.BENCHMARKED, C.REPLICATED, C.BY_HAND, C.NOT_COVERED}
 
 
-def test_the_matrix_as_it_stands_on_15_december_2026():
-    """Pinned so that a cell cannot change kind without the change being read. The eleven cells with nothing: a
-    Bermudan's risk, exposure and every adjustment, and the risk, funding, margin and collateral adjustments of the
-    option styles other than European."""
+def test_the_matrix_as_it_stands_on_16_december_2026():
+    """Pinned so that a cell cannot change kind without the change being read. Every figure has been checked by
+    something: the eleven that had nothing on 15 December (a Bermudan's risk, exposure and adjustments; the risk,
+    funding, margin and collateral adjustments of the option styles) have comparisons of their own."""
     cells = C.matrix()["cells"]
-    assert Counter(C.kind(c) for c in cells) == {C.BENCHMARKED: 22, C.REPLICATED: 37, C.BY_HAND: 2, C.NOT_COVERED: 11}
-    assert sorted((c["product"], c["measure"]) for c in cells if C.kind(c) == C.NOT_COVERED) == sorted(
-        [("bermudan", m) for m in ("risk", "exposure", "cva-dva", "funding", "kva", "mva", "colva")]
-        + [("fx-option-styles", m) for m in ("risk", "funding", "mva", "colva")])
-    assert all(C.kind(c) == C.BENCHMARKED for c in cells if c["measure"] == "npv")
+    assert Counter(C.kind(c) for c in cells) == {C.BENCHMARKED: 33, C.REPLICATED: 37, C.BY_HAND: 2}
+    assert all(C.kind(c) == C.BENCHMARKED for c in cells if c["measure"] == "npv" or c["product"] == "bermudan")
+
+
+def test_every_cell_says_in_plain_words_what_was_checked_and_what_was_not(monkeypatch):
+    for c in C.matrix()["cells"]:
+        assert set(c["said"]) == {"checked", "not_checked"}, (c["product"], c["measure"])
+    m = json.loads(json.dumps(C.matrix()))
+    m["cells"][0]["said"]["checked"] = "tests/test_x.py::test_y holds it."
+    del m["cells"][1]["said"]
+    monkeypatch.setattr(C, "matrix", lambda: m)
+    assert len([p for p in C.problems() if "in plain words" in p]) == 2
 
 
 def test_rules_catch_what_slips_past(monkeypatch):
@@ -99,9 +106,9 @@ def test_the_cells_marked_in_part():
     """A cell whose strongest evidence reaches only part of its figure says which part, and the page marks it."""
     part = {(c["product"], c["measure"]) for c in C.matrix()["cells"] if c.get("in_part")}
     assert part == {("irs", "risk"), ("crypto-forward", "npv"), ("crypto-forward", "exposure"), ("crypto-forward", "cva-dva"),
-                    ("crypto-forward", "mva"), ("fx-option-styles", "exposure")}
+                    ("crypto-forward", "mva"), ("fx-option-styles", "exposure"), ("bermudan", "mva")}
     m = json.loads(json.dumps(C.matrix()))
-    next(c for c in m["cells"] if C.kind(c) == C.NOT_COVERED)["in_part"] = "x"
+    m["cells"][0].update(reference=[], replication=[], by_hand=[], in_part="x")
     import pytest
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(C, "matrix", lambda: m)
@@ -138,6 +145,11 @@ def test_what_the_work_found_is_measured_and_the_page_holds_what_is_measured_now
     held = json.loads(OUT.read_text())
     now = findings.measured()
     assert held["found"] == json.loads(json.dumps(now))
+    was_is = [(r["was"], r["is"]) for r in now["bermudan-was-its-european"]]
+    assert was_is == [(140380, 212339), (140380, 195922), (372993, 549014), (372993, 480296)]      # at the money a payer's European is the receiver's
+    assert [r["was"] for r in now["one-touch-payout-read-as-a-loss"]] > [r["is"] for r in now["one-touch-payout-read-as-a-loss"]]
+    cells = {(c["product"], c["measure"]) for c in C.matrix()["cells"]}
+    assert all((f["product"], f["measure"]) in cells and now[f["id"]] for f in held["findings"])
     rows = now["cap-option-time"]
     assert [r["was"] for r in rows] == [53459, 125983, 139519, 257967] and [r["is"] for r in rows] == [51831, 123555, 137677, 256091]
     assert all(r["is"] < r["was"] and -3.1 < r["change_pct"] < -0.7 for r in rows)

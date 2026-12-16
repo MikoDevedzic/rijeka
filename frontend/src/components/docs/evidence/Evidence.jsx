@@ -7,7 +7,7 @@ import { useRef, useState } from 'react'
 import '../Docs.css'
 import './Evidence.css'
 import data from './evidence.json'
-import { KIND_LABEL, KIND_ORDER, LEVEL_LABEL, MEASURE_SHORT, METHODOLOGY_PDF, REPO, cellOf, countByKind, fileName, fileUrl, figure, named } from './evidence-data'
+import { KIND_LABEL, LEVEL_LABEL, MEASURE_SHORT, METHODOLOGY_PDF, REPO, cellOf, countByKind, fileName, fileUrl, figure, kindsShown, named } from './evidence-data'
 
 const cls = (k) => k.toLowerCase().replace(/_/g, '-')
 
@@ -28,34 +28,70 @@ function Files({ title, files }) {
   )
 }
 
-// What writing the evidence down has found: what was believed, what was so, what it was worth, what changed.
-function Finding({ finding, rows, onOpen }) {
+// What writing the evidence down has found: what was believed, what was so, what it was worth, what changed. The title
+// is a button: one is open at a time, so the matrix is not pushed a page down.
+function Finding({ finding, rows, open, onToggle, onSee }) {
+  const id = `ev-finding-${finding.id}`
   return (
-    <section className="ev-finding" data-finding={finding.id}>
-      <h4>FOUND BY THIS WORK · {finding.found}</h4>
-      <h2>{finding.title}</h2>
-      <div className="ev-finding-text">
-        <div><h4>WHAT WE BELIEVED</h4><p>{finding.believed}</p></div>
-        <div><h4>WHAT WAS SO</h4><p>{finding.found_that}</p></div>
-        <div><h4>WHAT CHANGED</h4><p>{finding.changed}</p><p>{finding.then}</p></div>
+    <div className="ev-finding" data-finding={finding.id}>
+      <button type="button" className="ev-finding-head rj-press" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+        <span className="ev-finding-title">{finding.title}</span>
+        <span className="ev-fig ev-finding-sum">{rows[0] && <>{rows[0].was.toLocaleString('en-US')} → {rows[0].is.toLocaleString('en-US')}</>}</span>
+        <span className="ev-finding-more">{open ? 'HIDE' : 'SHOW'}</span>
+      </button>
+      {open && (
+        <div className="ev-finding-body" id={id}>
+          <div className="ev-finding-text">
+            <div><h4>WHAT WE BELIEVED</h4><p>{finding.believed}</p></div>
+            <div><h4>WHAT WAS SO</h4><p>{finding.found_that}</p></div>
+            <div><h4>WHAT CHANGED</h4><p>{finding.changed}</p><p>{finding.then}</p></div>
+          </div>
+          <table className="ev-table ev-was">
+            <thead><tr><th>CASE</th><th className="r">WAS</th><th className="r">IS</th><th className="r">CHANGE</th></tr></thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.case}>
+                  <td>{r.case}</td>
+                  <td className="r ev-fig" data-label="WAS">{r.was.toLocaleString('en-US')}</td>
+                  <td className="r ev-fig" data-label="IS">{r.is.toLocaleString('en-US')}</td>
+                  <td className="r ev-fig" data-label="CHANGE">{figure(r.change_pct)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="ev-meta">Found {finding.found}. Source: {finding.source}</p>
+          <Files title="Open the code and its tests: " files={finding.files} />
+          <button type="button" className="doc-btn rj-btn ev-more" onClick={onSee}>SEE WHAT CHECKS IT NOW</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// What was checked and what was not, in plain words; the tests behind them one press away.
+function Said({ cell }) {
+  const [open, setOpen] = useState(false)
+  const n = cell.reference.length + cell.replication.length + cell.by_hand.length
+  return (
+    <>
+      <div className="ev-said">
+        <div><h4>WHAT WAS CHECKED</h4><p>{cell.said.checked}</p></div>
+        <div className="not"><h4>WHAT WAS NOT</h4><p>{cell.said.not_checked}</p></div>
       </div>
-      <table className="ev-table ev-was">
-        <thead><tr><th>CASE</th><th className="r">WAS</th><th className="r">IS</th><th className="r">CHANGE</th></tr></thead>
-        <tbody>
-          {rows.map(r => (
-            <tr key={r.case}>
-              <td>{r.case}</td>
-              <td className="r ev-fig" data-label="WAS">{r.was.toLocaleString('en-US')}</td>
-              <td className="r ev-fig" data-label="IS">{r.is.toLocaleString('en-US')}</td>
-              <td className="r ev-fig" data-label="CHANGE">{figure(r.change_pct)}%</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="ev-meta">Source: {finding.source}</p>
-      <Files title="Open the code and its tests: " files={finding.files} />
-      <button type="button" className="doc-btn rj-btn ev-more" onClick={onOpen}>SEE WHAT CHECKS A CAP NOW</button>
-    </section>
+      {n > 0 && <button type="button" className="doc-btn rj-btn ev-more" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? 'HIDE' : 'SHOW'} THE TESTS</button>}
+      {open && (
+        <div className="ev-tests">
+          <div className="ev-lists">
+            <List title="COMPARED WITH AN INDEPENDENT CALCULATION" items={cell.reference} none="Nothing." />
+            <List title="RECOMPUTED IN A WORKBOOK" items={cell.replication} none="Nothing." />
+            <List title="HELD TO A HAND CALCULATION" items={cell.by_hand} none="Nothing." />
+          </div>
+          <Files title="Open the tests named here: " files={cell.files} />
+          {cell.in_part && <p className="ev-partly">In part: {cell.in_part}</p>}
+          <div className="ev-limits"><h4>THE LIMITS IN FULL</h4><p>{cell.limits}</p></div>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -138,6 +174,8 @@ export default function Evidence() {
   const [at, setAt] = useState({ product: 'irs', measure: 'npv' })
   const cell = cellOf(at.product, at.measure)
   const counts = countByKind()
+  const kinds = kindsShown(counts)
+  const [shown, setShown] = useState(data.findings[0]?.id ?? null)
   const name = (list, id) => list.find(x => x.id === id)?.name
   const cards = (cell?.cards || []).map(id => data.cards.find(c => c.id === id)).filter(Boolean)
   const detail = useRef(null)
@@ -153,14 +191,19 @@ export default function Evidence() {
     <div className="doc ev">
       <header className="doc-head">
         <h1>EVIDENCE</h1>
-        <p className="ev-lead">Every figure Rijeka computes, and what has checked it: an independent implementation, a workbook anyone can open,
-           a hand calculation, a machine-checked proof, or nothing yet. The cells with nothing are shown too.</p>
+        <p className="ev-lead">Every figure Rijeka computes and what has checked it: an independent calculation, a workbook anyone can open,
+           or a calculation by hand. Press any figure to read what was checked and what was not.</p>
       </header>
 
-      {data.findings.map(f => <Finding key={f.id} finding={f} rows={data.found[f.id] || []} onOpen={() => open(f.product, 'npv')} />)}
+      <section className="ev-findings" aria-label="Found by this work">
+        <h2>WHAT CHECKING FOUND</h2>
+        <p className="ev-note">Faults in our own engine, found by checking it, with what each was worth. All are mended.</p>
+        {data.findings.map(f => <Finding key={f.id} finding={f} rows={data.found[f.id] || []} open={shown === f.id}
+                                         onToggle={() => setShown(x => (x === f.id ? null : f.id))} onSee={() => open(f.product, f.measure)} />)}
+      </section>
 
-      <section className="ev-legend" aria-label="Kinds of evidence">
-        {KIND_ORDER.map(k => (
+      <section className={`ev-legend of-${kinds.length}`} aria-label="Kinds of evidence">
+        {kinds.map(k => (
           <div key={k} className={`ev-kind ${cls(k)}`}>
             <span className="ev-count">{counts[k]}</span>
             <div><span className="ev-kind-name">{KIND_LABEL[k]}</span><p>{data.kinds[k]}</p></div>
@@ -168,9 +211,9 @@ export default function Evidence() {
         ))}
       </section>
 
-      <p className="ev-how"><b>Press a cell</b> to see what stands behind that figure and what does not. <b>Not covered</b> means nothing independent of
-         the engine has checked that figure for that product: those cells are the work still to do. A kind is not a grade: a benchmarked figure may be
-         benchmarked on one case in one currency, and <b>in part</b> marks a cell whose evidence reaches only part of the figure.</p>
+      <p className="ev-how"><b>Press a figure</b> to read what stands behind it. A kind is not a grade: a benchmarked figure may be benchmarked on one
+         case in one currency, and <b>in part</b> marks evidence that reaches only part of the figure. <span className="ev-dot key" aria-hidden="true" /> A dot marks a
+         figure with a card: one claim, with every measurement and its tolerance.{counts.NOT_COVERED > 0 && <> <b>Not yet checked</b> means nothing independent of the engine has checked that figure.</>}</p>
       <div className="ev-table-wrap">
         <table className="ev-matrix">
           <thead><tr><th />{data.measures.map(m => <th key={m.id} scope="col">{m.name.toUpperCase()}</th>)}</tr></thead>
@@ -199,14 +242,7 @@ export default function Evidence() {
       {cell && (
         <section className="ev-detail" aria-live="polite" ref={detail}>
           <h2>{name(data.products, cell.product)} · {name(data.measures, cell.measure)} <span className={`ev-level ${cls(cell.kind)}`}>{KIND_LABEL[cell.kind]}{cell.in_part ? ' · IN PART' : ''}</span></h2>
-          {cell.in_part && <p className="ev-partly">In part: {cell.in_part}</p>}
-          <div className="ev-lists">
-            <List title="COMPARED WITH AN INDEPENDENT IMPLEMENTATION" items={cell.reference} none="Nothing." />
-            <List title="RECOMPUTED IN A WORKBOOK" items={cell.replication} none="Nothing." />
-            <List title="HELD TO A HAND CALCULATION" items={cell.by_hand} none="Nothing." />
-          </div>
-          <Files title="Open the tests named here: " files={cell.files} />
-          <div className="ev-limits"><h4>WHAT THE EVIDENCE DOES NOT COVER</h4><p>{cell.limits}</p></div>
+          <Said key={`${cell.product}/${cell.measure}`} cell={cell} />
           {cards.length > 0 && <div className="ev-cards">{cards.map(c => <Card key={c.id} card={c} />)}</div>}
         </section>
       )}

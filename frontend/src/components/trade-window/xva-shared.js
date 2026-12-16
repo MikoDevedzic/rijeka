@@ -560,8 +560,10 @@ export function basisLine(basis) {
     // the vol the option was valued at on the paths is the paths' own model's; the market's quote stands beside it
     const used = bp(opt.vol_used_bp), quoted = bp(opt.vol_bp)
     const vol = used ? ` · σ ${used}, the paths' own${quoted ? ` (market ${quoted})` : ''}` : quoted ? ` · market σ ${quoted}` : ''
-    // a Bermudan is run as its European (0.60.1): the answer says so, and so does the line
-    const as = String(basis.run_as || '').toUpperCase() === 'EUROPEAN' ? ' · a Bermudan, run as its European: exercised at the expiry only' : ''
+    // a Bermudan is exercised on the paths date by date (0.69.0); one booked with no list of dates on its expiry only
+    const dates = Array.isArray(opt.exercise_dates) ? opt.exercise_dates : []
+    if (dates.length) return `the option, exercised on the paths at ${dates.length === 1 ? dates[0] : `${dates.length} dates, ${dates[0]} to ${dates[dates.length - 1]}`}, then what is left of its swap${vol}`
+    const as = String(basis.run_as || '').toUpperCase() === 'EUROPEAN' ? ' · a Bermudan booked with no list of dates: exercised at the expiry only' : ''
     return `the option to ${opt.expiry}, then its swap${vol}${as}`
   }
   const WORDS = { CAP: 'caps', FLOOR: 'floors' }

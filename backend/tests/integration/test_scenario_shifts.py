@@ -124,28 +124,27 @@ def test_a_receiver_and_a_swaption_away_from_the_money_move_with_the_curve_at_th
     assert low["vol_bp"] == pytest.approx(0.01) and low["npv"] >= 0
 
 
-def test_a_bermudans_vol_shift_moves_the_models_own_sigma_and_its_curve_shift_the_tree(client, auth_a):
-    """A Bermudan is priced on the Hull-White tree at the model's σ, one number. A vol shift moves that σ (not the
-    swaption surface), the answer names the σ it priced at, and a basis point of it is the vega the ticket reports."""
-    berm = {**SWAPTION, "expiry_y": 5.0, "structure": "BERMUDAN", "exercise_schedule_y": [1, 2, 3, 4, 5], "effective_date": "2031-11-04", "maturity_date": "2036-11-04"}
-    base = client.post("/api/price/swaption", json=berm, headers=auth_a)
-    if base.status_code != 200:          # the stack has no Hull-White calibration: the tree cannot price, with or without a shift
-        assert base.status_code == 422 and client.post("/api/price/swaption", json={**berm, "vol_shift_bp": 5}, headers=auth_a).status_code == 422
-        pytest.skip("the stack holds no Hull-White calibration: a Bermudan's σ shift is not exercised")
-    b = base.json()
+def test_a_bermudans_vol_shift_moves_the_surface_its_model_is_fitted_to(client, auth_a):
+    """A Bermudan is priced on a Hull-White model fitted to the swaption surface at its own exercise dates (0.69.0). A
+    vol shift moves those vols together and the model is fitted again, so a basis point of it is the vega the ticket
+    reports; a curve shift moves the curve and leaves the surface."""
+    berm = {**SWAPTION, "structure": "BERMUDAN", "effective_date": EFF.replace("2026", "2027"), "maturity_date": MAT.replace("2031", "2032")}
+    b = _post(client, auth_a, "/api/price/swaption", berm)
     up = _post(client, auth_a, "/api/price/swaption", {**berm, "vol_shift_bp": 1})
     dn = _post(client, auth_a, "/api/price/swaption", {**berm, "vol_shift_bp": -1})
-    assert up["vol_bp"] == pytest.approx(b["vol_bp"] + 1) and up["hw1f_params"]["sigma_bp"] == up["vol_bp"]
+    assert len(b["vol_fit"]) == b["n_exercise_dates"] > 1
+    assert up["vol_bp"] == pytest.approx(b["vol_bp"] + 1) and [p["market_bp"] for p in up["vol_fit"]] == pytest.approx([p["market_bp"] + 1 for p in b["vol_fit"]])
     assert up["npv"] > b["npv"] > dn["npv"]                                          # an option is worth more at a higher vol
-    # the route's own vega is the central bump of one basis point either side: this holds the shift to the same σ the
-    # vega is of (it would fail if the shift went to a surface vol), not the tree's own correctness, which the
-    # Jamshidian comparison holds (figures rounded to cents)
     assert (up["npv"] - dn["npv"]) / 2 == pytest.approx(b["vega"], abs=0.02)
-    assert up["npv"] - b["npv"] == pytest.approx(b["vega"], rel=0.05)                # one-sided, as a scenario shifts it: the vega to first order
-    low = _post(client, auth_a, "/api/price/swaption", {**berm, "vol_shift_bp": -1000})
-    assert low["vol_bp"] == pytest.approx(0.01) and low["vega"] is None              # floored and still priced; no vega where the bump below would be a negative σ
     moved = _post(client, auth_a, "/api/price/swaption", {**berm, "curve_flat_bp": 10})
-    assert moved["npv"] != b["npv"] and moved["vol_bp"] == b["vol_bp"]               # the curve moves the tree, not the σ
+    assert moved["npv"] != b["npv"] and moved["vol_bp"] == b["vol_bp"]               # the curve moves, not the vols
+    # a caller's own model, in full, is used as given: no surface is read
+    own = _post(client, auth_a, "/api/price/swaption", {**berm, "hw1f_a": 0.03, "hw1f_sigma_bp": 80.0})
+    assert own["hw1f_params"] == {"a": 0.03, "sigma_bp": 80.0} and own["vol_fit"] is None
+    # sold, the holder's figures turned round
+    sold = _post(client, auth_a, "/api/price/swaption", {**berm, "side": "SELL"})
+    for k in ("npv", "vega", "ir01", "theta", "european_npv", "early_exercise_premium"):
+        assert sold[k] == -b[k], k
 
 
 @pytest.mark.parametrize("freq", [1, 2, 4, 12])

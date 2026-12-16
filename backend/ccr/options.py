@@ -512,7 +512,80 @@ def hw_implied_vol(item: dict, paths: Paths) -> float:
     return vol
 
 
+# ── Bermudan swaptions ───────────────────────────────────────────────────────
+def delivered_legs(item: dict, ex: date) -> list:
+    """The legs of the swap exercise on `ex` delivers: the periods that start on or after it (a start rolled up to a
+    week before it counts as on it)."""
+    from pricing.bermudan import ROLL_DAYS
+    return [(lg, [p for p in sched if (p[0] - ex).days >= -ROLL_DAYS]) for lg, sched in item["legs"]]
+
+
+def bermudan(item: dict, paths: Paths):
+    """The option on the paths' own model (pricing.bermudan.Bermudan with the factor's a, sigma and the curve the
+    paths reproduce), on the cash flows each exercise delivers. Kept on the item for the path set last asked about."""
+    if item.get("_bermudan", (None, None))[0] is not paths:
+        from pricing.bermudan import Bermudan
+        asof = paths.grid[0]
+        key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"
+        f = paths.calib.factors[key]
+        ex = []
+        for d in item["exercises"]:
+            legs = delivered_legs(item, d)
+            fixed = next((s for lg, s in legs if str(lg.get("leg_type", "")).upper() == "FIXED"), [])
+            fl = swaption_flows({"expiry": d, "legs": legs, "N": item["N"], "K": item["K"], "fixed_sched": fixed, "start": fixed[0][0]}, asof)
+            ex.append((_years(asof, d), [(-item["K"] * tau, [(ty, 1)]) for ty, tau in fl["fixed"]] + list(fl["floating"])))
+        if item["expiry"] > asof:
+            hw_implied_vol(item, paths)                        # the vol the paths' model gives the first date's European: reported
+        item["_bermudan"] = (paths, Bermudan(ex, item["is_payer"], f.a, f.sigma, paths.p0[key]))
+    return item["_bermudan"][1]
+
+
+def bermudan_exercised(item: dict, paths: Paths) -> np.ndarray:
+    """On every path, which exercise date the holder takes the swap on (an index into item["exercises"]), or -1. The
+    holder compares the swap delivered with the value of holding on, at the state the path passes through on the
+    exercise date itself, also when it falls inside a step (ccr.simulate.rate_between)."""
+    if item.get("_taken", (None, None))[0] is not paths:
+        from ccr.simulate import rate_between
+        b = bermudan(item, paths)
+        key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"
+        taken = np.full(paths.n_paths, -1)
+        for j, t in enumerate(b.times):
+            x = rate_between(paths, key, t)
+            take = b.delivered(j, x)
+            taken[(taken < 0) & (take > 0.0) & (take > b.hold(j, x))] = j
+        item["_taken"] = (paths, taken)
+    return item["_taken"][1]
+
+
+def _value_bermudan_long(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], swap_value) -> np.ndarray:
+    """The option while it is held, the swap it delivered from the exercise on. A path that has exercised more than
+    once ago and one that exercised last hold the same swap as soon as the periods the later one left out are paid,
+    so the swaps are valued together from there."""
+    asof = paths.grid[0]; t_i = float(paths.t[i])
+    b = bermudan(item, paths)
+    taken = bermudan_exercised(item, paths)
+    key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"
+    gone = [j for j, t in enumerate(b.times) if t <= t_i + 1e-9]
+    ahead = len(gone)
+    v = np.zeros(paths.n_paths)
+    if ahead < len(b.times):
+        held = (taken < 0) | (taken >= ahead)
+        v = np.where(held, item["N"] * b.value(t_i, paths.x[key][:, i], ahead) * fx_to_usd.get(item["ccy"], 1.0), 0.0)
+    groups: dict[tuple, list] = {}
+    for j in gone:
+        legs = delivered_legs(item, item["exercises"][j])
+        left = tuple(sum(1 for p in sched if _years(asof, p[2]) > t_i + 1e-9) for _lg, sched in legs)
+        groups.setdefault(left, [legs, []])[1].append(j)
+    for legs, js in groups.values():
+        mask = np.isin(taken, js)
+        if mask.any():
+            v = np.where(mask, swap_value({**item, "legs": legs}, paths, i), v)
+    return v
+
+
 def _value_swaption_long(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], swap_value) -> np.ndarray:
+    if item.get("exercises"):
+        return _value_bermudan_long(item, paths, i, fx_to_usd, swap_value)
     asof = paths.grid[0]; t_i = float(paths.t[i])
     T_exp = _years(asof, item["expiry"])
     key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"

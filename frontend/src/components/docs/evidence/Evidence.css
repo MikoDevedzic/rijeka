@@ -3,6 +3,7 @@
 .ev h4 { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; color: var(--text-mute); margin: 0 0 6px; font-weight: 500; }
 .ev :where(p) { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text); }
 .ev-legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 22px 0 18px; }
+.ev-legend.of-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ev-kind { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--border-hi); border-radius: 3px; }
 .ev-kind p { font-size: 12.5px; color: var(--text-dim); margin-top: 4px; }
 .ev-kind-name { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; color: var(--text); }
@@ -31,6 +32,13 @@
 .ev-partly { color: var(--amber); margin-bottom: 12px; }
 .ev-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ev-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-hi); flex: none; }
+.ev-dot.key { display: inline-block; margin: 0 2px 2px 4px; }
+.ev-said { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 14px; }
+.ev-said > div { border-left: 2px solid var(--border-hi); padding: 2px 0 2px 12px; }
+.ev-said > .not { border-left-color: var(--amber-dim); }
+.ev-said p { font-size: 14px; color: var(--text-hi); }
+.ev-said > .not p { color: var(--text); }
+.ev-tests { margin-top: 14px; }
 .ev-detail { margin-top: 20px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: 3px; }
 .ev-lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-bottom: 14px; }
 .ev-list ul, .ev-limits ul { margin: 0; padding-left: 16px; }
@@ -39,6 +47,8 @@
 .ev-limits { padding: 10px 12px; border-left: 2px solid var(--amber-dim); background: var(--bg-deep); margin: 10px 0; }
 .ev-limits p { font-size: 12.5px; }
 .ev-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; margin-top: 14px; }
+/* a card with no neighbour on its row takes the row */
+.ev-detail .ev-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .ev-card { background: var(--bg-deep); border: 1px solid var(--border); border-radius: 3px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ev-card.proven { border-color: var(--border-hi); }
 .ev-card header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -82,8 +92,16 @@
 .ev-files a, .ev .ev-meta a { color: var(--blue); text-decoration: none; }
 .ev .doc-foot a { color: var(--accent); text-decoration: none; }
 .ev-files a:hover, .ev-meta a:hover, .ev .doc-foot a:hover { text-decoration: underline; }
-.ev-finding { margin: 22px 0 4px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--border-hi); border-radius: 3px; display: flex; flex-direction: column; gap: 12px; }
-.ev-finding h2 { margin: 0; font-size: 16px; }
+.ev-findings { margin: 22px 0 4px; display: flex; flex-direction: column; gap: 8px; }
+.ev-findings > h2, .ev-findings > .ev-note { margin: 0; }
+.ev-finding { background: var(--panel); border: 1px solid var(--border-hi); border-radius: 3px; }
+.ev-finding-head { width: 100%; display: flex; align-items: center; gap: 16px; padding: 12px 18px; min-height: 44px; background: transparent; border: 0; border-radius: 3px; cursor: pointer; text-align: left; color: var(--text-hi); }
+.ev-finding-head:hover { background: var(--row-hover); }
+.ev-finding-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ev-finding-title { font-family: var(--sans); font-size: 14px; font-weight: 600; flex: 1; }
+.ev-finding-sum { white-space: nowrap; }
+.ev-finding-more { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; color: var(--text-dim); min-width: 36px; text-align: right; }
+.ev-finding-body { padding: 4px 18px 16px; display: flex; flex-direction: column; gap: 12px; }
 .ev-finding h4 { margin: 0 0 4px; }
 .ev-finding-text { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .ev-finding-text p + p { margin-top: 8px; }
@@ -91,15 +109,15 @@
 .ev-was td:first-child { min-width: 0; }
 .ev-table td.ev-fig { white-space: nowrap; overflow-wrap: normal; }
 @media (max-width: 900px) {
-  .ev-legend, .ev-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ev-lists { grid-template-columns: 1fr; }
+  .ev-legend, .ev-legend.of-3, .ev-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ev-lists, .ev-said { grid-template-columns: 1fr; }
   .ev-cards { grid-template-columns: 1fr; }
   .ev-finding-text { grid-template-columns: 1fr; gap: 12px; }
 }
 /* A phone: nothing is pushed sideways. The matrix is a product to a line, its eight measures in a row of squares
    named by the measure and marked by the kind's edge; a table of measurements is a row to a block. */
 @media (max-width: 760px) {
-  .ev-legend, .ev-levels { grid-template-columns: 1fr; }
+  .ev-legend, .ev-legend.of-3, .ev-levels { grid-template-columns: 1fr; }
   .open-page .legal-head nav a.wide-only { display: none; }
   .ev-table-wrap { overflow-x: visible; }
   .ev-matrix { min-width: 0; display: block; border-spacing: 0; }
@@ -116,9 +134,13 @@
   .ev-cell.replicated { border-top-color: var(--text-mute); border-top-width: 1px; }
   .ev-cell.by-hand { border-top-color: var(--amber); border-top-style: dotted; }
   .ev-kind.benchmarked { border-left-width: 3px; } .ev-kind.replicated { border-left-width: 1px; } .ev-kind.by-hand { border-left-style: dotted; }
-  .ev-word, .ev-dot { display: none; }
+  .ev-word, .ev-cell .ev-dot { display: none; }
   .ev-m { display: block; font-size: 11px; letter-spacing: 0; }
-  .ev-detail, .ev-finding { padding: 14px 12px; }
+  .ev-detail { padding: 14px 12px; }
+  .ev-finding-head { padding: 10px 12px; gap: 10px; flex-wrap: wrap; }
+  .ev-finding-title { flex: 1 1 100%; }
+  .ev-finding-sum { flex: 1; }
+  .ev-finding-body { padding: 4px 12px 14px; }
   .ev-table thead { display: none; }
   .ev-table, .ev-table tbody { display: block; }
   .ev-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }

@@ -230,14 +230,14 @@ def test_an_instrument_the_engine_does_not_know_is_refused_in_its_own_words(clie
 
 
 def test_the_run_says_what_it_did_that_the_figures_do_not(client, auth_a, ids):
-    """0.60.1. A Bermudan swaption is run on the paths as its European, and a swap of two floating legs is worth nothing
+    """0.60.1. A Bermudan booked with no list of dates is run on the paths as its European, and a swap of two floating legs is worth nothing
     on any path (both legs off the one curve of the currency): the answer says each, and a plain swap says neither."""
     plain = _ticket(client, auth_a, trade=B.swap(ids["a"], "RC-PLAIN"))
     assert plain["basis"]["run_as"] is None and plain["basis"]["one_curve"] is False and plain["basis"]["note"] is None
     eu = B.swaption(ids["a"], "RC-EU")
-    berm = dict(eu, structure="BERMUDAN")
+    berm = dict(eu, structure="BERMUDAN", terms={**eu["terms"], "exercise_type": "BERMUDAN"})          # booked with no list of dates
     e, b = _ticket(client, auth_a, trade=eu), _ticket(client, auth_a, trade=berm)
-    assert e["basis"]["run_as"] is None and b["basis"]["run_as"] == "EUROPEAN" and "as its European" in b["basis"]["note"]
+    assert e["basis"]["run_as"] is None and b["basis"]["run_as"] == "EUROPEAN" and "no list of exercise dates" in b["basis"]["note"]
     for k in FOUR:
         assert b["xva"][k] == e["xva"][k], k                    # which is what "run as its European" means
     basis = B.swap(ids["a"], "RC-BASIS")
@@ -247,3 +247,48 @@ def test_the_run_says_what_it_did_that_the_figures_do_not(client, auth_a, ids):
     assert bs["basis"]["one_curve"] is True and "worth nothing on every path" in bs["basis"]["note"]
     assert all(abs(bs["xva"][k]) < 0.005 for k in FOUR) and bs["xva"]["kva"] < 0
     assert max(abs(x) for x in bs["ee"] + bs["ene"]) < 0.005
+
+
+def test_a_bermudan_is_exercised_on_its_dates_by_the_ticket_the_netting_set_and_the_signed_record(client, auth_a, ids, empty_cp):
+    """0.69.0. One list of dates from the price to the signature: the swap left at each is what exercise delivers, so
+    the option is worth more than its European and the run exercises it date by date."""
+    import uuid
+    from datetime import date
+    from pricing.bermudan import booked_dates, schedule_years
+    asked = {"notional": 10_000_000, "expiry_y": 1.0, "tenor_y": 5.0, "strike": 0.04, "is_payer": True, "pay_freq_y": 1.0, "curve_id": "USD_SOFR",
+             "valuation_date": B.TRADE_DATE, "effective_date": "2027-11-04", "maturity_date": "2032-11-04"}
+    _free()
+    e = client.post("/api/price/swaption", json=asked, headers=auth_a).json()
+    r = client.post("/api/price/swaption", json={**asked, "structure": "BERMUDAN"}, headers=auth_a)
+    assert r.status_code == 200, r.text[:400]
+    b = r.json()
+    dates = [date.fromisoformat(d) for d in b["exercise_dates"]]
+    assert len(dates) == 5 and b["n_exercise_dates"] == 5 and b["npv"] > b["european_npv"] > 0 and b["early_exercise_premium"] > 0
+    assert b["vega"] > 0 and b["ir01"] > 0 and b["theta"] is not None
+    assert b["european_npv"] == pytest.approx(e["npv"], rel=0.10)                 # the same option on the fitted model and on Bachelier at its own vol
+    # the same dates sent back are the same price; the model's vols moved a basis point are its vega
+    same = client.post("/api/price/swaption", json={**asked, "structure": "BERMUDAN", "exercise_dates": b["exercise_dates"]}, headers=auth_a).json()
+    assert same["npv"] == b["npv"]
+    up = client.post("/api/price/swaption", json={**asked, "structure": "BERMUDAN", "vol_shift_bp": 1.0}, headers=auth_a).json()
+    assert up["npv"] - b["npv"] == pytest.approx(b["vega"], rel=0.02)
+    bad = client.post("/api/price/swaption", json={**asked, "structure": "BERMUDAN", "exercise_dates": ["2020-01-02"]}, headers=auth_a)
+    assert bad.status_code == 422
+
+    eu = B.swaption(ids["a"], f"RC-BERM-{uuid.uuid4().hex[:6]}")
+    trade = date.fromisoformat(B.TRADE_DATE)
+    berm = dict(eu, structure="BERMUDAN", terms={**eu["terms"], "exercise_type": "BERMUDAN", "exercise_schedule_y": schedule_years(dates, trade)})
+    assert booked_dates(berm["terms"], trade, date(2027, 11, 2)) == [date(2027, 11, 2)] + dates[1:]
+    net = _alone(client, auth_a, berm, empty_cp)
+    tk = _ticket(client, auth_a, trade=berm, valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"])
+    alone = _ticket(client, auth_a, trade=eu, valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"])
+    assert tk["basis"]["run_as"] is None and len(tk["basis"]["options"][0]["exercise_dates"]) == 5
+    for k in FOUR:
+        assert tk["xva"][k] == pytest.approx(net["incremental"][k], rel=2e-3, abs=1.0), k
+    assert tk["ee"][0] > 1.1 * alone["ee"][0] and tk["xva"]["cva"] < alone["xva"]["cva"]
+
+    r = client.post("/api/book/trade", json=berm, headers=auth_a)
+    assert r.status_code == 201, r.text[:400]
+    tid = r.json()["trade"]["id"]
+    assert client.post(f"/api/chain/confirm/{tid}", headers=auth_a).status_code == 201
+    o = client.post(f"/api/chain/verify/{tid}", headers=auth_a).json()["canonical"]["option"]
+    assert o["exercise_style"] == "BERMUDAN" and [float(y) for y in o["exercise_schedule_y"]] == berm["terms"]["exercise_schedule_y"]

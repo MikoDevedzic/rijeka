@@ -294,8 +294,8 @@ the swap pricer's on it, which is how a booked one is valued; with no leg the ro
 tenor. `/api/price/swaption` takes `side` too. `LegPreview` and the par solve take each leg's calendar
 (`payment_calendar`, `fixed_calendar`, `float_calendar`), which was booked and not priced; a dozen such requests
 follow a shock (the market, each shocked curve alone, all together, a ladder), a quarter of a second after the
-last change. No new route, table or setting. A Bermudan swaption's `vol_shift_bp` moves the Hull-White σ its tree
-is built on.
+last change. No new route, table or setting. A Bermudan swaption's `vol_shift_bp` moves the
+surface's vol at each of its exercise dates, and its Hull-White σ is fitted to them again.
 
 A single currency or digital-asset trade is priced under a scenario by the engine. An option of any style goes to
 `POST /api/currency/option/scenario` (0.44.0; a European option since 0.47.0): the option's terms and a list of at

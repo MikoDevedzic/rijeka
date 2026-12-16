@@ -44,7 +44,6 @@ from pricing import fixings as _fixings
 from pricing.ir_swap import price_swap, price_leg
 from pricing.schedule import ScheduleError
 from pricing.swaption import price_swaption, _N
-from pricing.bermudan_swaption import price_bermudan_swaption_hw1f  # Sprint 13A/B
 
 router = APIRouter()
 
@@ -1099,20 +1098,12 @@ class SwaptionRequest(BaseModel):
     hw1f_a:         Optional[float] = None
     hw1f_sigma_bp:  Optional[float] = None
     hw1f_theta:     Optional[float] = None
-    # ── Sprint 13B: Bermudan dispatch ──────────────────────────────────────
-    # structure: "EUROPEAN" (default) routes to Bachelier closed-form path.
-    #            "BERMUDAN" routes to HW1F trinomial tree (pricing.bermudan_swaption).
-    # exercise_schedule_y: required for BERMUDAN. List of year-fractions from
-    #   valuation_date at which the option holder may exercise. Must be
-    #   strictly increasing, all positive, and integer multiples of dt=1/12
-    #   (snap-tolerance ±1e-6 enforced by the tree). The largest entry is the
-    #   final expiry; if `expiry_y` differs the largest entry wins.
-    # compute_greeks: when True, vega is computed via sigma-bump (~2 extra
-    #   tree solves, ~14s extra wall time at dt=1/12). IR01 and theta are
-    #   not yet wired for the Bermudan branch (Sprint 13C). When False,
-    #   only NPV + early-exercise premium are returned.
+    # structure BERMUDAN: exercisable on `exercise_dates`, or at `exercise_schedule_y` years of 365 days from the
+    # valuation date, each into what is then left of the swap; with neither, the expiry and each anniversary of the
+    # swap's start that leaves a year of it (pricing.bermudan.exercise_dates).
     structure:           Optional[str]         = "EUROPEAN"
     exercise_schedule_y: Optional[List[float]] = None
+    exercise_dates:      Optional[List[date]]  = None
     compute_greeks:      bool                  = True
 
 
@@ -1271,123 +1262,55 @@ def _price_swaption_held(req: SwaptionRequest, db: Session, user: dict) -> dict:
             'theta':    hw1f_theta or 0.0365,
         }
 
-    # ── Sprint 13B: Bermudan dispatch ─────────────────────────────────────
-    # When structure='BERMUDAN' AND an exercise schedule is supplied, route
-    # to the HW1F trinomial tree pricer (pricing.bermudan_swaption). The
-    # tree is exact-by-construction for HW1F European on the same (a,σ,α(t))
-    # — see Sprint 13A validation gate (Jamshidian closed-form, 34/34 tests
-    # passing). The Bermudan layer is the same backward induction with an
-    # exercise check at each grid time in the schedule.
-    #
-    # Greeks: NPV + Vega (sigma bump, ~2 extra tree solves). IR01 and Theta
-    # are deferred to Sprint 13C — IR01 needs curve-shock infrastructure
-    # that doesn't yet have a clean reuse path on the tree; Theta requires
-    # rolling valuation_date which interacts with the calendar-rounding
-    # artifact documented in SPRINT_13_HW1F_BERMUDAN_SWAPTION.md §6.2.
-    #
-    # The Bachelier HW1F cross-check is N/A here (the tree IS HW1F, so
-    # cross-checking it against itself is meaningless).
+    # A Bermudan: the swap the European is priced on, exercisable on a list of dates, each into what is then left of it
+    # (pricing/bermudan.py). The model's σ is fitted to the desk's vols at those dates; a scenario's vol shift moves
+    # the vols and the model is fitted again, at the dates and the strike of the saved curve.
     if (req.structure or "EUROPEAN").upper() == "BERMUDAN":
-        if not req.exercise_schedule_y or len(req.exercise_schedule_y) < 1:
-            raise HTTPException(
-                status_code=422,
-                detail="BERMUDAN structure requires `exercise_schedule_y` "
-                       "(non-empty list of year-fractions from valuation_date)."
-            )
-        # HW1F params are required for Bermudan (no Bachelier fallback).
-        if not (hw1f_a and hw1f_sig):
-            raise HTTPException(
-                status_code=422,
-                detail="BERMUDAN pricing requires HW1F calibration. No "
-                       "(a, σ) found in xva_calibration for this user, and "
-                       "none supplied in the request. Run XVA calibration first."
-            )
-
-        a_dec     = float(hw1f_a)
-        # The tree is priced at the Hull-White model's own volatility, one number: a scenario's vol shift moves that
-        # σ, in basis points, floored as every shifted vol is. It is not a shift of the swaption surface (that would
-        # be the model calibrated again to the moved surface); the answer names the σ it priced at, and the vega
-        # beside it is the value of a basis point of the same σ.
+        from ccr.calibration import RN_DEFAULT_A
+        from pricing.bermudan import exercise_dates, price_bermudan, remaining_tenors, schedule_years
         from pricing.cap_floor import shifted_vol_bp
-        sigma_bp  = shifted_vol_bp(float(hw1f_sig), req.vol_shift_bp or 0.0)
-        sigma_dec = sigma_bp / 10000.0          # bp → decimal
-
-        n_periods = int(round(req.tenor_y / req.pay_freq_y))
-        pay_times = [req.expiry_y + (k + 1) * req.pay_freq_y for k in range(n_periods)]
-        period_dcf = [req.pay_freq_y] * n_periods
-
-        def _solve_bermudan(curve_in, sigma_in, val_date_in):
-            return price_bermudan_swaption_hw1f(
-                notional         = req.notional,
-                fixed_rate       = strike,
-                is_payer         = req.is_payer,
-                effective_y      = req.expiry_y,
-                payment_dates_y  = pay_times,
-                period_dcf       = period_dcf,
-                exercise_times_y = list(req.exercise_schedule_y),
-                a                = a_dec,
-                sigma            = sigma_in,
-                discount_curve   = curve_in,
-                valuation_date   = val_date_in,
-                dt               = 1.0 / 12.0,
-            )
-
+        start = req.effective_date or val_date + timedelta(days=int(req.expiry_y * 365.25))
+        end = req.maturity_date or val_date + timedelta(days=int((req.expiry_y + req.tenor_y) * 365.25))
+        if end <= start:
+            raise HTTPException(status_code=422, detail="the swap delivered must end after it starts")
+        expiry = min(val_date + timedelta(days=int(round(req.expiry_y * 365.0))), start)
+        if req.exercise_dates:
+            dates = sorted(set(req.exercise_dates))
+        elif req.exercise_schedule_y:
+            dates = sorted({val_date + timedelta(days=int(round(y * 365.0))) for y in req.exercise_schedule_y})
+        else:
+            dates = exercise_dates(expiry, start, end)
+        if len(dates) > 120 or dates[0] <= val_date or dates[-1] >= end:
+            raise HTTPException(status_code=422, detail="exercise dates must fall after the valuation date and before the swap ends, 120 at most")
+        shift = req.vol_shift_bp or 0.0
+        given = req.hw1f_sigma_bp is not None and req.hw1f_a is not None            # the caller's own model, in full
+        vols = None
+        if not given:
+            vols = [float(_surface_vol(db, user["sub"], req.curve_id, e, t, val_date)["vol_bp"]) for e, t in remaining_tenors(dates, start, end, val_date)]
+            vols = [shifted_vol_bp(v, shift) for v in vols] if shift else vols
+        sigma = shifted_vol_bp(float(req.hw1f_sigma_bp), shift) / 1e4 if given else None
+        a_dec = float(hw1f_a or RN_DEFAULT_A)
         try:
-            base = _solve_bermudan(curve, sigma_dec, val_date)
-        except NotImplementedError as exc:
-            # methodology gates from the pricer (multi-curve, embedded options, BASIS)
+            b = price_bermudan(req.notional, strike, req.is_payer, expiry, start, end, dates, a_dec, curve, val_date, req.pay_freq_y,
+                               vols_bp=vols, sigma=sigma, greeks=req.compute_greeks)
+        except (ValueError, ScheduleError) as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         except Exception as exc:
             raise internal(500, "Bermudan pricing error", exc)
-
-        # Vega via sigma bump (±1bp). 2 additional tree solves.
-        vega = None
-        if req.compute_greeks:
-            try:
-                up = _solve_bermudan(curve, sigma_dec + 0.0001, val_date).npv
-                dn = _solve_bermudan(curve, sigma_dec - 0.0001, val_date).npv
-                vega = (up - dn) / 2.0   # $ per 1bp σ
-            except Exception:
-                vega = None  # don't fail the whole request if a bump errors
-
+        cents = lambda k: round(b[k], 2) if b.get(k) is not None else None           # noqa: E731
         return {
-            "instrument":     "IR_SWAPTION",
-            "structure":      "BERMUDAN",
-            "valuation_date": val_date.isoformat(),
-            "curve_id":       req.curve_id,
-            "notional":       req.notional,
-            "expiry_y":       req.expiry_y,
-            "tenor_y":        req.tenor_y,
-            "strike":         round(strike, 8),
-            "strike_pct":     round(strike * 100, 6),
-            "is_payer":       req.is_payer,
-            "settlement":     "PHYSICAL",
-            # Analytics
-            "npv":                       round(base.npv, 2),
-            "european_npv":              round(getattr(base, "european_npv",
-                                                       getattr(base, "european_equivalent_npv", 0.0)), 2),
-            "early_exercise_premium":    round(base.early_exercise_premium, 2),
-            "n_exercise_dates":          base.n_exercise_dates,
-            "exercise_schedule_y":       list(req.exercise_schedule_y),
-            "vega":                      round(vega, 2) if vega is not None else None,
-            "ir01":                      None,    # Sprint 13C
-            "theta":                     None,    # Sprint 13C
-            # Tree diagnostics (matches SwaptionTreeResult dataclass)
-            "tree_steps":                getattr(base, "tree_steps", None),
-            "tree_j_max":                getattr(base, "tree_j_max", None),
-            "tree_dt":                   1.0 / 12.0,
-            "discount_check_max_relerr": getattr(base, "discount_check_max_relerr", None),
-            "tenor_calibration_warning": getattr(base, "tenor_calibration_warning", None),
-            # HW1F params used (echoed back for transparency)
-            "hw1f_params":               {"a": a_dec, "sigma_bp": sigma_bp},
-            "vol_bp":                    sigma_bp,          # the σ the tree was priced at (the model's, moved by a scenario's shift)
-            # Bachelier-style fields not applicable on the tree path
-            "hw1f_vol_bp":               None,
-            "hw1f_npv":                  None,
-            "hw1f_error_bp":             None,
-            "sabr_vol_bp":               None,
-            "is_sabr_vol":               False,
-            "vol_tier":                  "HW1F_TREE",
+            "instrument": "IR_SWAPTION", "structure": "BERMUDAN", "valuation_date": val_date.isoformat(), "curve_id": req.curve_id,
+            "notional": req.notional, "expiry_y": req.expiry_y, "tenor_y": req.tenor_y, "strike": round(strike, 8), "strike_pct": round(strike * 100, 6),
+            "is_payer": req.is_payer, "settlement": "PHYSICAL",
+            "npv": cents("npv"), "european_npv": cents("european_npv"), "early_exercise_premium": cents("early_exercise_premium"),
+            "vega": cents("vega"), "ir01": cents("ir01"), "dv01_curve": cents("ir01"), "theta": cents("theta"),
+            "ir01_note": "every zero rate up one basis point, the model's σ held",
+            "n_exercise_dates": len(dates), "exercise_dates": [d.isoformat() for d in dates], "exercise_schedule_y": schedule_years(dates, val_date),
+            # the model: the desk's mean reversion, σ fitted to the vols at the exercise dates (or the caller's own)
+            "hw1f_params": {"a": a_dec, "sigma_bp": round(b["sigma"] * 1e4, 4)}, "vol_fit": b["fit"],
+            "vol_bp": round(vols[0], 4) if vols else round(b["sigma"] * 1e4, 4),      # the market's vol at the first date, as a European's
+            "hw1f_vol_bp": None, "hw1f_npv": None, "hw1f_error_bp": None, "sabr_vol_bp": None, "is_sabr_vol": False,
+            "vol_tier": "HW1F", "model": "Hull-White one-factor, fitted to the Europeans on its exercise dates" if vols else "Hull-White one-factor, the caller's parameters",
         }
 
     # Price

@@ -190,7 +190,12 @@ def _value_swaption(db: Session, user: dict, trade, val_date: date, mkt: Market)
         return None
     terms = swaption_terms(trade, legs, val_date)
     expiry = terms["expiry"]
-    if expiry is None or expiry <= val_date:
+    from pricing.bermudan import booked_dates
+    dates = booked_dates(dict(getattr(trade, "terms", None) or {}), getattr(trade, "trade_date", None), expiry)
+    ahead = [d for d in dates or [] if d > val_date]
+    if len(dates or []) < 2 or not ahead:
+        ahead = []
+    if expiry is None or (expiry <= val_date and not ahead):
         return None
     start = date.fromisoformat(str(fixed["effective_date"])[:10])
     mat = date.fromisoformat(str(fixed["maturity_date"])[:10])
@@ -204,6 +209,22 @@ def _value_swaption(db: Session, user: dict, trade, val_date: date, mkt: Market)
     freq = str(fixed.get("payment_frequency") or "ANNUAL").upper()
     period_y = {"ANNUAL": 1.0, "SEMI_ANNUAL": 0.5, "SEMIANNUAL": 0.5, "QUARTERLY": 0.25, "MONTHLY": 1 / 12}.get(freq, 1.0)
     notional = float(fixed.get("notional") or trade.notional or 0.0)
+    if ahead:
+        # A Bermudan, on the function its ticket is priced by (pricing/bermudan.py): the desk's mean reversion, and σ
+        # fitted to this market's vols at its own exercise dates, so a move of the surface moves it. A date that has
+        # passed is read as not exercised: no exercise is recorded on a trade.
+        from ccr.calibration import mean_reversion
+        from pricing.bermudan import price_bermudan, remaining_tenors
+        vols = [swaption_vol_bp(mkt, ccy, e, t)[0] for e, t in remaining_tenors(ahead, start, mat, val_date)]
+        a = mean_reversion(db, user["sub"])
+        # a moved market (a ladder's bump, one of VaR's days, a stress) is asked for its value only: its own sensitivities
+        # would be read by nobody and are four fifths of the work
+        risk = not getattr(mkt, "moved", False)
+        b = price_bermudan(notional, terms["K"], terms["is_payer"], expiry, start, mat, ahead, a, curve, val_date, period_y, vols_bp=vols, greeks=risk)
+        s = terms["sign"]
+        own = {k: s * b[k] if risk else None for k in ("ir01", "theta", "vega")}
+        return {"npv": s * b["npv"], "ccy": ccy, "ir01_disc": None, "spot01": None, **own, "asof": {cid: mkt.snapshot_date(cid)} if hasattr(mkt, "snapshot_date") else {}, "fallback": fallback,
+                "model": f"Hull-White a={a:.4f} σ={b['sigma'] * 1e4:.1f}bp fitted to {len(ahead)} Europeans, {'bought' if s > 0 else 'sold'} Bermudan, next exercise {ahead[0]}"}
 
     def npv(c):
         r = price_swaption(notional, expiry_y, tenor_y, terms["K"], vol_bp, terms["is_payer"], c, period_y, val_date,

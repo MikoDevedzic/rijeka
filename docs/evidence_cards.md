@@ -150,10 +150,13 @@ independent implementation, the workbooks that recompute it, the tests against a
 does not cover, and the cards that speak of it. It is written by hand and reviewed like code
 (`backend/evidence/coverage.py` holds its rules; every test a cell names is looked up in the file it is said to be
 in). A cell's kind is derived from what it lists: benchmarked, replicated, by hand, or not covered. A kind is not a
-grade, and six cells whose strongest evidence reaches only part of the figure are marked "in part" with the part
+grade, and seven cells whose strongest evidence reaches only part of the figure are marked "in part" with the part
 named (a swap's theta; a digital-asset forward's NPV, exposure, CVA and DVA, and margin; the exposure of the other
-option styles). On 15 December 2026: 22 benchmarked, 37 replicated, 2 by hand, 11 not covered (a Bermudan's risk, exposure
-and adjustments; the risk, funding, margin and collateral adjustments of the option styles other than European).
+option styles; a Bermudan's margin, which is compared and reads low). Each cell also says in two plain sentences what
+was checked and what was not, which is what a reader sees first; the tests are one press away. On 16 December 2026: 33
+benchmarked, 37 replicated, 2 by hand, and none unchecked. The eleven that had nothing the day before were a
+Bermudan's risk, exposure and adjustments and the risk, funding, margin and collateral adjustments of the option
+styles; checking them found two faults in the engine, which are on the page with what they were worth.
 
 "Replicated" carries a limit of its own: the tests that evaluate a workbook's cells are skipped where the
 spreadsheet library is not installed, and it is not installed in CI today.

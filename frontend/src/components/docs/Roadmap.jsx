@@ -5,7 +5,7 @@ import { useModulesStore } from '../../store/useModulesStore'
 const PHASES = [
   { title: 'PHASE 1 · RATES', status: 'LIVE', items: [
     ['DONE', 'OIS bootstrap, IRS / OIS / basis pricing, cashflows, IR01'],
-    ['DONE', 'European swaptions and caps/floors (Bachelier), SABR β=0 surface, Bermudans (HW1F trinomial)'],
+    ['DONE', 'European swaptions and caps/floors (Bachelier), SABR β=0 surface, Bermudans (Hull-White, fitted to the surface at each exercise date)'],
     ['DONE', 'XVA Monte Carlo on HW1F calibrated to the surface; CSA presets with margin period of risk; initial margin as an amount the desk sets or the engine\'s own estimate (not an industry margin model)'],
     ['DONE', 'On-chain bilateral confirmation: canonical record v2 → EIP-712 → registry on Sepolia; amend (notional up, rate, spread, price or strike), partially terminate and terminate from the ticket; public verifier'],
     ['DONE', 'Messenger: firms, rooms, trade cards, wallet countersigning; Telegram mirror; Market News room'],

@@ -1,9 +1,9 @@
 """What evidence there is for each figure, by product and by measure: the coverage matrix.
 
 `coverage.json` is written by hand and reviewed like code. A cell lists the comparisons against an independent
-implementation (`reference`), the workbooks that recompute the figure in spreadsheet formulas (`replication`), the
+implementation (`reference`: QuantLib, a closed form, or a calculation written apart from the engine), the workbooks that recompute the figure in spreadsheet formulas (`replication`), the
 tests against a hand calculation (`by_hand`), what the evidence does not cover (`limits`) and the cards that speak
-of it. A cell with none of these is not covered, and says so: the empty cells are the point of the matrix. A cell
+of it. `said` is the same in two sentences for a reader who will open no test: what was checked, and what was not. A cell with none of these is not covered, and says so: the empty cells are the point of the matrix. A cell
 whose strongest evidence reaches only part of the figure says which part in `in_part`, and the page marks it.
 
 The kind of a cell is derived here and never written: the strongest kind of evidence it lists. It is a statement
@@ -18,7 +18,7 @@ from pathlib import Path
 
 BENCHMARKED, REPLICATED, BY_HAND, NOT_COVERED = "BENCHMARKED", "REPLICATED", "BY_HAND", "NOT_COVERED"
 KINDS = {
-    BENCHMARKED: "Compared with an independent implementation on the same inputs (QuantLib, or a closed form written apart from the engine).",
+    BENCHMARKED: "Compared with an independent implementation on the same inputs (QuantLib, or a closed form, a lattice or a simulation written apart from the engine).",
     REPLICATED: "Recomputed in the formulas of a workbook anyone can open. The suite checks that the workbook builds; its cells are evaluated only where the spreadsheet library is installed, which is not in CI today.",
     BY_HAND: "Held to a hand calculation in the engine's own tests; nothing outside the engine has computed it.",
     NOT_COVERED: "Nothing independent of the engine has checked this figure for this product.",
@@ -73,6 +73,9 @@ def problems() -> list[str]:
         where = f"{c['product']}/{c['measure']}"
         if not c["limits"].strip():
             bad.append(f"{where}: no limits stated")
+        said = c.get("said") or {}
+        if sorted(said) != ["checked", "not_checked"] or any(not v.strip().endswith(".") or "::" in v or ".py" in v or len(v) > 260 for v in said.values()):
+            bad.append(f"{where}: what was checked and what was not, each in plain words")
         if kind(c) == NOT_COVERED and c["cards"]:
             bad.append(f"{where}: a card on a cell with no evidence")
         bad += [f"{where}: no card {i}" for i in c["cards"] if i not in ids]

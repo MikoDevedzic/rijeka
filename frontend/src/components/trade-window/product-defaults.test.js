@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { EXPIRY_DATE, EXPIRY_TENORS, EXPIRY_Y, CAPFLOOR_DEFAULTS, capStrike, capVol, daysBetween, offWeekend, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords,
+import { EXPIRY_DATE, EXPIRY_TENORS, EXPIRY_Y, CAPFLOOR_DEFAULTS, capStrike, capVol, daysBetween, offWeekend, swaptionExpiry, swaptionUnderlying, swaptionExerciseDates, exerciseYears, swaptionVol, volSourceWords,
          TENOR_CHOICES, TENOR_CUSTOM, TENOR_Y, CALENDARS, calendarParts, calendarWords, calendarShort, calendarChoices, dateSpan, tenorOfDates, spanWords, tenorWords, tenorYears, swaptionDatesProblem,
          ROLL_CHOICES, scheduleTerms, scheduleLegTerms, scheduleTradeTerms, scheduleState, scheduleWords } from './product-defaults'
 
@@ -40,9 +40,26 @@ describe('a swaption\'s expiry on the ticket', () => {
     expect(byDate.shiftDays).toBe(byTenor.shiftDays)
   })
 
-  it('a Bermudan keeps whole tenors: its tree steps in twelfths of a year, and a typed date falls back to the nearest', () => {
-    expect(swaptionExpiry({ ...NEW, structure: 'BERMUDAN', expiry: '3Y' })).toMatchObject({ tenor: '3Y', years: 3, custom: false, date: '2029-11-19' })   // the 18th is a Sunday
-    expect(swaptionExpiry({ ...NEW, structure: 'BERMUDAN', expiry: EXPIRY_DATE, expiryDate: '2028-10-30' })).toMatchObject({ tenor: '2Y', years: 2, custom: false })
+  it('a Bermudan takes any expiry and any dates, on the time a European of the same date has', () => {
+    const eu = swaptionExpiry({ ...NEW, expiry: EXPIRY_DATE, expiryDate: '2028-10-30' }), berm = swaptionExpiry({ ...NEW, structure: 'BERMUDAN', expiry: EXPIRY_DATE, expiryDate: '2028-10-30' })
+    expect(berm).toEqual(eu)
+  })
+
+  it('a Bermudan\'s dates are the expiry and each anniversary that leaves a year: the engine\'s rule', () => {
+    // the cases of backend/tests/test_bermudan_paths.py
+    const t = { structure: 'BERMUDAN', valDate: '2026-12-14', tradeDate: '2026-12-14', effDate: '2026-12-16', matDate: '2031-12-16', expiry: EXPIRY_DATE, expiryDate: '2027-12-14' }
+    expect(swaptionUnderlying(t)).toEqual({ start: '2027-12-16', end: '2032-12-16' })
+    const dates = swaptionExerciseDates(t)
+    expect(dates).toEqual(['2027-12-14', '2028-12-14', '2029-12-14', '2030-12-13', '2031-12-12'])
+    expect(swaptionExerciseDates({ ...t, matDate: '2027-12-16' })).toEqual(['2027-12-14'])                // one year of swap: one date
+    expect(swaptionExerciseDates({ ...t, structure: 'EUROPEAN' })).toEqual([])
+    // booked as years from the trade date, and read back to the day; booked with none, the expiry alone
+    const booked = { ...t, readOnly: true, expiryDate: '2027-12-14', exerciseScheduleY: exerciseYears(dates, '2026-12-14') }
+    expect(swaptionExerciseDates(booked)).toEqual(dates)
+    expect(swaptionExerciseDates({ ...booked, exerciseScheduleY: undefined })).toEqual(['2027-12-14'])
+    // past its first date it is an option still, until the last
+    expect(swaptionExpiry({ ...booked, valDate: '2029-01-10' }).expired).toBe(false)
+    expect(swaptionExpiry({ ...booked, valDate: '2031-12-12' }).expired).toBe(true)
   })
 
   it('a booked trade keeps the date it was booked with and shows the time it has left', () => {
@@ -233,11 +250,8 @@ describe('what stops a swaption being priced on the ticket\'s dates', () => {
     expect(swaptionDatesProblem({ ...ok, matDate: '2026-11-01', tenor: TENOR_CUSTOM })).toContain('The maturity date 2026-11-01 is not after the effective date 2026-11-20')
     expect(swaptionDatesProblem({ ...ok, effDate: null, matDate: null })).toContain('still loading')
   })
-  it('a Bermudan on dates that are no tenor\'s, but not on a whole tenor the list does not offer, and never a booked one', () => {
-    const typed = { ...ok, structure: 'BERMUDAN', matDate: '2031-07-02', tenor: TENOR_CUSTOM }
-    expect(swaptionDatesProblem(typed)).toBe('A Bermudan is priced on a tree that takes a whole tenor: the dates make CUSTOM \u00B7 4Y 7M 12D. Choose a tenor.')
-    expect(swaptionDatesProblem({ ...typed, matDate: '2030-11-20', tenor: tenorOfDates('2026-11-20', '2030-11-20') })).toBeNull()      // four years typed
-    expect(swaptionDatesProblem({ ...typed, readOnly: true })).toBeNull()
+  it('nothing for a Bermudan on dates that are no tenor\'s', () => {
+    expect(swaptionDatesProblem({ ...ok, structure: 'BERMUDAN', matDate: '2031-07-02', tenor: TENOR_CUSTOM })).toBeNull()
   })
 })
 

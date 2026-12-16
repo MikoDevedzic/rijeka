@@ -363,14 +363,32 @@ def exact_lag(legs: list, parts: list, steps: int, dt: float, m: np.ndarray, sv:
     def lag(lag_y: float, rng: np.random.Generator, noise_out: Optional[np.ndarray] = None) -> np.ndarray:
         back = lag_y / dt
         if lag_y <= 0 or back - math.floor(back + 1e-12) < 1e-12:
-            return lagged_values(whole, v0, dt, lag_y, rng, noise_out=noise_out)
+            # the date itself, a whole number of steps back: what had been touched by it is the grid's own record
+            at_grid = np.arange(1, steps + 1) - int(round(back)) + 1
+            return lagged_values(whole, v0, dt, lag_y, rng, noise_out=noise_out) - sum(_paid_at_hit_since(leg, x, steps, at_grid) for leg, (_v, _v0, x) in zip(legs, parts) if _is_option(leg))
         m_lag, t_lag, j_of = _lagged_driver(m, sv, dt, lag_y, rng, noise_out, ck, levels)
         total = np.zeros_like(m)
         for leg, (vi, v0i, x) in zip(legs, parts):
-            total = total + (_option_lag(leg, vi, v0i, x, steps, dt, m_lag, t_lag, j_of) if _is_option(leg)
+            total = total + (_option_lag(leg, vi, v0i, x, steps, dt, m_lag, t_lag, j_of) - _paid_at_hit_since(leg, x, steps, j_of) if _is_option(leg)
                              else _forward_lag(leg, vi, v0i, steps, dt, m_lag, t_lag, j_of))
         return total
     return lag
+
+
+def _paid_at_hit_since(inp: OptionXvaInput, x: dict, steps: int, j_of: np.ndarray):
+    """What a touch that pays at the hit has paid over the margin period to each grid date: its payout on the paths
+    touched in it, nothing for any other option. The payout leaves the set when the level is touched, and a payment is
+    not a fall in value: the value a margin period back is read with it taken off, as a swap's is with a coupon paid
+    since (ccr.exposure.paid_by). Until 0.69.0 it was read as a fall, so the buyer's initial margin was the whole
+    option (878,000 on a payout of a million, where the value itself falls by far less) and a touched path stood
+    over-margined for the period."""
+    spec = inp.spec
+    if spec.style != "TOUCH" or not spec.pay_at_hit:
+        return 0.0
+    seen, i_exp = x["knocked"], int(x["i_exp"])
+    now = seen[:, np.minimum(np.arange(steps), i_exp) + 1]
+    then = seen[:, np.maximum(np.minimum(j_of - 2, i_exp) + 1, 0)]
+    return np.where(now & ~then, (1.0 if str(inp.direction).upper() == "BUY" else -1.0) * float(spec.payout), 0.0)
 
 
 def simulate_paths(inp: ForwardXvaInput, n_paths: int = 2000, seed: int = 42, noise_out: Optional[dict] = None) -> tuple[np.ndarray, list[float], float]:

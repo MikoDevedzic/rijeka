@@ -32,7 +32,7 @@ surface the trade is valued on), AMEND (terms changed in the window), RESIDUAL (
 | Key | Label | Where it prices |
 |---|---|---|
 | `IR_SWAP` | IR SWAP | `pricing/ir_swap.py` (structure VANILLA, OIS, BASIS, ZERO_COUPON, STEP_UP, AMORTIZING, ACCRETING) |
-| `IR_SWAPTION` | SWAPTION | `pricing/swaption.py` (European), `pricing/bermudan_swaption.py` |
+| `IR_SWAPTION` | SWAPTION | `pricing/swaption.py` (European), `pricing/bermudan.py` (Bermudan) |
 | `INTEREST_RATE_CAP` / `_FLOOR` / `_COLLAR` | CAP / FLOOR / COLLAR | `pricing/cap_floor.py` as a zero-participation float leg with embedded caplets |
 | `FX_SPOT`, `FX_FORWARD`, `NDF` | FX SPOT / FX FORWARD / NDF | `pricing/currency_forward.py` |
 | `CRYPTO_FORWARD` | CRYPTO NDF | `pricing/crypto_forward.py` |

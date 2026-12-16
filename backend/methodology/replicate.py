@@ -50,6 +50,10 @@ PRODUCTS = [
      "default": "USD 10m · 1y into 5y payer · strike at the forward · ATM normal vol from the surface",
      "formula": "Bachelier: V = A·σ√T·[d·N(d) + n(d)], d = (F − K)/(σ√T); A = Σ τ_i·DF(T_i), F = (DF(T₀) − DF(T_n))/A",
      "replication": "xlsx"},
+    {"id": "bermudan", "name": "Bermudan swaption", "group": "Rates", "section": "7",
+     "default": "USD 10m · payer, 1y into 5y, exercisable at the expiry and on each anniversary while a year or more is left · strike at the forward · σ fitted to the surface at every exercise date",
+     "formula": "Hull–White in its linear Gaussian form: P̃(T) = P(0,T)·exp(−H(T)·x − ½H(T)²ζ), x ~ N(0, ζ); at each date and node max(exercise, wait), wait = the average of the next date's larger value; another measure and another quadrature than the engine's",
+     "replication": "xlsx"},
     {"id": "cap", "name": "Interest rate cap", "group": "Rates", "section": "6",
      "default": "USD 10m · 5y quarterly cap on SOFR · strike at the ATM forward · 85bp normal vol",
      "formula": "Cap = Σ caplets; caplet = N·τ·DF(end)·Bachelier_call(F, K, T_fix, σ)",
@@ -1105,6 +1109,11 @@ def crypto_option_styles_workbook(mkt: Market):
     return _styles_workbook(mkt, CRYPTO_CASE)
 
 
+def bermudan_workbook(mkt):
+    from methodology.bermudan_workbook import bermudan_workbook as _b
+    return _b(mkt)
+
+
 def xva_rates_workbook(mkt):
     from methodology.xva_workbook import xva_rates_workbook as _b
     return _b(mkt)
@@ -1150,7 +1159,7 @@ def xva_crypto_workbook(mkt):
     return _b(mkt)
 
 
-BUILDERS = {"irs": irs_workbook, "ois": ois_workbook, "swaption": swaption_workbook, "cap": cap_workbook, "floor": floor_workbook, "collar": collar_workbook,
+BUILDERS = {"irs": irs_workbook, "ois": ois_workbook, "swaption": swaption_workbook, "bermudan": bermudan_workbook, "cap": cap_workbook, "floor": floor_workbook, "collar": collar_workbook,
             "xva_rates": xva_rates_workbook, "xva_cap": xva_cap_workbook, "xva_floor": xva_floor_workbook, "xva_collar": xva_collar_workbook,
             "xva_swaption": xva_swaption_workbook,
             "fx_forward": fx_forward_workbook, "fx_option": fx_option_workbook, "fx_option_styles": fx_option_styles_workbook,

@@ -26,7 +26,7 @@ snapshot, on every commit, in CI:
   schedule generator, an overnight index that compounds exactly like Rijeka's projection, the same
   Hull-White parameters). These must agree to rounding: curve repricing, swaps (spot, forward, amortising,
   step-up, stubs, month-end roll, payment lag over a holiday, zero coupon), FX and crypto forwards,
-  European swaptions, caps and floors, FX options (Garman-Kohlhagen and the smile; American, digital, barrier, double barrier and touch against their QuantLib engines), Bermudans on the Hull-White tree, the Jamshidian closed form,
+  European swaptions, caps and floors, FX options (Garman-Kohlhagen and the smile; American, digital, barrier, double barrier and touch against their QuantLib engines), Bermudans under Hull-White, the Jamshidian closed form,
   exposure paths (martingale, swaption and caplet at expiry), DV01.
 - **Convention:** QuantLib's own bootstrap and market SOFR conventions, and alternative definitions of a
   sensitivity. (The cap's comparison with QuantLib's compounded-rate caplet pricer is no longer one of these: the
@@ -81,7 +81,7 @@ bill of health.
 | European swaption | `pricing/swaption.py` | QuantLib on every commit (33 comparisons: price, vega, delta against a curve bump); open |
 | Cap / floor | `pricing/cap_floor.py` | QuantLib on every commit (15 comparisons: price, vega against a replica); open |
 | SABR surface | `pricing/sabr.py` | internal fit diagnostics only; **validator wanted** |
-| Bermudan (HW1F tree) | `pricing/bermudan_swaption.py` | gate vs Bachelier; **validator wanted** |
+| Bermudan swaption (Hull-White, fitted to the surface at its exercise dates) | `pricing/bermudan.py` | QuantLib's finite-difference engine on every commit (60 comparisons: price, its European, vega, IR01, theta); exposure, exercises, charges, capital and margin against a lattice written apart from the engine (`tests/test_bermudan_paths.py`); Excel replication by another method; open findings: the engine's initial margin reads 5 to 17 % under the lattice's, and no exercise is recorded on a booked trade; **validator wanted** |
 | HW1F calibration | `pricing/calibration.py` | Jamshidian check 0.01%; **validator wanted** |
 | XVA under CSA | `pricing/xva_engine.py`, `pricing/csa.py`, `pricing/hw1f_mc.py` | parity with legacy loop; Excel replication `xva_rates` rebuilds the Hull-White paths, the CSA and the waterfall from the engine's draws, with the calibration shown and a live Monte Carlo mode; since 0.52.0 a swap's expected exposure, and since 0.53.0 its unilateral CVA and DVA, against strips of QuantLib swaptions (reference suite); ORE 1.8.17 like for like on one swap, by hand (exposure within 1 %, CVA and DVA within 0.3 % on a weekly grid); **validator wanted** |
 | FX spot / forward / NDF (G10) | `pricing/currency_forward.py` | interest-rate parity, each currency on its own OIS curve; demo accounts discount non-USD currencies flat at a policy rate and say so; EURUSD Excel replication; XVA replication `xva_fx` rebuilds the lognormal exposure paths from the engine's draws, the surface vol at the forward's tenor, the CSA and the waterfall; **validator wanted** |
