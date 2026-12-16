@@ -1103,7 +1103,7 @@ def _lag_sheet(wb, eng, periods, dates, idx, dr0, B, vcells, lrows):
     top = r + 1
     xb, gb = B["X"], B["GROW"]
     x_at = lambda q, j: "0" if j == 0 else f"Paths!{L(1 + j)}{xb[0] + q}"          # noqa: E731
-    pick = lambda q, c: "".join(f"IF(MPoR={bd},Normals!{c}{lrows[bd][0] + q}," for bd in MARGIN_PERIODS) + "NA()" + ")" * len(MARGIN_PERIODS)       # noqa: E731
+    pick = lambda q, c: "".join(f"IF(MPoR={bd:g},Normals!{c}{lrows[bd][0] + q}," for bd in MARGIN_PERIODS) + "NA()" + ")" * len(MARGIN_PERIODS)       # noqa: E731
     sb = block(top, lambda q, j, rr, c: f"={x_at(q, j - 1)}*EXP(-HW_a*{c}${R['s']})+{c}${R['c']}*({x_at(q, j)}-{x_at(q, j - 1)}*Model!$F${g(j)})+IF(Mode=\"ENGINE\",{pick(q, c)},NORMSINV(RAND()))*{c}${R['sd']}",
                 "0.000000000000", "x(t_k − δ) = lo·e^(−as) + c·(hi − lo·e^(−aΔ)) + E·sd, lo and hi the grid states either side (E: the Normals sheet's; LIVE re-rolls it)")
     top = sb[1] + 3
@@ -1473,7 +1473,7 @@ def _engine_paths(wb, eng, B):
             ws.cell(row=r, column=1, value=label)
             for n_, v in enumerate(values):
                 c = ws.cell(row=r, column=3 + n_, value=v); c.fill = W.FILL_RJ; c.number_format = "#,##0.00000000"
-            ws.cell(row=r, column=2, value=f"=IF(MPoR={MARGIN_PERIODS[0]},C{r},D{r})").number_format = "#,##0.00000000"
+            ws.cell(row=r, column=2, value=f"=IF(MPoR={MARGIN_PERIODS[0]:g},C{r},D{r})").number_format = "#,##0.00000000"
             ws.cell(row=r, column=5, value=f"={ref}").number_format = "#,##0.00000000"
             W.check(wb, "Lag", label, f"Engine!E{r}", f"Engine!B{r}", 1e-7)
             r += 1
