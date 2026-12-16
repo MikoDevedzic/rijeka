@@ -637,7 +637,7 @@ def _trade_paths(trade, db: Session, user: dict, a: float, sigma: float, curve, 
             "grid": [d.isoformat() for d in p.grid[1:]],
             # each path's discounting over the curve's, per grid date: the charges read the exposure discounted on its path
             "deflator": deflator_of(p, key),
-            # a Bermudan's own value a margin period back; None for every other trade, whose values are bridged
+            # a rates option's own value a margin period back; None for a swap, whose values are bridged
             "lag_values": lagged_set(ns, p, own)}
 
 

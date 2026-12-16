@@ -48,14 +48,14 @@ methodology document carries its own version (v1.54). Commits on `main` are the 
 - They had the Bermudan's fault: the value ten days back was drawn with one spread for every path, where an option moves
   far more on some paths than on others. The option is now valued in the state rates were in then. Every margined
   figure of theirs moves, on the ticket, the credit page and the capital report; a run without collateral does not.
-- **Measured.** A European swaption is within 3% of the lattice (it stood 12 to 14% under). A cap, a floor and a collar are
+- **Measured.** A European swaption is within 3% of the lattice, posted and called (it stood 12 to 14% under). A cap, a floor and a collar are
   within 3.5% of a simulation written apart from the engine, from the first month to the fourth year of five; from the half
   year on they stood 3 to 25% under, the most for a cap out of the money. A plain swap was right and is unchanged.
 - **Their workbooks rebuild it.** `xva_swaption`, `xva_cap`, `xva_floor` and `xva_collar` have a new sheet, Lag: the rate a
   margin period before each date, the option valued there, and what had been paid by then, in cells. Every check passes
   under each margin preset, with typed terms, on five valuation dates or six. They have not been opened in Excel itself.
-- **Limits.** With one quarter left the margin reads 3 to 7% low, for a swap too: the rate earned inside a month is the one
-  the month began with. A set that also holds a currency or a digital-asset trade is still taken the old way.
+- **Limits.** The margin reads low near the end, for a swap too, because the rate earned inside a month is the one the
+  month began with: 3 to 7% with one quarter left, about a tenth in the last month. A set that also holds a currency or a digital-asset trade is still taken the old way.
 
 **A one-touch that pays at the hit: the payout is a payment, not a loss.**
 

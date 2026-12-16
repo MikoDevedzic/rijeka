@@ -178,9 +178,9 @@ rates trades with an option in it (a swaption of either kind, a cap, a floor, a 
 taken a margin period back and every trade valued in that state (0.69.0, `ccr/valuation.lagged_set`). A
 Bermudan's margin is then within 2 % of a separate lattice's and a European swaption's within 3 %, where the bridge
 stood 9 to 15 % and 12 to 14 % low; a cap's, a floor's and a collar's within 3.5 % of a separate simulation
-(`tests/test_option_margin.py`), where it stood 3 to 25 % low from the half year on. With one quarter left every
-rates trade's margin reads 3 to 7 % low, a swap's too: the rate earned inside a monthly step is the one the step
-began with. So a
+(`tests/test_option_margin.py`), where it stood 3 to 25 % low from the half year on. Near its end every
+rates trade's margin reads low, a swap's too, since the rate earned inside a monthly step is the one the step began
+with: 3 to 7 % with one quarter left, about a tenth in the last month. So a
 margined digital-asset position is charged a little differently there and on its ticket. The validator's own
 simulation (11 November 2026, her code, a Garman–Kohlhagen formula of her own) puts the forward's margin within
 1.1 % date by date and a European call's within 1.6 %, at 80 % vol and both margin periods. One approximation in the option's lag is the paths' own (a second, the time left in the expiry's own step running to the grid date, went in 0.64.0: see the expiry's own step below): a barrier or a touch carries the knock state of the grid dates before t − δ and is then valued by a closed form that monitors continuously, so a path beyond the barrier at t − δ that has not knocked on the grid is valued as knocked, though about a third of those are back inside at the next grid date. Near the barrier that overstates the move (the validator, 11 November 2026: 9 % of paths at the second month of a six-month up-barrier at 115 % of spot and 80 % vol; valued at the barrier instead, the margin called moved 13 % at that date and 2 to 3 % later). It goes when the paths monitor between grid dates.

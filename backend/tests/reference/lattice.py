@@ -46,7 +46,7 @@ class Lattice:
         `exercise_years`. Returns today's value (`npv`) and, for each whole year just after its payment and exercise:
         the discounted expected positive and negative exposure (`epe`, `ene`), the expected value undiscounted
         (`mean`), the state price of exercising then (`exercised`), and the 99th percentile fall of the value over the
-        margin period that ends there, about its mean (`im_post`)."""
+        margin period that ends there, about its mean (`im_post`), and the 99th percentile rise (`im_call`)."""
         s, py, nodes = (1.0 if payer else -1.0), self.per_year, 2 * self.J + 1
         cb, swap = np.full(nodes, 1.0 + K * taus[-1]), {last: np.zeros(nodes)}     # after its last payment: nothing
         for i in range(last * py - 1, first * py - 1, -1):
@@ -67,7 +67,7 @@ class Lattice:
                     # the share of the node's width on the exercise side, so the boundary does not jump by a node
                     take[y] = np.clip(0.5 + gain / np.maximum(np.abs(np.gradient(gain)), 1e-12), 0.0, 1.0)
                     v = np.maximum(v, np.maximum(swap[y], 0.0))
-        out = {"npv": float(v[self.J]), "epe": {}, "ene": {}, "mean": {}, "exercised": {}, "im_post": {}}
+        out = {"npv": float(v[self.J]), "epe": {}, "ene": {}, "mean": {}, "exercised": {}, "im_post": {}, "im_call": {}}
         # [state prices, probabilities] of the option still held and of the swap taken
         alive, gone = [self.q[0].copy(), self.q[0].copy()], [np.zeros(nodes), np.zeros(nodes)]
         x = np.arange(-self.J, self.J + 1) * self.sigma * math.sqrt(3 * self.dt)
@@ -82,7 +82,7 @@ class Lattice:
                 continue
             y = i // py
             d, h = swap.get(y, np.zeros(nodes)), held.get(y, np.zeros(nodes))
-            out["im_post"][y] = self._fall(x, before, np.maximum(h, np.maximum(d, 0.0)) if y in take else h, d, i, back_by)
+            out["im_post"][y], out["im_call"][y] = self._moves(x, before, np.maximum(h, np.maximum(d, 0.0)) if y in take else h, d, i, back_by)
             if y in take:
                 out["exercised"][y] = float((alive[0] * take[y]).sum())
                 gone = [g + a * take[y] for g, a in zip(gone, alive)]
@@ -92,8 +92,8 @@ class Lattice:
             out["mean"][y] = float(gone[1] @ d + alive[1] @ h)
         return out
 
-    def _fall(self, x, before, v_held, v_taken, i: int, back_by: int) -> float:
-        """The 99th percentile of the fall over the margin period to step i, the period's own payments left out of both
+    def _moves(self, x, before, v_held, v_taken, i: int, back_by: int) -> tuple[float, float]:
+        """The 99th percentile fall and rise over the margin period to step i, the period's own payments left out of both
         ends. From each node a period back the state moves to a normal with the model's own mean and variance."""
         d = back_by * self.dt
         z = np.linspace(-6.0, 6.0, 1201)             # an even, fine grid: a percentile is read off the points themselves,
@@ -110,9 +110,10 @@ class Lattice:
             prob.append((p[live, None] * w[None, :]).ravel())
         m, p = np.concatenate(move), np.concatenate(prob)
         p = p / p.sum()
-        fall = -(m - p @ m)
-        order = np.argsort(fall)
-        return float(fall[order][np.searchsorted(np.cumsum(p[order]), 0.99)])
+        move = m - p @ m
+        order = np.argsort(move)
+        sums = np.cumsum(p[order])
+        return -float(move[order][np.searchsorted(sums, 0.01)]), float(move[order][np.searchsorted(sums, 0.99)])
 
 
 def charges(epe, ene, dt: float, *, cp: float, own: float, ftp: float, lgd: float = 0.6, own_lgd: float = 0.6) -> dict:

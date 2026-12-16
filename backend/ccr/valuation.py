@@ -396,12 +396,17 @@ def lagged_set(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], exact:
             return out.copy()
         n, T = paths.n_paths, len(paths.t) - 1
         out = np.zeros((n, T))
-        draw = rng.standard_normal((len(keys), n, T))
+        # the part of a day left over is drawn here (states_at), each currency's rate with the others' as the paths' shocks are
+        order = list(dict.fromkeys(keys.values()))
+        draw = rng.standard_normal((len(order), n, T))
+        if len(order) > 1:
+            at = [paths.calib.order.index(k) for k in order]
+            draw = np.einsum("mk,knt->mnt", np.linalg.cholesky(paths.calib.corr[np.ix_(at, at)] + 1e-10 * np.eye(len(at))), draw)
         if noise_out is not None:
             noise_out[:] = draw[0]
         for i in range(1, T + 1):
             t = max(float(paths.t[i]) - max(lag_y, 0.0), 0.0)
-            x = {k: states_at(paths, k, t, draw[m, :, i - 1]) for m, k in enumerate(dict.fromkeys(keys.values()))}
+            x = {k: states_at(paths, k, t, draw[m, :, i - 1]) for m, k in enumerate(order)}
             for it in ns.items:
                 state = x[keys[it["ccy"]]]
                 if it["kind"] == "SWAP":

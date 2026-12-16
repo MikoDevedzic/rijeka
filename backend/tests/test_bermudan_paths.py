@@ -113,8 +113,10 @@ def test_the_initial_margin_is_the_lattices_ninety_ninth_percentile_fall_over_te
     p0 = run.p.p0[KEY]
     disc = [float(p0(k * dt)) for k in range(len(run.p.t) + 1)]
     wf = run_waterfall(run.V[:, 1:], run.V[0, 0], disc, par, csa, settled=-paid, deflator=run.w, lag_values=lagged_set(_set(run.it), run.p, FX))
+    called = model_im(run.V[:, 1:], lagged_set(_set(run.it), run.p, FX)(csa.mpor_days / 250.0, np.random.default_rng(43)) + paid)[0]
     for k in range(FIRST, LAST):
         assert wf.im_profile[12 * k - 1] == pytest.approx(run.ref["im_post"][k], rel=0.03), k
+        assert called[12 * k - 1] == pytest.approx(run.ref["im_call"][k], rel=0.03), ("called", k)
     # the bridge between two values, with one variance for every path, misses that the paths where the option moves most
     # fill the tail: 9 to 15 % under the lattice, which is what stood here until the option was valued a margin period back
     old = run_waterfall(run.V[:, 1:], run.V[0, 0], disc, par, csa, settled=-paid, deflator=run.w)
@@ -148,14 +150,15 @@ def test_a_european_swaptions_margin_is_the_lattices_too(run):
     """The bridge between values, which stood here until the rate was taken back, is 12 to 14 % under."""
     eu = {**run.it, "exercises": None}
     V = np.column_stack([O.value_swaption(eu, run.p, i, FX, swap_at) for i in range(len(run.p.t))])
-    ref = Lattice(A_, SIG, run.p.p0[KEY], LAST, 100).bermudan(K, [x[3] for x in eu["fixed_sched"]], FIRST, LAST, run.payer, [FIRST])["im_post"]
+    ref = Lattice(A_, SIG, run.p.p0[KEY], LAST, 100).bermudan(K, [x[3] for x in eu["fixed_sched"]], FIRST, LAST, run.payer, [FIRST])
     paid = np.cumsum(flows_per_step(_set(eu), run.p, FX), axis=1)[:, 1:]
     dt = float(run.p.t[-1]) / (len(run.p.t) - 1)
     bridged = model_im(V[:, 1:], lagged_values(V[:, 1:] - paid, V[0, 0], dt, 0.04, np.random.default_rng(43)) + paid)[1]
-    exact = model_im(V[:, 1:], lagged_set(_set(eu), run.p, FX)(0.04, np.random.default_rng(43)) + paid)[1]
+    exact = model_im(V[:, 1:], lagged_set(_set(eu), run.p, FX)(0.04, np.random.default_rng(43)) + paid)
     for k in range(FIRST, LAST):
-        assert 0.84 < bridged[12 * k - 1] / (N * ref[k]) < 0.90, k
-        assert exact[12 * k - 1] == pytest.approx(N * ref[k], rel=0.03), k
+        assert 0.84 < bridged[12 * k - 1] / (N * ref["im_post"][k]) < 0.90, k
+        assert exact[1][12 * k - 1] == pytest.approx(N * ref["im_post"][k], rel=0.03), ("posted", k)
+        assert exact[0][12 * k - 1] == pytest.approx(N * ref["im_call"][k], rel=0.03), ("called", k)
 
 
 def test_a_bermudan_and_the_swap_beside_it_go_back_together(run):
