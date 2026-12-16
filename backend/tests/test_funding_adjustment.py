@@ -8,6 +8,7 @@ import pytest
 
 from pricing.csa import CSA
 from pricing.xva_engine import WaterfallParams, run_waterfall
+from tests.cds_by_hand import hazard
 
 T, DT = 12, 1.0 / 12
 P0 = [math.exp(-0.035 * k * DT) for k in range(T + 2)]
@@ -26,7 +27,7 @@ def _run(paths, **kw):
 def _by_hand(paths, P):
     """FCA and FBA from the profiles alone, written without the engine."""
     ee, ene = np.maximum(paths, 0).mean(axis=0), np.minimum(paths, 0).mean(axis=0)
-    q = lambda bp, lgd, k: math.exp(-(bp / 1e4 / lgd) * k * DT)
+    q = lambda bp, lgd, k: math.exp(-hazard(bp, lgd, P0[T], T * DT) * k * DT)
     fca = fba = 0.0
     for i in range(T):
         alive = 0.5 * (q(P.cp_cds_bp, P.lgd, i) * q(P.own_cds_bp, P.own_lgd, i) + q(P.cp_cds_bp, P.lgd, i + 1) * q(P.own_cds_bp, P.own_lgd, i + 1))
@@ -97,19 +98,16 @@ def test_a_step_in_which_a_curves_survival_would_rise_defaults_nobody():
     inverted = [{"t": 0.25, "spread_bp": 900.0}, {"t": 0.5, "spread_bp": 100.0}, {"t": 1.0, "spread_bp": 100.0}]
     P = WaterfallParams(notional=1e7, maturity_y=T * DT, dt=DT, theta=0.035, cp_cds_curve=inverted)
     wf = run_waterfall(paths, 0.0, P0, P, CSA.uncollateralised())
-    from pricing.xva_engine import interp_spread
     ee = paths.mean(axis=0)
-    raw = [1.0] + [math.exp(-(interp_spread(inverted, 85.0, (i + 1) * DT) / P.lgd) * (i + 1) * DT) for i in range(T)]
-    assert any(raw[i + 1] > raw[i] for i in range(T)), "the curve does imply a rising survival somewhere"
-    held = [1.0]
-    for i in range(T):
-        held.append(min(raw[i + 1], held[-1]))
+    h = hazard(900.0, P.lgd, P0[T], T * DT)                                             # the first quarter's contract
+    held = [math.exp(-h * min(k * DT, 0.25)) for k in range(T + 1)]                     # and nobody after it
+    assert math.exp(-hazard(100.0, P.lgd, P0[T], T * DT) * 0.5) > held[-1], "the six-month quote alone says more are alive than that"
     by_hand = -P.lgd * sum(ee[i] * (held[i] - held[i + 1]) * P0[i + 1] for i in range(T))
     assert wf.cva_unilateral == pytest.approx(by_hand, rel=1e-12) and wf.cva < 0
-    qo = lambda k: math.exp(-(P.own_cds_bp / 1e4 / P.own_lgd) * k * DT)                # and while we survive (0.50.0)
+    qo = lambda k: math.exp(-hazard(P.own_cds_bp, P.own_lgd, P0[T], T * DT) * k * DT)                # and while we survive (0.50.0)
     ftd = -P.lgd * sum(ee[i] * (held[i] - held[i + 1]) * 0.5 * (qo(i) + qo(i + 1)) * P0[i + 1] for i in range(T))
     assert wf.cva == pytest.approx(ftd, rel=1e-12)
-    assert sum(held[i] - held[i + 1] for i in range(T)) == pytest.approx(1.0 - min(raw), rel=1e-12)
+    assert sum(held[i] - held[i + 1] for i in range(T)) == pytest.approx(1.0 - math.exp(-h * 0.25), rel=1e-12)
 
 
 SLOPED_OWN = [{"t": 1.0, "spread_bp": 38.0}, {"t": 2.0, "spread_bp": 41.0}, {"t": 3.0, "spread_bp": 44.0}, {"t": 5.0, "spread_bp": 48.0}]
@@ -131,11 +129,12 @@ def test_on_sloped_curves_dva_and_the_benefit_together_credit_the_funding_spread
     wf = run_waterfall(paths, 0.0, p0, P, CSA.uncollateralised())
     ene = -paths.mean(axis=0)
     # by hand: the funding spread of each step on what we owe, while we are alive (the counterparty cannot default here)
-    from pricing.xva_engine import interp_spread
-    q = [1.0] + [math.exp(-(interp_spread(SLOPED_OWN, 42.0, (i + 1) * dt) / P.own_lgd) * (i + 1) * dt) for i in range(steps)]
+    from pricing.credit import survival
+    q = [1.0] + survival([(i + 1) * dt for i in range(steps)], 42.0, SLOPED_OWN, P.own_lgd, 0.035)
     once = sum(step_spread(SLOPED_FTP, 55.0, i * dt, (i + 1) * dt) * ene[i] * 0.5 * (q[i] + q[i + 1]) * dt * p0[i + 1] for i in range(steps))
     assert wf.fba > 0 and wf.dva > 0
-    assert wf.dva + wf.fba == pytest.approx(once, rel=2e-3), "the two together are the funding spread, credited once"
+    assert wf.dva + wf.fba == pytest.approx(once, rel=2e-2), "the two together are the funding spread, credited once"
+    assert wf.dva + wf.fba > once, "to within the 365/360 of a CDS premium, which DVA pays and the two quotes do not (about 1.5 % here)"
     # the step's own spread is the forward of the term curve: above the spot spread where the curve rises
     assert step_spread(SLOPED_OWN, 42.0, 2.0, 3.0) == pytest.approx((44.0 * 3 - 41.0 * 2) / 1e4, rel=1e-12)
     assert step_spread(None, 55.0, 2.0, 3.0) == 55.0 / 1e4 and step_spread(SLOPED_FTP, 55.0, 0.0, 1.0) == pytest.approx(42.0 / 1e4)

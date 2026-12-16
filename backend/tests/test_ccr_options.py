@@ -37,7 +37,7 @@ def test_cap_minus_floor_is_the_forward_swaplet_strip_today():
     key = "RATES:USD_SOFR"
     exp = 0.0
     for (ps, pe, pay, tau) in sched:
-        Ts, Te, Tp = (ps - ASOF).days / 365.25, (pe - ASOF).days / 365.25, (pay - ASOF).days / 365.25
+        Ts, Te, Tp = (ps - ASOF).days / 365, (pe - ASOF).days / 365, (pay - ASOF).days / 365
         f = (bond(p, key, 0, Ts) / bond(p, key, 0, Te) - 1.0) / tau
         exp += 10e6 * tau * float(bond(p, key, 0, Tp)[0]) * (float(f[0]) - 0.04)
     assert abs(float(v.mean()) - exp) < 1e-6 * 10e6
@@ -74,7 +74,7 @@ def test_payer_minus_receiver_equals_the_forward_swap_and_exercise_follows_money
     fwd = value_swap(pay, p, 0, fx)                                 # the underlying payer swap, forward starting, struck at K
     assert float(vp.mean()) > 0 and float(vr.mean()) > 0
     assert abs(float((vp - vr - fwd).mean())) < 2e-3 * 25e6          # put-call parity on the annuity (schedule rounding only)
-    i_exp = min(j for j in range(len(p.t)) if float(p.t[j]) >= (pay["expiry"] - ASOF).days / 365.25 - 1e-9)
+    i_exp = min(j for j in range(len(p.t)) if float(p.t[j]) >= (pay["expiry"] - ASOF).days / 365 - 1e-9)
     after = O.value_swaption(pay, p, i_exp + 3, fx, swap_at)
     itm = swap_at(pay, p, i_exp) > 0
     assert np.all(after[~itm] == 0.0) and np.all(after[itm] == swap_at(pay, p, i_exp + 3)[itm])
@@ -124,7 +124,7 @@ def test_the_vol_a_swaption_reads_says_where_it_came_from():
     on = O.swaption_vol_point(M(), "USD", 1.0, 5.0)
     assert on == {"vol_bp": 80.0, "tier": "QUOTED", "point": "1Yx5Y", "asof": "2026-11-18", "source": "USD_SWVOL_ATM nearest point"}
     # a year by the calendar is the one-year point whatever the trade date: 365 days, 366 across a 29 February, 367 or
-    # 368 after a weekend's roll; five years is 1,826 or 1,827 days; a swap of five years is 1,826 / 365.25 as the P&L asks
+    # 368 after a weekend's roll; five years is 1,826 or 1,827 days; a swap of five years is 1,826 / 365 as the P&L asks
     for days in (364, 365, 366, 367, 368):
         assert O.swaption_vol_point(M(), "USD", days / 365, 5.0)["tier"] == "QUOTED", days
     assert O.swaption_vol_point(M(), "USD", 1826 / 365, 1826 / 365.25)["tier"] == "QUOTED"
@@ -202,7 +202,7 @@ def test_a_cap_is_taken_by_the_credit_engine_and_its_discounted_value_is_a_marti
     key = "RATES:USD_SOFR"
     A = account(p, key)
     it = ns.items[0]
-    yrs = lambda d: (d - ASOF).days / 365.25
+    yrs = lambda d: (d - ASOF).days / 365
     for i in (6, 15, 24, 33, 39):
         paid = np.zeros(p.n_paths)
         for (ps, pe, pay, tau) in it["caplets"][0]["periods"]:
@@ -253,7 +253,7 @@ def test_the_models_vol_for_a_cap_is_one_number_the_tickets_pricer_would_take():
     from ccr.valuation import netted_paths
     v0 = float(netted_paths(ns, p, {"USD": 1.0}, {})[0][:, 0].mean())
     p0 = p.p0["RATES:USD_SOFR"]
-    yrs = lambda d: (d - ASOF).days / 365.25
+    yrs = lambda d: (d - ASOF).days / 365
     strip = 0.0
     for (ps, pe, pay, tau) in c["periods"]:
         F = (p0(yrs(ps)) / p0(yrs(pe)) - 1.0) / tau

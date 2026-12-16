@@ -133,7 +133,7 @@ PRODUCTS = [
      "replication": "doc", "doc": "/docs/xva.md"},
     {"id": "cva", "name": "CVA", "group": "Valuation adjustments (XVA)", "section": None,
      "default": "Counterparty CDS 85bp flat or a term curve, LGD 40%, wrong-way multiplier 1",
-     "formula": "CVA = −LGD · Σ EE(t_i) · [Q(t_{i−1}) − Q(t_i)] · ½[Q_own(t_{i−1}) + Q_own(t_i)] · P(0,t_i) · WWR, Q(t) = exp(−s·t/LGD): the counterparty's default while we have not defaulted first",
+     "formula": "CVA = −LGD · Σ EE(t_i) · [Q(t_{i−1}) − Q(t_i)] · ½[Q_own(t_{i−1}) + Q_own(t_i)] · P(0,t_i) · WWR, Q(t) = exp(−h·t) with h the hazard at which the CDS is fair (pricing/credit.py): the counterparty's default while we have not defaulted first",
      "replication": "doc", "doc": "/docs/xva.md"},
     {"id": "dva", "name": "DVA", "group": "Valuation adjustments (XVA)", "section": None,
      "default": "Own CDS 42bp, own LGD 40%",

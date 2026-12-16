@@ -184,7 +184,8 @@
    "product": "irs",
    "measure": "cva-dva",
    "reference": [
-    "test_ref_ccr.py::cva_rows: 2 rows ('the waterfall on a yearly grid vs a strip of QuantLib Jamshidian swaptions' for unilateral CVA and DVA, tol 1.5 %; inventory: CVA -0.41 to +0.04 %, DVA -0.70 to +0.47 % over four seeds of 40,000 paths); test_the_waterfalls_unilateral_cva_and_dva_match_a_strip_of_quantlib_swaptions"
+    "test_ref_ccr.py::cva_rows: 2 rows ('the waterfall on a yearly grid vs a strip of QuantLib Jamshidian swaptions' for unilateral CVA and DVA, tol 1.5 %; inventory: CVA -0.41 to +0.04 %, DVA -0.70 to +0.47 % over four seeds of 40,000 paths); test_the_waterfalls_unilateral_cva_and_dva_match_a_strip_of_quantlib_swaptions",
+    "test_ref_credit.py::test_a_flat_spread_gives_quantlibs_default_probability (0.02 %), ::test_a_curve_quoted_by_tenor_gives_quantlibs_default_probability (0.2 %): the default probabilities every product's charges read"
    ],
    "replication": [
     "workbook 'xva_rates' Waterfall sheet CVA_i/DVA_i on the path-discounted exposure; same two tests as C"
@@ -198,12 +199,13 @@
     "cva-against-a-strip-of-swaptions"
    ],
    "said": {
-    "checked": "CVA and DVA match a strip of QuantLib options within 1%.",
-    "not_checked": "One swap with flat credit spreads, each side's default taken alone."
+    "checked": "CVA and DVA match a strip of QuantLib options within 1%. The chances of default, which every product reads, match QuantLib's from the same credit spreads within 0.2%.",
+    "not_checked": "The strip is for one swap with flat credit spreads, each side's default taken alone."
    },
    "kind": "BENCHMARKED",
    "files": [
     "backend/tests/reference/test_ref_ccr.py",
+    "backend/tests/reference/test_ref_credit.py",
     "backend/tests/test_exposure_discounting.py"
    ]
   },
@@ -318,7 +320,7 @@
     "tests/test_ccr_options.py::test_the_vol_a_swaption_reads_says_where_it_came_from, ::test_vol_lookups_fall_back_and_read_the_grid, ::test_swaption_terms_from_trade_and_legs",
     "frontend product-defaults.test.js: the expiry date rule"
    ],
-   "limits": "Price is Bachelier at a typed or grid vol; the reference does not test where the vol comes from (inventory: nearest ATM grid point, no interpolation, USD synthetic surface only, other currencies use the 85 bp desk default; a smile-stored vol is used off the money). Replica rows use Rijeka's own DFs. Ticket date rule and vol lookup have no outside reference (hand-asserted). Excel workbook is bounded at 0.2 %. Inventory: exposure paths use 365.25 vs ticket 365 days (0.07 % less time).",
+   "limits": "Price is Bachelier at a typed or grid vol; the reference does not test where the vol comes from (inventory: nearest ATM grid point, no interpolation, USD synthetic surface only, other currencies use the 85 bp desk default; a smile-stored vol is used off the money). Replica rows use Rijeka's own DFs. Ticket date rule and vol lookup have no outside reference (hand-asserted). Excel workbook is bounded at 0.2 %.",
    "cards": [],
    "said": {
     "checked": "Twenty-one options at and away from the money match QuantLib to a millionth of a basis point.",
@@ -2183,6 +2185,24 @@
    ]
   },
   {
+   "id": "credit-spread-read-as-a-default-rate",
+   "figure": "CVA, USD",
+   "found": "2026-12-16",
+   "title": "The chance of default was read off a credit spread by a rule of thumb",
+   "product": "irs",
+   "measure": "cva-dva",
+   "believed": "The yearly chance of default is the credit spread divided by the loss if it happens. The rule is taught everywhere, and the engine, its workbooks and its own checks all used it, so they all agreed.",
+   "found_that": "A run beside ORE 1.8.17, which fits the credit default swap itself, did not agree. The rule forgets that the premium is counted on a 360-day year and is paid only while the name is alive. On one spread for every date that is 1% or less. On a curve that rises or falls with the tenor it was up to 12% at ten years.",
+   "changed": "The engine finds the default rate at which each quoted contract is fair, one tenor after another.",
+   "then": "The fit agrees with QuantLib's to two hundredths of a percent on one spread and to a fifth of a percent on a curve. The workbooks carry the formula in a cell.",
+   "source": "The standard contract's terms (quarterly premium, ACT/360, accrued premium paid on default), as in ISDA's standard model and QuantLib's helper",
+   "files": [
+    "backend/pricing/credit.py",
+    "backend/tests/reference/test_ref_credit.py",
+    "backend/tests/cds_by_hand.py"
+   ]
+  },
+  {
    "id": "cap-option-time",
    "figure": "Premium, USD",
    "found": "2026-12-15",
@@ -2224,6 +2244,25 @@
    "files": [
     "backend/pricing/fx_xva.py",
     "backend/tests/reference/test_ref_fxo_styles_risk.py"
+   ]
+  },
+  {
+   "id": "a-year-of-365-and-a-quarter-days",
+   "figure": "Value, USD",
+   "found": "2026-12-16",
+   "title": "The simulation's year was a quarter of a day too long",
+   "product": "swaption",
+   "measure": "exposure",
+   "believed": "The ticket counts an option's time in years of 365 days and the simulation in years of 365.25. The difference was known, stated in the methodology and called too small to matter.",
+   "found_that": "It is 0.07% of time, and it counts twice in a swaption: less time for the option and a shorter swap behind it. Beside QuantLib and ORE every swaption on the paths stood about a tenth of a percent low, always on the same side.",
+   "changed": "The simulation counts 365 days to the year, as the ticket does and as volatilities are quoted.",
+   "then": "A swaption's value on the paths is QuantLib's to the last digit printed, on the same curve and model.",
+   "source": "The day count the volatility is quoted on, ACT/365 Fixed",
+   "files": [
+    "backend/ccr/simulate.py",
+    "backend/ccr/options.py",
+    "backend/ccr/valuation.py",
+    "backend/tests/reference/test_ref_ccr.py"
    ]
   }
  ],
@@ -3303,28 +3342,28 @@
     {
      "case": "6Y receive-fixed swap at par, unilateral CVA, discounted on each path",
      "metric": "the waterfall on a yearly grid vs a strip of QuantLib Jamshidian swaptions",
-     "ours": -6772.19,
-     "against": -6769.07,
-     "difference": 0.0461543,
+     "ours": -6840.72,
+     "against": -6830.82,
+     "difference": 0.144861,
      "unit": "% of the QuantLib figure",
      "tolerance": 1.1,
      "kind": "replica",
      "passed": true,
-     "note": "16 batches of 10,000 paths; the standard error is 0.37% of the QuantLib figure, so the difference is 0.1 standard errors",
-     "standard_error": 24.8993
+     "note": "16 batches of 10,000 paths; the standard error is 0.37% of the QuantLib figure, so the difference is 0.4 standard errors",
+     "standard_error": 25.151
     },
     {
      "case": "6Y receive-fixed swap at par, unilateral DVA, discounted on each path",
      "metric": "the waterfall on a yearly grid vs a strip of QuantLib Jamshidian swaptions",
-     "ours": 3601.97,
-     "against": 3616.65,
-     "difference": -0.40587,
+     "ours": 3638.88,
+     "against": 3650.27,
+     "difference": -0.31183,
      "unit": "% of the QuantLib figure",
      "tolerance": 1.1,
      "kind": "replica",
      "passed": true,
-     "note": "16 batches of 10,000 paths; the standard error is 0.35% of the QuantLib figure, so the difference is 1.2 standard errors",
-     "standard_error": 12.5271
+     "note": "16 batches of 10,000 paths; the standard error is 0.35% of the QuantLib figure, so the difference is 0.9 standard errors",
+     "standard_error": 12.655
     }
    ]
   },
@@ -3501,6 +3540,32 @@
     "change_pct": 28.8
    }
   ],
+  "credit-spread-read-as-a-default-rate": [
+   {
+    "case": "1,000,000 owed for 5 years, 100 bp at every tenor",
+    "was": 43999,
+    "is": 44399,
+    "change_pct": 0.91
+   },
+   {
+    "case": "1,000,000 owed for 5 years, the spreads a new ticket opens on",
+    "was": 39910,
+    "is": 40654,
+    "change_pct": 1.86
+   },
+   {
+    "case": "1,000,000 owed for 10 years, the spreads a new ticket opens on",
+    "was": 80225,
+    "is": 82841,
+    "change_pct": 3.26
+   },
+   {
+    "case": "1,000,000 owed for 10 years, 84 bp at one year rising to 300 bp at ten",
+    "was": 192122,
+    "is": 214135,
+    "change_pct": 11.46
+   }
+  ],
   "cap-option-time": [
    {
     "case": "2Y cap, strike 3.60%, on 10,000,000",
@@ -3545,6 +3610,26 @@
     "was": 828000.0,
     "is": 371000.0,
     "change_pct": -55.0
+   }
+  ],
+  "a-year-of-365-and-a-quarter-days": [
+   {
+    "case": "1Y into 5Y payer at the money, on 10,000,000",
+    "was": 139953,
+    "is": 140089,
+    "change_pct": 0.1
+   },
+   {
+    "case": "2Y into 5Y payer at the money, on 10,000,000",
+    "was": 188241,
+    "is": 188422,
+    "change_pct": 0.1
+   },
+   {
+    "case": "3Y into 10Y payer at the money, on 10,000,000",
+    "was": 372909,
+    "is": 373247,
+    "change_pct": 0.09
    }
   ]
  }

@@ -1,7 +1,7 @@
 # Changelog
 
 By date, newest first. The API reports its version and commit on `GET /api/ops/health`; the
-methodology document carries its own version (v1.54). Commits on `main` are the detail.
+methodology document carries its own version (v1.55). Commits on `main` are the detail.
 
 ## Not yet released
 
@@ -14,9 +14,25 @@ methodology document carries its own version (v1.54). Commits on `main` are the 
   measurement, where each tolerance comes from, and what the card does not show.
 - **Open to everyone.** No account, and no API for its content: the page reads one file built from the code and
   committed with it. It is linked from the methodology. On a phone nothing is pushed sideways.
-- **What the work found** is at the top of the page, three faults in the engine with their figures as they were and as
-  they are: the Bermudan, the cap's option time and the one-touch's margin (all below).
+- **What the work found** is at the top of the page, five faults in the engine with their figures as they were and as
+  they are: the Bermudan, the cap's option time and the one-touch's margin and the two readings a comparison with ORE showed up (all below).
 - Journeys: `e2e/evidence.spec.js`, signed in and as a visitor with no account at a phone's width.
+
+**Two readings corrected after a comparison with ORE 1.8.17: every CVA and DVA changes.** No ticket's price, sensitivity
+or P&L does.
+
+- **Default probabilities are fitted to the CDS contract** (`pricing/credit.py`). The engine read a spread as a yearly
+  chance of default by dividing it by the loss given default. That leaves out that the premium accrues on a 360-day
+  year and, on a curve, that each tenor's quote is an average over its life. CVA and DVA are 0.5 to 1.4 % larger on one
+  spread for every tenor; on the spreads a new ticket opens with, CVA is 1.9 % larger at five years and 3.3 % at ten.
+  The fit is QuantLib's to 0.02 % of the default probability on flat spreads and 0.2 % on curves. Funding moves by less
+  than 0.1 %, through the chance that both parties are alive.
+- **The exposure paths' year is 365 days**, the ticket's, where it was 365.25. An option on the paths had 0.07 % less
+  time than on its ticket, and a swaption was worth 0.1 % less there. Its value on the paths is now QuantLib's, on the
+  same curve and model, to the last digit printed. Exposure, capital and the margin estimate move by a few hundredths
+  of a per cent.
+- **The workbooks carry both**: each party's default rate is a cell on the Waterfall sheet with its formula.
+- The worked CVA in the methodology reader and the explanations on the XVA tab say the same. Methodology v1.55.
 
 **A Bermudan swaption is a Bermudan: every Bermudan's price, risk and XVA change.**
 

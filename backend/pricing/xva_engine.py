@@ -38,6 +38,7 @@ from typing import List, Optional
 
 import numpy as np
 
+from pricing.credit import survival
 from pricing.csa import CSA
 
 
@@ -86,10 +87,8 @@ def interp_spread(curve: Optional[list], flat_bp: float, t: float) -> float:
 def step_spread(curve: Optional[list], flat_bp: float, t0: float, t1: float) -> float:
     """The spread that applies over the step (t0, t1] of a curve quoted by tenor, as a decimal.
 
-    A spread quoted for a tenor covers the whole of (0, t): it is a term spread, as the credit triangle reads a CDS
-    curve (survival to t is exp(-s(t)/LGD * t)). The rate that applies over one step is then the forward between its
-    two dates, [s(t1)*t1 - s(t0)*t0] / (t1 - t0). The funding curve is read the same way as the credit curve, so the
-    two can be compared step by step. A flat spread is itself; a step whose forward would be negative (a steeply
+    A funding spread quoted for a tenor covers the whole of (0, t). The rate that applies over one step is then the
+    forward between its two dates, [s(t1)*t1 - s(t0)*t0] / (t1 - t0). A flat spread is itself; a step whose forward would be negative (a steeply
     inverted curve) is charged nothing."""
     if not curve:
         return flat_bp / 10000.0
@@ -489,6 +488,12 @@ def run_waterfall(
     s_post       = float(getattr(csa, "vm_post_carry_bp", 0.0) or 0.0) / 10000.0     # the VM we post earns this over OIS
     s_recv       = float(getattr(csa, "vm_recv_carry_bp", 0.0) or 0.0) / 10000.0     # the VM we hold earns this over the OIS we rebate
 
+    # survival of each party to each grid date, fitted to its CDS quotes; discounting the contract at the run's own zero rate
+    ends = [(k + 1) * DT for k in range(T)]
+    zero = -math.log(float(p0_grid[T])) / ends[-1] if float(p0_grid[T]) > 0 else 0.0
+    surv_cp = survival(ends, params.cp_cds_bp, params.cp_cds_curve, lgd, zero)
+    surv_ow = survival(ends, params.own_cds_bp, params.own_cds_curve, own_lgd, zero)
+
     cva = dva = fca = fba = kva = mva = colva = 0.0
     # wrong-way risk: default probability per step on each path, the credit curves repriced on average
     b_cp = float((wrong_way or {}).get("beta_cp") or 0.0)
@@ -502,7 +507,7 @@ def run_waterfall(
             raise ValueError(f"wrong_way x is {x_w.shape}, the paths are {paths.shape}")
 
         def _mkt(curve, flat, l):
-            return [math.exp(-(interp_spread(curve, flat, (k + 1) * DT) / l) * (k + 1) * DT) if l > 0 else 0.0 for k in range(T)]
+            return survival(ends, flat, curve, l, zero)
         if b_cp != 0.0:
             s_cp_path = path_survival(x_w, b_cp, _mkt(params.cp_cds_curve, params.cp_cds_bp, lgd), DT)
             dpd_cp = s_cp_path[:, :-1] - s_cp_path[:, 1:]
@@ -515,8 +520,6 @@ def run_waterfall(
     for i in range(T):
         t    = (i + 1) * DT
         disc = p0_grid[i + 1]
-        cp_s = interp_spread(params.cp_cds_curve,  params.cp_cds_bp,  t)
-        ow_s = interp_spread(params.own_cds_curve, params.own_cds_bp, t)
         # the funding spread over this step: the forward of a curve quoted by tenor (step_spread), a flat spread as it is
         ftp_t = step_spread(params.ftp_curve, params.ftp_bp, t - DT, t) if params.ftp_curve else ftp_flat
         # The funding benefit and DVA are not two benefits. On what we owe, DVA already credits us with our own credit
@@ -528,18 +531,15 @@ def run_waterfall(
         # Strategies, Funding Costs", Risk. Until 0.49.0 the benefit was a fixed 55 % of the funding spread, whatever
         # the desk's own spread was.) The cost is not netted: on what we are owed the credit is the counterparty's (CVA).
 
-        # Credit triangle: hazard = spread / LGD. Survival never rises: where a curve would have it rise (a steeply
-        # inverted curve) it is held where it stood, as path_survival holds it, so that step defaults nobody and the
-        # default probabilities of all the steps sum to one less the lowest survival, never more.
-        nqcp = min(math.exp(-(cp_s / lgd)     * t) if lgd     > 0 else 0.0, qcp)
-        nqow = min(math.exp(-(ow_s / own_lgd) * t) if own_lgd > 0 else 0.0, qow)
+        # Survival is fitted to the CDS contract itself (pricing/credit.py). Where a quote would have it rise (a steeply
+        # inverted curve) it is held where it stood, so that step defaults nobody and the default probabilities of all
+        # the steps sum to one less the lowest survival, never more.
+        nqcp, nqow = min(surv_cp[i], qcp), min(surv_ow[i], qow)
         dq_cp, dq_ow = qcp - nqcp, qow - nqow
-        # Our own credit spread over this step, as DVA charges it: own LGD x the step's hazard, which on a curve
-        # quoted by tenor is the forward spread and on a flat one the spread itself. The basis is the funding spread
-        # of the same step less that, so what DVA credits and what FBA credits add to the funding spread, step by step.
-        # (a flat spread is taken as it is: read back through a logarithm it would differ in the last digits, and a
-        # desk that funds exactly at its credit spread would show a benefit of a millionth of a cent)
-        own_t = own_lgd * (-math.log(nqow / qow)) / DT if (params.own_cds_curve and qow > 0 and nqow > 0) else ow_s
+        # The basis is the difference of two quotes read alike: the funding spread of the step less our own credit spread
+        # of the step, each the forward of its curve. DVA charges the same own spread through the CDS contract (premiums on
+        # ACT/360), about 1 % more of it a year, so the two together credit the funding spread once to within that.
+        own_t = step_spread(params.own_cds_curve, params.own_cds_bp, t - DT, t)
         basis_t = max(ftp_t - own_t, 0.0)
         # Funding is paid and earned only while the trade is alive: neither party has defaulted. The step is weighted
         # by the chance both survive it, read at its middle, on the curves as the market has them (default independent

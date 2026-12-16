@@ -36,7 +36,7 @@ CAPS = ("IR_CAP", "IR_FLOOR", "IR_COLLAR", "INTEREST_RATE_CAP", "INTEREST_RATE_F
 
 
 def _years(asof: date, d: date) -> float:
-    return (d - asof).days / 365.25
+    return (d - asof).days / 365.0
 
 
 def bachelier(F: np.ndarray, K: float, T: float, sigma: float, call: bool) -> np.ndarray:

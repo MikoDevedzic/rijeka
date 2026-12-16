@@ -151,7 +151,8 @@
    "product": "irs",
    "measure": "cva-dva",
    "reference": [
-    "test_ref_ccr.py::cva_rows: 2 rows ('the waterfall on a yearly grid vs a strip of QuantLib Jamshidian swaptions' for unilateral CVA and DVA, tol 1.5 %; inventory: CVA -0.41 to +0.04 %, DVA -0.70 to +0.47 % over four seeds of 40,000 paths); test_the_waterfalls_unilateral_cva_and_dva_match_a_strip_of_quantlib_swaptions"
+    "test_ref_ccr.py::cva_rows: 2 rows ('the waterfall on a yearly grid vs a strip of QuantLib Jamshidian swaptions' for unilateral CVA and DVA, tol 1.5 %; inventory: CVA -0.41 to +0.04 %, DVA -0.70 to +0.47 % over four seeds of 40,000 paths); test_the_waterfalls_unilateral_cva_and_dva_match_a_strip_of_quantlib_swaptions",
+    "test_ref_credit.py::test_a_flat_spread_gives_quantlibs_default_probability (0.02 %), ::test_a_curve_quoted_by_tenor_gives_quantlibs_default_probability (0.2 %): the default probabilities every product's charges read"
    ],
    "replication": [
     "workbook 'xva_rates' Waterfall sheet CVA_i/DVA_i on the path-discounted exposure; same two tests as C"
@@ -165,8 +166,8 @@
     "cva-against-a-strip-of-swaptions"
    ],
    "said": {
-    "checked": "CVA and DVA match a strip of QuantLib options within 1%.",
-    "not_checked": "One swap with flat credit spreads, each side's default taken alone."
+    "checked": "CVA and DVA match a strip of QuantLib options within 1%. The chances of default, which every product reads, match QuantLib's from the same credit spreads within 0.2%.",
+    "not_checked": "The strip is for one swap with flat credit spreads, each side's default taken alone."
    }
   },
   {
@@ -257,7 +258,7 @@
     "tests/test_ccr_options.py::test_the_vol_a_swaption_reads_says_where_it_came_from, ::test_vol_lookups_fall_back_and_read_the_grid, ::test_swaption_terms_from_trade_and_legs",
     "frontend product-defaults.test.js: the expiry date rule"
    ],
-   "limits": "Price is Bachelier at a typed or grid vol; the reference does not test where the vol comes from (inventory: nearest ATM grid point, no interpolation, USD synthetic surface only, other currencies use the 85 bp desk default; a smile-stored vol is used off the money). Replica rows use Rijeka's own DFs. Ticket date rule and vol lookup have no outside reference (hand-asserted). Excel workbook is bounded at 0.2 %. Inventory: exposure paths use 365.25 vs ticket 365 days (0.07 % less time).",
+   "limits": "Price is Bachelier at a typed or grid vol; the reference does not test where the vol comes from (inventory: nearest ATM grid point, no interpolation, USD synthetic surface only, other currencies use the 85 bp desk default; a smile-stored vol is used off the money). Replica rows use Rijeka's own DFs. Ticket date rule and vol lookup have no outside reference (hand-asserted). Excel workbook is bounded at 0.2 %.",
    "cards": [],
    "said": {
     "checked": "Twenty-one options at and away from the money match QuantLib to a millionth of a basis point.",

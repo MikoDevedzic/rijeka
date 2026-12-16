@@ -5,10 +5,11 @@ weeks and was not right. The words are written by hand; the figures come from ru
 it is and as it was, and are committed with the page (scripts/build_evidence.py)."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 FOUND = date(2026, 12, 15)
 CHECKED_ALL = date(2026, 12, 16)
+OPENS_ON = ((1.0, 72.0), (2.0, 78.0), (3.0, 83.0), (5.0, 91.0), (7.0, 97.0), (10.0, 105.0))      # a new ticket's counterparty spreads (xva-shared.js)
 
 BERMUDAN = {
     "id": "bermudan-was-its-european",
@@ -143,7 +144,106 @@ def _measure_one_touch() -> list[dict]:
     return rows
 
 
-FINDINGS = [(BERMUDAN, _measure_bermudan), (CAP_OPTION_TIME, _measure_cap_option_time), (ONE_TOUCH, _measure_one_touch)]
+DEFAULT_RATE = {
+    "id": "credit-spread-read-as-a-default-rate",
+    "figure": "CVA, USD",
+    "found": CHECKED_ALL.isoformat(),
+    "title": "The chance of default was read off a credit spread by a rule of thumb",
+    "product": "irs",
+    "measure": "cva-dva",
+    "believed": "The yearly chance of default is the credit spread divided by the loss if it happens. The rule is taught everywhere, and the engine, "
+                "its workbooks and its own checks all used it, so they all agreed.",
+    "found_that": "A run beside ORE 1.8.17, which fits the credit default swap itself, did not agree. The rule forgets that the premium is "
+                  "counted on a 360-day year and is paid only while the name is alive. On one spread for every date that is 1% or less. "
+                  "On a curve that rises or falls with the tenor it was up to 12% at ten years.",
+    "changed": "The engine finds the default rate at which each quoted contract is fair, one tenor after another.",
+    "then": "The fit agrees with QuantLib's to two hundredths of a percent on one spread and to a fifth of a percent on a curve. The "
+            "workbooks carry the formula in a cell.",
+    "source": "The standard contract's terms (quarterly premium, ACT/360, accrued premium paid on default), as in ISDA's standard model and QuantLib's helper",
+    "files": ["backend/pricing/credit.py", "backend/tests/reference/test_ref_credit.py", "backend/tests/cds_by_hand.py"],
+}
+
+YEAR = {
+    "id": "a-year-of-365-and-a-quarter-days",
+    "figure": "Value, USD",
+    "found": CHECKED_ALL.isoformat(),
+    "title": "The simulation's year was a quarter of a day too long",
+    "product": "swaption",
+    "measure": "exposure",
+    "believed": "The ticket counts an option's time in years of 365 days and the simulation in years of 365.25. The difference was known, "
+                "stated in the methodology and called too small to matter.",
+    "found_that": "It is 0.07% of time, and it counts twice in a swaption: less time for the option and a shorter swap behind it. Beside "
+                  "QuantLib and ORE every swaption on the paths stood about a tenth of a percent low, always on the same side.",
+    "changed": "The simulation counts 365 days to the year, as the ticket does and as volatilities are quoted.",
+    "then": "A swaption's value on the paths is QuantLib's to the last digit printed, on the same curve and model.",
+    "source": "The day count the volatility is quoted on, ACT/365 Fixed",
+    "files": ["backend/ccr/simulate.py", "backend/ccr/options.py", "backend/ccr/valuation.py", "backend/tests/reference/test_ref_ccr.py"],
+}
+
+
+def _measure_default_rate() -> list[dict]:
+    """The CVA on 1,000,000 owed on every date, monthly, with the survival as it was read and as it is fitted: one
+    spread, the curve a new ticket opens on, and a steep one."""
+    import math
+
+    import numpy as np
+
+    import pricing.xva_engine as xe
+    from pricing.csa import CSA
+    now = xe.survival
+
+    def was(times, flat_bp, curve, lgd, rate):
+        return [math.exp(-xe.interp_spread(curve, flat_bp, t) / lgd * t) for t in times]
+    opens = [{"t": t, "spread_bp": s} for t, s in OPENS_ON]
+    steep = [{"t": t, "spread_bp": 60.0 + 24.0 * t} for t in (1.0, 2.0, 3.0, 5.0, 7.0, 10.0)]
+    rows = []
+    try:
+        for said, years, curve in (("5 years, 100 bp at every tenor", 5, None), ("5 years, the spreads a new ticket opens on", 5, opens),
+                                   ("10 years, the spreads a new ticket opens on", 10, opens), ("10 years, 84 bp at one year rising to 300 bp at ten", 10, steep)):
+            n = 12 * years
+            par = xe.WaterfallParams(notional=1e7, maturity_y=float(years), dt=1 / 12, theta=0.035, cp_cds_bp=100.0, cp_cds_curve=curve, lgd=0.6)
+            value = {}
+            for k, fn in (("was", was), ("is", now)):
+                xe.survival = fn
+                wf = xe.run_waterfall(np.full((2, n), 1e6), 1e6, [math.exp(-0.035 * i / 12) for i in range(n + 2)], par, CSA.uncollateralised())
+                value[k] = -wf.cva_unilateral
+            rows.append({"case": f"1,000,000 owed for {said}", "was": round(value["was"]), "is": round(value["is"]),
+                         "change_pct": round(100 * (value["is"] / value["was"] - 1), 2)})
+    finally:
+        xe.survival = now
+    return rows
+
+
+def _measure_year() -> list[dict]:
+    """Three payer swaptions at the money, priced by the paths' own model on a year of 365.25 days and of 365."""
+    from types import SimpleNamespace
+
+    import ccr.options as O
+    from ccr.simulate import add_months
+    from tests.reference.refmarket import VAL, rijeka_curve
+    from tests.reference.test_ref_ccr import A, KEY, SIGMA, _underlying
+    curve, now, rows = rijeka_curve(), O._years, []
+    try:
+        for months, years in ((12, 5), (24, 5), (36, 10)):
+            expiry, value, strike = add_months(VAL, months), {}, 0.0
+            for k, year in (("is", 365.0), ("was", 365.25)):
+                O._years = lambda asof, d, year=year: (d - asof).days / year
+                p0 = lambda t, year=year: float(curve.df(VAL + timedelta(days=round(t * year)))) if t > 0 else 1.0      # noqa: E731
+                paths = SimpleNamespace(grid=[VAL], p0={KEY: p0}, calib=SimpleNamespace(factors={KEY: SimpleNamespace(a=A, sigma=SIGMA)}))
+                und, _ = _underlying(expiry, years, 0.0, True)
+                item = lambda K: {"expiry": expiry, "fixed_sched": und["legs"][0][1], "start": expiry, "K": K, "is_payer": True, "ccy": "USD"}      # noqa: B023,E731
+                if k == "is":
+                    strike = O.hw_price(item(0.0), paths)["F0"]
+                value[k] = O.hw_price(item(strike), paths)["npv"] * 10_000_000
+            rows.append({"case": f"{months // 12}Y into {years}Y payer at the money, on 10,000,000", "was": round(value["was"]), "is": round(value["is"]),
+                         "change_pct": round(100 * (value["is"] / value["was"] - 1), 2)})
+    finally:
+        O._years = now
+    return rows
+
+
+FINDINGS = [(BERMUDAN, _measure_bermudan), (DEFAULT_RATE, _measure_default_rate), (CAP_OPTION_TIME, _measure_cap_option_time),
+            (ONE_TOUCH, _measure_one_touch), (YEAR, _measure_year)]
 
 
 def definitions() -> list[dict]:

@@ -10,6 +10,7 @@ from ccr.simulate import account, deflator, simulate
 from pricing.csa import CSA
 from pricing.curve import Curve
 from pricing.xva_engine import WaterfallParams, run_waterfall
+from tests.cds_by_hand import hazard
 
 from datetime import date
 
@@ -65,7 +66,7 @@ def test_the_unilateral_charges_by_hand():
     rng = np.random.default_rng(8)
     w = np.exp(0.15 * rng.standard_normal(paths.shape) - 0.5 * 0.15 ** 2 - 2e-6 * paths)     # tied to the value: a weight that matters
     wf = run_waterfall(paths, 0.0, P0, _params(), CSA.uncollateralised(), deflator=w)
-    q = lambda bp, k: math.exp(-(bp / 1e4 / 0.6) * k * DT)
+    q = lambda bp, k: math.exp(-hazard(bp, 0.6, P0[T], T * DT) * k * DT)
     cva = -sum(0.6 * float(np.mean(np.maximum(paths[:, i], 0.0) * w[:, i])) * (q(150.0, i) - q(150.0, i + 1)) * P0[i + 1] for i in range(T))
     dva = sum(0.6 * float(np.mean(np.maximum(-paths[:, i], 0.0) * w[:, i])) * (q(80.0, i) - q(80.0, i + 1)) * P0[i + 1] for i in range(T))
     assert wf.cva_unilateral == pytest.approx(cva, rel=1e-10)
@@ -82,7 +83,7 @@ def test_an_averaged_step_weights_each_end_at_its_own_date():
     paths = _values(seed=6)
     w = np.exp(-3e-6 * paths)
     wf = run_waterfall(paths, 0.0, P0, _params(), CSA.uncollateralised(), deflator=w, average_exposure=True)
-    q = lambda bp, k: math.exp(-(bp / 1e4 / 0.6) * k * DT)
+    q = lambda bp, k: math.exp(-hazard(bp, 0.6, P0[T], T * DT) * k * DT)
     pos = np.maximum(paths, 0.0)
     start = np.column_stack((np.zeros(len(paths)), pos[:, :-1] * w[:, :-1]))
     cva = -sum(0.6 * float(np.mean(0.5 * (start[:, i] + pos[:, i] * w[:, i]))) * (q(150.0, i) - q(150.0, i + 1)) * P0[i + 1] for i in range(T))

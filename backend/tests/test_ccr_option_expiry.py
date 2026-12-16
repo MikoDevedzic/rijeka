@@ -30,7 +30,7 @@ def paths(n=40000, months=3, sigma=SIG, seed=11, rq=RQ, rb=RB, pillars=None, rat
 
 
 def years(d):
-    return (d - VAL).days / 365.25
+    return (d - VAL).days / 365
 
 
 def call(p, i, before, after, K=1.167, **kw):
@@ -55,7 +55,7 @@ def test_the_level_inside_a_step_has_the_paths_own_law():
     assert ln.var() == pytest.approx(SIG ** 2 * T, rel=4 * math.sqrt(2 / n))                    # the variance to that date
     assert s.mean() == pytest.approx(S0 * math.exp((RQ - RB) * T), rel=4 * SIG * math.sqrt(T / n))   # the forward to it
     after = np.log(p.s[SKEY][:, 2] / s)                                                         # what is left of the step
-    assert after.var() == pytest.approx(SIG ** 2 * 9 / 365.25, rel=4 * math.sqrt(2 / n))
+    assert after.var() == pytest.approx(SIG ** 2 * 9 / 365, rel=4 * math.sqrt(2 / n))
     assert abs(np.corrcoef(ln, after)[0, 1]) < 4 / math.sqrt(n)                                 # increments independent
     before = np.log(s / p.s[SKEY][:, 1])
     assert abs(np.corrcoef(before, after)[0, 1]) < 4 / math.sqrt(n)
@@ -68,7 +68,7 @@ def test_two_dates_in_one_step_are_two_points_of_one_path_in_any_order():
     b2, b1 = spot_between(q, SKEY, T2), spot_between(q, SKEY, T1)                               # asked the other way round
     assert np.array_equal(a1, b1) and np.array_equal(a2, b2)
     move = np.log(a2 / a1)
-    assert move.var() == pytest.approx(SIG ** 2 * 9 / 365.25, rel=4 * math.sqrt(2 / p.n_paths))
+    assert move.var() == pytest.approx(SIG ** 2 * 9 / 365, rel=4 * math.sqrt(2 / p.n_paths))
     assert sorted(k[1:] for k in p.inside) == [(2, (p.grid[2] - p.grid[1]).days - 12), (2, (p.grid[2] - p.grid[1]).days - 3)]   # the two levels, no more
 
 
@@ -81,7 +81,7 @@ def test_a_factor_with_a_surface_diffuses_inside_a_step_at_that_steps_vol():
     D = (p.grid[2] - p.grid[1]).days
     T = years(p.grid[1] + timedelta(days=D // 2))
     inside = np.log(spot_between(p, SKEY, T) / p.s[SKEY][:, 1])
-    assert inside.var() == pytest.approx(step_vol(p, SKEY, 2) ** 2 * (D // 2) / 365.25, rel=4 * math.sqrt(2 / p.n_paths))
+    assert inside.var() == pytest.approx(step_vol(p, SKEY, 2) ** 2 * (D // 2) / 365, rel=4 * math.sqrt(2 / p.n_paths))
 
 
 @pytest.mark.parametrize("pair,months,before,after,sigma,spot,K", [
@@ -224,5 +224,5 @@ def test_historical_sampling_draws_the_level_at_the_factors_vol():
     D = (p.grid[1] - p.grid[0]).days
     rho = (D - 10) / D
     month = np.log(p.s[SKEY][:, 1] / S0).var()                 # the observed block's own spread over the step
-    want = rho ** 2 * month + SIG ** 2 * (D / 365.25) * rho * (1 - rho)
+    want = rho ** 2 * month + SIG ** 2 * (D / 365) * rho * (1 - rho)
     assert np.log(s / S0).var() == pytest.approx(want, rel=0.05)   # the straight line to the block's end, and the bridge

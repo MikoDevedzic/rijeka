@@ -41,6 +41,7 @@ from ccr.valuation import leg_schedule, value_swap
 from pricing.csa import CSA
 from pricing.xva_engine import WaterfallParams, run_waterfall
 from tests.reference.refmarket import VAL, Row, assert_rows, null_index, qd, replica_handle, rijeka_curve, set_eval
+from tests.cds_by_hand import hazard
 
 KEY = "RATES:USD_SOFR"
 A, SIGMA = 0.03, 0.0085
@@ -124,8 +125,8 @@ def swaption_rows(p=None) -> list[Row]:
                     v0 = float(value_swaption(item, p, 0, FX, None)[0])
                     rows.append(Row("CCR paths", case, "value today (Bachelier at the HW implied vol) vs QuantLib Jamshidian", v0, sw.NPV(),
                                     "bp of notional", 0.5, scale=1e4 / N,
-                                    cause="the paths read P(0,t) from the dated curve at one-day granularity (ccr/simulate.df_fn) and "
-                                          "measure dates in 365.25-day years; QuantLib uses the exact dates"))
+                                    cause="the paths read P(0,t) from the dated curve at one-day granularity (ccr/simulate.df_fn); "
+                                          "QuantLib uses the exact dates"))
                     rows.append(Row("CCR paths", case, "HW implied vol vs the market vol it replaces", item["hw_vol_bp"], item["vol"] * 1e4,
                                     "bp", 40.0, kind="convention", cause="the calibrated (a, σ) against the ATM quote; the gap that used to "
                                                                         "step expected exposure at expiry, now a reported fact"))
@@ -141,7 +142,7 @@ def caplet_rows(p=None) -> list[Row]:
     h = replica_handle(rijeka_curve())
     model = ql.HullWhite(h, A, SIGMA)
     B = lambda u, T: (1.0 - math.exp(-A * (T - u))) / A
-    yrs = lambda d: (d - VAL).days / 365.25
+    yrs = lambda d: (d - VAL).days / 365
     rows = []
     for m_fix, K, kind in ((12, 0.035, "CAP"), (12, 0.040, "CAP"), (36, 0.038, "CAP"), (24, 0.036, "FLOOR")):
         ps, pe = add_months(VAL, m_fix), add_months(VAL, m_fix + 3)
@@ -244,7 +245,8 @@ def cva_rows(p=None, on_path: bool = True) -> list[Row]:
     lgd, cp_bp, own_bp = 0.6, 120.0, 60.0
     P = WaterfallParams(notional=N, maturity_y=float(years_), dt=1.0, theta=0.04, lgd=lgd, own_lgd=lgd, cp_cds_bp=cp_bp, own_cds_bp=own_bp)
     wf = run_waterfall(V, 0.0, p0, P, CSA.uncollateralised(), deflator=w)
-    q = lambda bp, k: math.exp(-(bp / 1e4 / lgd) * k)
+    haz = {bp: hazard(bp, lgd, p0[len(idx)], float(len(idx))) for bp in (cp_bp, own_bp)}        # the CDS, fitted
+    q = lambda bp, k: math.exp(-haz[bp] * k)
     cva = dva = 0.0
     for k in range(1, years_):
         when = date(VAL.year + k, VAL.month, VAL.day)

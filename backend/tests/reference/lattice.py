@@ -10,11 +10,14 @@ import math
 
 import numpy as np
 
+from tests.cds_by_hand import hazard
+
 
 class Lattice:
-    def __init__(self, a: float, sigma: float, p0, years: int, per_year: int = 48):
+    def __init__(self, a: float, sigma: float, p0, years: int, per_year: int = 48, year: float = 1.0):
+        """`year`: how long one of the lattice's years is on the clock `p0` is read on (365.25/365 on an ACT/365 clock)."""
         self.a, self.sigma = a, sigma
-        self.n, self.dt, self.per_year = years * per_year, 1.0 / per_year, per_year
+        self.n, self.dt, self.per_year = years * per_year, year / per_year, per_year
         dx = sigma * math.sqrt(3 * self.dt)
         J = min(int(math.ceil(0.184 / (a * self.dt))), self.n)
         self.J, j = J, np.arange(-J, J + 1)
@@ -116,11 +119,11 @@ class Lattice:
         return -float(move[order][np.searchsorted(sums, 0.01)]), float(move[order][np.searchsorted(sums, 0.99)])
 
 
-def charges(epe, ene, dt: float, *, cp: float, own: float, ftp: float, lgd: float = 0.6, own_lgd: float = 0.6) -> dict:
+def charges(epe, ene, dt: float, *, cp: float, own: float, ftp: float, lgd: float = 0.6, own_lgd: float = 0.6, rate: float = 0.0) -> dict:
     """CVA, DVA, FCA and FBA from DISCOUNTED expected exposures at the end of each step, flat spreads (decimals):
     each default probability times the other party's survival at the step's middle; funding while both are alive."""
     t = np.arange(len(epe) + 1) * dt
-    qc, qo = np.exp(-cp / lgd * t), np.exp(-own / own_lgd * t)
+    qc, qo = np.exp(-hazard(cp * 1e4, lgd, rate=rate) * t), np.exp(-hazard(own * 1e4, own_lgd, rate=rate) * t)
     epe, ene = np.asarray(epe), -np.asarray(ene)
     alive = (qc[:-1] * qo[:-1] + qc[1:] * qo[1:]) / 2
     return {"cva": -lgd * float(np.sum(epe * -np.diff(qc) * (qo[:-1] + qo[1:]) / 2)), "dva": own_lgd * float(np.sum(ene * -np.diff(qo) * (qc[:-1] + qc[1:]) / 2)),

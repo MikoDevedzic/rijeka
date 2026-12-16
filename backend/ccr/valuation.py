@@ -30,7 +30,7 @@ FX_OPTIONS = ("FX_OPTION", "CRYPTO_OPTION")      # one model: the digital asset'
 
 
 def years(asof: date, d: date) -> float:
-    return (d - asof).days / 365.25
+    return (d - asof).days / 365.0
 
 
 def leg_schedule(leg: dict, asof: date):

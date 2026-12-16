@@ -48,7 +48,7 @@ def df_fn(curve, asof: date) -> Callable[[float], float]:
         if t <= 0:
             return 1.0
         import datetime as _dt
-        d = asof + _dt.timedelta(days=int(round(t * 365.25)))
+        d = asof + _dt.timedelta(days=int(round(t * 365.0)))
         try:
             return float(curve.df(d))
         except Exception:
@@ -61,10 +61,11 @@ def simulate(calib: Calibration, curves: dict[str, object], spots: dict[str, flo
     """curves: RATES factor key -> Curve; spots: SPOT key -> S_0; spot_rates: SPOT key -> (r_quote, r_base) continuous."""
     T = max(1, months)
     grid = [asof] + [add_months(asof, k) for k in range(1, T + 1)]
-    # Grid times on the clock every trade date uses (days / 365.25, ccr.valuation.years), so a fixing or
-    # an expiry that falls on a grid date is at that grid point. Exact twelfths put a date one grid
-    # point early (365/365.25 < 1) until 2026-11; each step uses its own length below.
-    t = np.array([(g - asof).days / 365.25 for g in grid])
+    # Grid times on the clock every trade date uses (days / 365, ccr.valuation.years, the year a volatility is
+    # quoted on and the tickets price on), so a fixing or an expiry that falls on a grid date is at that grid point; each
+    # step uses its own length below. The year was 365.25 days until 16 December 2026, which put an option on the paths 0.07 %
+    # nearer and the swap it delivers 0.07 % shorter: a swaption's value 0.10 % low against QuantLib's and ORE's.
+    t = np.array([(g - asof).days / 365.0 for g in grid])
     dts = np.diff(t)
     rng = np.random.default_rng(seed)
     order = calib.order
@@ -94,7 +95,7 @@ def simulate(calib: Calibration, curves: dict[str, object], spots: dict[str, flo
                 xs[:, i] = xs[:, i - 1] * math.exp(-a * dt) + shock
             pf = df_fn(curves[key], asof); p0[key] = pf
             # instantaneous forward and the HW alpha term: E[r_t] under the forward measure
-            h = 1.0 / 365.25                                           # a one-day difference: the curve is dated
+            h = 1.0 / 365.0                                           # a one-day difference: the curve is dated
             fwd = np.array([-(math.log(pf(tt + h)) - math.log(pf(max(tt - h, 0.0)))) / (2 * h if tt > h else h) for tt in t])
             alpha = fwd + (sig ** 2) / (2 * a ** 2) * (1 - np.exp(-a * t)) ** 2
             if calib.measure == "RISK_NEUTRAL" or calib.drift_mode == "forward":
@@ -192,7 +193,7 @@ def _inside(paths: Paths, T_years: float):
         return ("grid", len(t) - 1)
     i = int(np.searchsorted(t, T_years))
     D = (paths.grid[i] - paths.grid[i - 1]).days
-    d = int(round((T_years - float(t[i - 1])) * 365.25))
+    d = int(round((T_years - float(t[i - 1])) * 365.0))
     if D < 2 or d <= 0:
         return ("grid", i - 1)
     if d >= D:
@@ -210,7 +211,7 @@ def rate_shift(paths: Paths, key: str, T_years: float) -> float:
     f = c.factors[key]
     a, sig = max(f.a, 1e-4), max(f.sigma, 1e-6)
     pf = paths.p0[key]
-    h = 1.0 / 365.25
+    h = 1.0 / 365.0
 
     def alpha(tt: float) -> float:
         fwd = -(math.log(pf(tt + h)) - math.log(pf(max(tt - h, 0.0)))) / (2 * h if tt > h else h)
@@ -222,7 +223,7 @@ def rate_shift(paths: Paths, key: str, T_years: float) -> float:
 def ou_bridge(a: float, sig: float, d: int, D: int) -> dict:
     """The coefficients of an Ornstein-Uhlenbeck state on day d of a step of D days, given the states at both ends:
     mean = lo·decay_d + c_d·(hi − lo·decay_D), variance var (what is left over is normal with it)."""
-    h = 1.0 / 365.25
+    h = 1.0 / 365.0
     v = lambda n: sig ** 2 * (1 - math.exp(-2 * a * n * h)) / (2 * a)
     c_d = math.exp(-a * (D - d) * h) * v(d) / v(D)
     return {"d": d, "D": D, "decay_d": math.exp(-a * d * h), "decay_D": math.exp(-a * D * h), "c_d": c_d, "v_d": v(d), "v_D": v(D),
@@ -270,21 +271,21 @@ def states_at(paths: Paths, key: str, T_years: float, z: np.ndarray) -> np.ndarr
     drawn from `z` (one standard normal per path). On a day, that day's state."""
     i = min(max(int(np.searchsorted(paths.t, T_years + 1e-9)), 1), len(paths.t) - 1)
     t0, D = float(paths.t[i - 1]), (paths.grid[i] - paths.grid[i - 1]).days
-    n = min(max((T_years - t0) * 365.25, 0.0), float(D))
+    n = min(max((T_years - t0) * 365.0, 0.0), float(D))
     d = int(math.floor(n + 1e-6))
     f = max(n - d, 0.0)
-    lo = rate_between(paths, key, t0 + d / 365.25)
+    lo = rate_between(paths, key, t0 + d / 365.0)
     if f < 1e-6:
         return lo
-    hi = rate_between(paths, key, t0 + (d + 1) / 365.25)
-    return lo + f * (hi - lo) + max(paths.calib.factors[key].sigma, 1e-6) * math.sqrt(f * (1.0 - f) / 365.25) * z
+    hi = rate_between(paths, key, t0 + (d + 1) / 365.0)
+    return lo + f * (hi - lo) + max(paths.calib.factors[key].sigma, 1e-6) * math.sqrt(f * (1.0 - f) / 365.0) * z
 
 
 def spot_between(paths: Paths, key: str, T_years: float) -> np.ndarray:
     """The spot of factor `key` on every path at a time that is not a grid date: the level the path passed through
     between the two grid levels either side. In logs the path is a straight line between them (its drift is linear
     in time inside a step) plus a Brownian bridge at the step's vol, pinned to nothing at both ends:
-    ln S(T) = ln S_{i-1} + rho (ln S_i - ln S_{i-1}) + sigma sqrt(1/365.25) b_d, rho = d/D for day d of the step's
+    ln S(T) = ln S_{i-1} + rho (ln S_i - ln S_{i-1}) + sigma sqrt(1/365.0) b_d, rho = d/D for day d of the step's
     D days, b the bridge of a daily walk (variance d(1 - d/D)). The step's bridges are drawn by day for every spot
     factor at once, correlated as the paths' shocks are, from the run's seed and the step, so every date inside a
     step is a point of one path whatever order the dates are asked in, two trades with one date read one level,
@@ -302,7 +303,7 @@ def spot_between(paths: Paths, key: str, T_years: float) -> np.ndarray:
         keys, b = _step_bridges(paths, i, D)
         rho = d / D
         lo, hi = np.log(S[:, i - 1]), np.log(S[:, i])
-        level = np.exp(lo + rho * (hi - lo) + step_vol(paths, key, i) * math.sqrt(1.0 / 365.25) * b[:, d - 1, keys.index(key)])
+        level = np.exp(lo + rho * (hi - lo) + step_vol(paths, key, i) * math.sqrt(1.0 / 365.0) * b[:, d - 1, keys.index(key)])
         paths.inside[(key, i, d)] = level
     return level
 

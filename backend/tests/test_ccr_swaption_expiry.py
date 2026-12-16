@@ -48,7 +48,7 @@ def swap_at(item, p, j):
 
 
 def years(d):
-    return (d - ASOF).days / 365.25
+    return (d - ASOF).days / 365
 
 
 # ── the price ────────────────────────────────────────────────────────────────
@@ -58,7 +58,7 @@ PAY, TAU, K_ = [2.0, 3.0, 4.0, 5.0, 6.0], [1.0139, 1.0167, 1.0139, 1.0139, 1.013
 
 
 @pytest.mark.parametrize("payer", [True, False])
-@pytest.mark.parametrize("start", [None, 1.0 + 2 / 365.25, 1.25])
+@pytest.mark.parametrize("start", [None, 1.0 + 2 / 365, 1.25])
 def test_the_price_on_cash_flows_is_the_sum_of_bond_options_where_the_swap_is_a_par_bond(payer, start):
     """Two derivations of one price: options on the bonds (Jamshidian, with a put on the bond to the start where the
     swap starts late) and the swap's cash flows term by term."""
@@ -84,7 +84,7 @@ def test_the_validators_own_integration_of_the_payoff_gives_the_same_price():
     start 78,305.92; each period to its own end 77,707.33; coupons paid after the period's end 77,625.02). Here the
     same integration, by quadrature, against the closed form, on a swap with a late start and a late payment."""
     terms = [(-K_ * t, [(q, 1)]) for q, t in zip(PAY, TAU)]
-    T0, lag = 1.0 + 2 / 365.25, 2 / 365.25
+    T0, lag = 1.0 + 2 / 365, 2 / 365
     ends = [T0 + k for k in range(1, 6)]
     for s_, e_ in zip([T0] + ends[:-1], ends):
         terms += [(1.0, [(s_, 1), (e_ + lag, 1), (e_, -1)]), (-1.0, [(e_ + lag, 1)])]
@@ -107,11 +107,11 @@ def test_the_validators_own_integration_of_the_payoff_gives_the_same_price():
 
 def test_a_payer_less_a_receiver_is_the_forward_swap_and_a_late_start_is_worth_less_to_the_payer():
     terms = lambda T0: [(-K_ * t, [(q, 1)]) for q, t in zip(PAY, TAU)] + [(1.0, [(T0, 1)]), (-1.0, [(PAY[-1], 1)])]    # noqa: E731
-    for T0 in (1.0, 1.0 + 2 / 365.25):
+    for T0 in (1.0, 1.0 + 2 / 365):
         pay, rec = on_cash_flows(terms(T0), True, 1.0, A_, SIG, P0), on_cash_flows(terms(T0), False, 1.0, A_, SIG, P0)
         swap = P0(T0) - P0(PAY[-1]) - K_ * sum(t * P0(q) for q, t in zip(PAY, TAU))
         assert pay["npv"] - rec["npv"] == pytest.approx(swap, abs=1e-12)
-    assert on_cash_flows(terms(1.0 + 2 / 365.25), True, 1.0, A_, SIG, P0)["npv"] < on_cash_flows(terms(1.0), True, 1.0, A_, SIG, P0)["npv"]
+    assert on_cash_flows(terms(1.0 + 2 / 365), True, 1.0, A_, SIG, P0)["npv"] < on_cash_flows(terms(1.0), True, 1.0, A_, SIG, P0)["npv"]
 
 
 def test_the_cash_flows_are_the_swap_the_paths_deliver():
@@ -166,9 +166,9 @@ def test_a_rates_state_inside_a_step_has_the_paths_own_law():
     resid = x_e - (lo * k["decay_d"] + k["c_d"] * (hi - lo * k["decay_D"]))
     assert resid.var() == pytest.approx(k["var"], rel=4 * math.sqrt(2 / n))
     assert abs(np.corrcoef(resid, lo)[0, 1]) < 4 / math.sqrt(n) and abs(np.corrcoef(resid, hi)[0, 1]) < 4 / math.sqrt(n)
-    step_on = hi - x_e * math.exp(-A_ * (D - 9) / 365.25)                # what is left of the step is new
+    step_on = hi - x_e * math.exp(-A_ * (D - 9) / 365)                # what is left of the step is new
     assert abs(np.corrcoef(step_on, x_e)[0, 1]) < 4 / math.sqrt(n)
-    assert step_on.var() == pytest.approx(v((D - 9) / 365.25), rel=4 * math.sqrt(2 / n))
+    assert step_on.var() == pytest.approx(v((D - 9) / 365), rel=4 * math.sqrt(2 / n))
     q = paths(3, n=200000)
     T2 = years(p.grid[1] + timedelta(days=20))
     assert np.array_equal(rate_between(q, KEY, T2), rate_between(p, KEY, T2)) and np.array_equal(rate_between(q, KEY, T), x_e)   # any order

@@ -40,7 +40,7 @@ def run(request):
     payer = request.param
     p, it = paths(12 * LAST + 1), bermudan(payer)
     V = np.column_stack([O.value_swaption(it, p, i, FX, swap_at) for i in range(len(p.t))])
-    ref = Lattice(A_, SIG, p.p0[KEY], LAST, 100).bermudan(K, [x[3] for x in it["fixed_sched"]], FIRST, LAST, payer, range(FIRST, LAST))
+    ref = Lattice(A_, SIG, p.p0[KEY], LAST, 100, year=365.25 / 365).bermudan(K, [x[3] for x in it["fixed_sched"]], FIRST, LAST, payer, range(FIRST, LAST))
     ref = {k: (v * N if k == "npv" else {y: x * (1.0 if k == "exercised" else N) for y, x in v.items()}) for k, v in ref.items()}
     return SimpleNamespace(payer=payer, p=p, it=it, V=V, A=account(p, KEY), w=deflator(p, KEY), ref=ref, ann=range(1, LAST + 1))
 
@@ -88,7 +88,7 @@ def test_the_exposure_charges_capital_and_collateral_carry_are_their_definitions
     par = WaterfallParams(notional=N, maturity_y=float(LAST), dt=1.0, theta=0.0375, cp_cds_bp=85.0, own_cds_bp=42.0, ftp_bp=65.0, lgd=0.6, own_lgd=0.6)
     wf = run_waterfall(run.V[:, at], run.V[0, 0], disc, par, CSA.uncollateralised(), deflator=run.w[:, [i - 1 for i in at]])
     epe, ene = [run.ref["epe"][k] for k in y], [run.ref["ene"][k] for k in y]
-    want = charges(epe, ene, 1.0, cp=0.0085, own=0.0042, ftp=0.0065)
+    want = charges(epe, ene, 1.0, cp=0.0085, own=0.0042, ftp=0.0065, rate=-math.log(disc[-1]) / LAST)
     for k in ("cva", "dva", "fca", "fba"):
         assert getattr(wf, k) == pytest.approx(want[k], rel=0.02 if k in ("cva", "fca") else 0.05), k
     # capital: 8 % of 1.4 (replacement cost + multiplier x add-on), the add-on 0.5 % of notional on the supervisory duration
@@ -150,7 +150,7 @@ def test_a_european_swaptions_margin_is_the_lattices_too(run):
     """The bridge between values, which stood here until the rate was taken back, is 12 to 14 % under."""
     eu = {**run.it, "exercises": None}
     V = np.column_stack([O.value_swaption(eu, run.p, i, FX, swap_at) for i in range(len(run.p.t))])
-    ref = Lattice(A_, SIG, run.p.p0[KEY], LAST, 100).bermudan(K, [x[3] for x in eu["fixed_sched"]], FIRST, LAST, run.payer, [FIRST])
+    ref = Lattice(A_, SIG, run.p.p0[KEY], LAST, 100, year=365.25 / 365).bermudan(K, [x[3] for x in eu["fixed_sched"]], FIRST, LAST, run.payer, [FIRST])
     paid = np.cumsum(flows_per_step(_set(eu), run.p, FX), axis=1)[:, 1:]
     dt = float(run.p.t[-1]) / (len(run.p.t) - 1)
     bridged = model_im(V[:, 1:], lagged_values(V[:, 1:] - paid, V[0, 0], dt, 0.04, np.random.default_rng(43)) + paid)[1]

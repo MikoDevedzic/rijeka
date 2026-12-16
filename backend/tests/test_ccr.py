@@ -29,7 +29,7 @@ def _curves():
 def test_bond_prices_reproduce_the_curve_today_and_rates_keep_their_drift_by_measure():
     for measure, mode in (("RISK_NEUTRAL", "forward"), ("REAL_WORLD", "zero")):
         p = simulate(_calib(measure, mode), _curves(), {"SPOT:EURUSD": 1.10}, {"SPOT:EURUSD": (0.04, 0.02)}, ASOF, 60, n_paths=4000, seed=1)
-        assert abs(bond(p, "RATES:USD_SOFR", 0, 5.0).mean() - _curves()["RATES:USD_SOFR"].df(ASOF + timedelta(days=int(5 * 365.25)))) < 1e-6
+        assert abs(bond(p, "RATES:USD_SOFR", 0, 5.0).mean() - _curves()["RATES:USD_SOFR"].df(ASOF + timedelta(days=5 * 365))) < 1e-6
         r = p.r["RATES:USD_SOFR"]
         if mode == "zero":
             assert abs(r[:, -1].mean() - r[:, 0].mean()) < 0.0015           # real world: no drift in the short rate

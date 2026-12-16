@@ -41,8 +41,9 @@ describe('the methodology in the app', () => {
     // v1.53: one display in §6 (a caplet's option time) moves every later one up by one (read off the PDF: §10 is (23)
     // to (29), §12 is (30) to (36))
     // v1.54: two displays in §7 (a bond at a state, a Bermudan between two dates) move every later one up by two
-    expect(tags(10)).toEqual([25, 26, 27, 28, 29, 30, 31])
-    expect(tags(12)).toEqual([32, 33, 34, 35, 36, 37, 38])
+    // v1.55: one display opening §10 (the hazard of a CDS) moves every later one up by one (read off the PDF)
+    expect(tags(10)).toEqual([25, 26, 27, 28, 29, 30, 31, 32])
+    expect(tags(12)).toEqual([33, 34, 35, 36, 37, 38, 39])
     // prose with the maths taken out: no backslash command, no stray brace or dollar
     // the text with each formula taken out whole (a formula's own spans nest: counted, not guessed)
     const strip = (h) => {

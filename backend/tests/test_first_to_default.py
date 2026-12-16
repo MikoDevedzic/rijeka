@@ -9,6 +9,7 @@ import pytest
 
 from pricing.csa import CSA
 from pricing.xva_engine import WaterfallParams, path_survival, run_waterfall
+from tests.cds_by_hand import hazard
 
 T, DT = 60, 1.0 / 12
 P0 = [math.exp(-0.035 * k * DT) for k in range(T + 2)]
@@ -27,8 +28,8 @@ def test_each_default_is_weighted_by_the_others_survival_at_the_middle_of_the_st
     paths = _paths()
     P, wf = _run(paths, cp_cds_bp=250.0, own_cds_bp=120.0)
     ee, ene = np.maximum(paths, 0).mean(axis=0), np.minimum(paths, 0).mean(axis=0)
-    qc = lambda k: math.exp(-(250.0 / 1e4 / P.lgd) * k * DT)
-    qo = lambda k: math.exp(-(120.0 / 1e4 / P.own_lgd) * k * DT)
+    qc = lambda k: math.exp(-hazard(250.0, P.lgd, P0[T], T * DT) * k * DT)
+    qo = lambda k: math.exp(-hazard(120.0, P.own_lgd, P0[T], T * DT) * k * DT)
     cva = -P.lgd * sum(ee[i] * (qc(i) - qc(i + 1)) * 0.5 * (qo(i) + qo(i + 1)) * P0[i + 1] for i in range(T))
     dva = P.own_lgd * sum(-ene[i] * (qo(i) - qo(i + 1)) * 0.5 * (qc(i) + qc(i + 1)) * P0[i + 1] for i in range(T))
     uni_c = -P.lgd * sum(ee[i] * (qc(i) - qc(i + 1)) * P0[i + 1] for i in range(T))
@@ -53,7 +54,7 @@ def test_the_weight_is_the_probability_of_defaulting_first():
     Q_cp·Q_own at the step's start × λ_cp / (λ_cp + λ_own) × (1 − exp(−(λ_cp + λ_own)·Δ)). The engine's midpoint rule
     is that to second order in the step. With an exposure of one on every path and no discounting, CVA / LGD_cp and
     DVA / LGD_own ARE the two first-to-default probabilities. The two loss rates differ in half the cases, so a weight
-    built on the wrong party's loss rate (the intensity is spread / LGD) would not pass. Tolerances are a little above
+    built on the wrong party's loss rate (the intensity is about spread / LGD) would not pass. Tolerances are a little above
     what was measured on 17 November 2026: 2e-7, 2e-6, 9e-5 with one party at 4,000 bp, 2e-6 and 7e-6."""
     one = np.ones((10, T))
     flat = [1.0] * (T + 2)
@@ -62,7 +63,7 @@ def test_the_weight_is_the_probability_of_defaulting_first():
         P = WaterfallParams(notional=1e7, maturity_y=T * DT, dt=DT, theta=0.0, cp_cds_bp=cp, own_cds_bp=own, lgd=lgd, own_lgd=own_lgd)
         owed = run_waterfall(one, 1.0, flat, P, CSA.uncollateralised())
         owe = run_waterfall(-one, -1.0, flat, P, CSA.uncollateralised())
-        lc, lo = cp / 1e4 / lgd, own / 1e4 / own_lgd
+        lc, lo = hazard(cp, lgd), hazard(own, own_lgd)
         both = math.exp(-(lc + lo) * T * DT)
         exact_c = lc / (lc + lo) * (1.0 - both)
         exact_o = lo / (lc + lo) * (1.0 - both)
@@ -82,11 +83,11 @@ def test_dva_and_the_funding_benefit_now_carry_one_weight_and_credit_the_funding
     paths = -np.abs(_paths()) - 1.0                                       # we owe, on every path
     P, wf = _run(paths, cp_cds_bp=85.0, own_cds_bp=42.0, ftp_bp=55.0)
     ene = -paths.mean(axis=0)
-    qc = lambda k: math.exp(-(85.0 / 1e4 / P.lgd) * k * DT)
-    qo = lambda k: math.exp(-(42.0 / 1e4 / P.own_lgd) * k * DT)
+    qc = lambda k: math.exp(-hazard(85.0, P.lgd, P0[T], T * DT) * k * DT)
+    qo = lambda k: math.exp(-hazard(42.0, P.own_lgd, P0[T], T * DT) * k * DT)
     once = sum(55.0 / 1e4 * ene[i] * 0.5 * (qc(i) * qo(i) + qc(i + 1) * qo(i + 1)) * DT * P0[i + 1] for i in range(T))
-    assert wf.dva + wf.fba == pytest.approx(once, rel=2e-6)              # measured: 3.5e-7
-    assert (wf.dva_unilateral + wf.fba) / once - 1.0 == pytest.approx(0.0483, abs=0.002), "what it was: 4.8 % over"
+    assert wf.dva + wf.fba == pytest.approx(once, rel=8e-3)              # over by the 365/360 of a CDS premium, on the DVA part (0.64 %)
+    assert (wf.dva_unilateral + wf.fba) / once - 1.0 == pytest.approx(0.0564, abs=0.002), "without the weight: 5.6 % over (4.8 % until the CDS was fitted)"
 
 
 def test_where_a_default_is_linked_to_the_market_the_weight_is_that_partys_survival_on_the_path():
@@ -95,7 +96,7 @@ def test_where_a_default_is_linked_to_the_market_the_weight_is_that_partys_survi
     x = np.cumsum(rng.standard_normal(paths.shape) * 0.6 * math.sqrt(DT), axis=1) - 0.5 * paths / 400_000.0   # a market variable, tied to the value
     b_cp, b_ow = -1.2, 0.8
     P, wf = _run(paths, wrong_way={"x": x, "beta_cp": b_cp, "beta_own": b_ow}, cp_cds_bp=250.0, own_cds_bp=120.0)
-    mkt = lambda bp, lgd: [math.exp(-(bp / 1e4 / lgd) * (k + 1) * DT) for k in range(T)]
+    mkt = lambda bp, lgd: [math.exp(-hazard(bp, lgd, P0[T], T * DT) * (k + 1) * DT) for k in range(T)]
     sc = path_survival(x, b_cp, mkt(250.0, P.lgd), DT)
     so = path_survival(x, b_ow, mkt(120.0, P.own_lgd), DT)
     pos, neg = np.maximum(paths, 0), np.minimum(paths, 0)
@@ -103,8 +104,8 @@ def test_where_a_default_is_linked_to_the_market_the_weight_is_that_partys_survi
     dva = P.own_lgd * sum(float(np.mean(-neg[:, i] * (so[:, i] - so[:, i + 1]) * 0.5 * (sc[:, i] + sc[:, i + 1]))) * P0[i + 1] for i in range(T))
     assert wf.cva == pytest.approx(cva, rel=1e-12) and wf.dva == pytest.approx(dva, rel=1e-12)
     # a tied party's independent figure: ITS default from the curve, the other party as it is (here, on the path)
-    qc = lambda k: math.exp(-(250.0 / 1e4 / P.lgd) * k * DT)
-    qo = lambda k: math.exp(-(120.0 / 1e4 / P.own_lgd) * k * DT)
+    qc = lambda k: math.exp(-hazard(250.0, P.lgd, P0[T], T * DT) * k * DT)
+    qo = lambda k: math.exp(-hazard(120.0, P.own_lgd, P0[T], T * DT) * k * DT)
     cva_i = -P.lgd * sum(float(np.mean(pos[:, i] * 0.5 * (so[:, i] + so[:, i + 1]))) * (qc(i) - qc(i + 1)) * P0[i + 1] for i in range(T))
     dva_i = P.own_lgd * sum(float(np.mean(-neg[:, i] * 0.5 * (sc[:, i] + sc[:, i + 1]))) * (qo(i) - qo(i + 1)) * P0[i + 1] for i in range(T))
     assert wf.cva_independent == pytest.approx(cva_i, rel=1e-12) and wf.dva_independent == pytest.approx(dva_i, rel=1e-12)

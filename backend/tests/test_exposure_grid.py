@@ -9,6 +9,7 @@ import pytest
 from pricing import fx_xva
 from pricing.csa import CSA
 from pricing.xva_engine import WaterfallParams, run_waterfall
+from tests.cds_by_hand import hazard
 
 
 def test_weekly_steps_to_a_year_and_monthly_beyond():
@@ -37,14 +38,14 @@ def test_a_ticket_runs_on_that_grid_and_an_input_can_override_it():
 
 
 def _hand(paths, v0, p0, P, average):
-    """CVA, DVA, FCA, FBA of uncollateralised paths by hand: flat hazard = spread / LGD, the exposure at each step's
+    """CVA, DVA, FCA, FBA of uncollateralised paths by hand: flat hazards at which the two CDS are fair, the exposure at each step's
     end or the mean of the step's two ends (the first step from today's value)."""
     ee, ene = np.maximum(paths, 0).mean(axis=0), np.minimum(paths, 0).mean(axis=0)
     if average:
         pos = 0.5 * (np.column_stack((np.full(len(paths), max(v0, 0.0)), np.maximum(paths, 0)[:, :-1])) + np.maximum(paths, 0))
         neg = 0.5 * (np.column_stack((np.full(len(paths), min(v0, 0.0)), np.minimum(paths, 0)[:, :-1])) + np.minimum(paths, 0))
         ee, ene = pos.mean(axis=0), neg.mean(axis=0)
-    q = lambda bp, lgd, k: math.exp(-(bp / 1e4 / lgd) * k * P.dt)
+    q = lambda bp, lgd, k: math.exp(-hazard(bp, lgd, p0[len(p0) - 1], (len(p0) - 1) * P.dt) * k * P.dt)
     cva = dva = fca = fba = 0.0
     for i in range(paths.shape[1]):
         # first to default (0.50.0): a party's default in the step, while the other survives to the middle of it
@@ -87,7 +88,7 @@ def test_under_a_margin_agreement_todays_exposure_is_what_the_collateral_leaves(
     csa = CSA.from_request({"preset": "ON_CHAIN"})
     end = run_waterfall(paths, v0, p0, P, csa, rng=np.random.default_rng(43))
     avg = run_waterfall(paths, v0, p0, P, csa, rng=np.random.default_rng(43), average_exposure=True)
-    q = lambda k: math.exp(-(P.cp_cds_bp / 1e4 / P.lgd) * k * dt)
+    q = lambda k: math.exp(-hazard(P.cp_cds_bp, P.lgd, p0[T], T * dt) * k * dt)
     ee = np.array(end.ee)
     mid = 0.5 * (np.concatenate(([0.0], ee[:-1])) + ee)
     # the exposure rule is read on the charge without the first-to-default weight (the weight is tests/test_first_to_default.py)
@@ -104,10 +105,10 @@ def test_a_step_does_not_start_with_what_was_paid_on_its_date():
     p0 = [math.exp(-0.04 * k * dt) for k in range(T + 1)]
     P = WaterfallParams(notional=1e6, maturity_y=T * dt, dt=dt, theta=0.04)
     wf = run_waterfall(paths, 100.0, p0, P, CSA.uncollateralised(), average_exposure=True, settled=settled)
-    q = lambda k: math.exp(-(P.cp_cds_bp / 1e4 / P.lgd) * k * dt)
+    q = lambda k: math.exp(-hazard(P.cp_cds_bp, P.lgd, p0[T], T * dt) * k * dt)
     mid = [100.0, 100.0, 0.5 * ((100.0 - 60.0) + 40.0), 40.0]              # the third step starts at 40, not at 100
     assert wf.cva_unilateral == pytest.approx(-P.lgd * sum(mid[i] * (q(i) - q(i + 1)) * p0[i + 1] for i in range(T)), rel=1e-12)
-    qo = lambda k: math.exp(-(P.own_cds_bp / 1e4 / P.own_lgd) * k * dt)
+    qo = lambda k: math.exp(-hazard(P.own_cds_bp, P.own_lgd, p0[T], T * dt) * k * dt)
     alive = lambda i: 0.5 * (q(i) * qo(i) + q(i + 1) * qo(i + 1))          # funding runs while both parties survive the step
     assert wf.fca == pytest.approx(-P.ftp_bp / 1e4 * sum(mid[i] * alive(i) * dt * p0[i + 1] for i in range(T)), rel=1e-12)
     assert wf.cva == pytest.approx(-P.lgd * sum(mid[i] * (q(i) - q(i + 1)) * 0.5 * (qo(i) + qo(i + 1)) * p0[i + 1] for i in range(T)), rel=1e-12)
@@ -213,6 +214,6 @@ def test_under_margin_a_payment_takes_its_collateral_with_it_at_the_steps_start(
     csa = CSA.from_request({"preset": "BILATERAL", "threshold_cp": 30, "threshold_own": 0, "mta": 0, "im_exchanged": False})
     wf = run_waterfall(paths, 100.0, p0, P, csa, average_exposure=True, settled=settled, lag_values=whole_a_margin_period_ago)
     assert wf.ee == [30.0] * T                                             # 100 less 70 held, then 40 less 10 held
-    q = lambda k: math.exp(-(P.cp_cds_bp / 1e4 / P.lgd) * k * dt)
+    q = lambda k: math.exp(-hazard(P.cp_cds_bp, P.lgd, p0[T], T * dt) * k * dt)
     assert wf.cva_unilateral == pytest.approx(-P.lgd * sum(30.0 * (q(i) - q(i + 1)) * p0[i + 1] for i in range(T)), rel=1e-12)
     assert wf.dva == 0.0

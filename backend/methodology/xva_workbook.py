@@ -283,6 +283,19 @@ def _block(ws, top, n_rows, T, fn, fmt="#,##0.00", label=""):
     return top + 2, top + 1 + n_rows        # first and last path row
 
 
+def hazard_cells(wb, ws, T: int, r0: int = 20):
+    """Beside the spreads on a Waterfall sheet: the hazard at which each party's CDS is fair, in one cell each. Every
+    quarter of the contract costs s·τ·(q·d + (1 − q)·√d/2) and pays LGD·(1 − q)·√d, so q is worked out, not solved for
+    (pricing/credit.py flat_hazard). τ = 365/360/4 and d is the discount over a quarter at the run's own zero rate."""
+    tau, last = "(365/360/4)", r0 + T - 1
+    hz = lambda s, l: f"=IF({s}<=0,0,-4*LN(({l}-{s}/10000*{tau}/2)/({l}-{s}/10000*{tau}/2+{s}/10000*{tau}*EXP(-Zero/8))))"          # noqa: E731
+    for r, v, label in ((4, hz("CDScp", "LGDcp"), "hazard, counterparty: the default rate a year at which its CDS is fair"),
+                        (5, hz("CDSown", "LGDown"), "hazard, own"), (6, f"=-LN(C{last})/B{last}", "zero rate to the end of the run")):
+        c = ws.cell(row=r, column=3, value=v); c.number_format = "0.000000%"
+        ws.cell(row=r, column=4, value=label)
+    _names(wb, {"Hzcp": "Waterfall!C4", "Hzown": "Waterfall!C5", "Zero": "Waterfall!C6"})
+
+
 def _model_sheet(wb, mkt, fit, eng):
     T, p = eng["T"], eng["p"]
     ws = wb.create_sheet("Model")
@@ -298,7 +311,7 @@ def _model_sheet(wb, mkt, fit, eng):
             ("Paths", eng["n"], "0", False),
             ("Mode (ENGINE: the engine's draws; LIVE: Excel re-rolls)", "ENGINE", "@", True),
             ("σ²/(2a²)", "=HW_sig^2/(2*HW_a^2)", "0.00000000", False), ("σ²/(4a)", "=HW_sig^2/(4*HW_a)", "0.00000000", False),
-            ("Maturity in years: (maturity date − valuation date)/365.25", "=(Trade!B5-ValDate)/365.25", "0.000000", False)]
+            ("Maturity in years: (maturity date − valuation date)/365", "=(Trade!B5-ValDate)/365", "0.000000", False)]
     for i, (label, v, fmt, inp) in enumerate(rows, 4):
         ws.cell(row=i, column=1, value=label)
         c = ws.cell(row=i, column=2, value=v); c.number_format = fmt
@@ -310,8 +323,8 @@ def _model_sheet(wb, mkt, fit, eng):
     if eng.get("product") == "swaption":
         ws["A15"] = "Expiry date"
         c = ws["B15"]; c.value = eng["item"]["expiry"]; c.number_format = "yyyy-mm-dd"; c.fill = W.FILL_RJ
-        ws["A16"] = "T_e = (expiry − valuation date)/365.25"
-        ws["B16"] = "=(B15-ValDate)/365.25"; ws["B16"].number_format = "0.000000"
+        ws["A16"] = "T_e = (expiry − valuation date)/365"
+        ws["B16"] = "=(B15-ValDate)/365"; ws["B16"].number_format = "0.000000"
         _names(wb, {"Texp": "Model!B16"})
     if eng.get("product") == "collar":
         ws["A15"] = "Floor strike (the collar's floor, sold)"
@@ -320,13 +333,13 @@ def _model_sheet(wb, mkt, fit, eng):
     _names(wb, {"HW_a": "Model!B4", "HW_sig": "Model!B5", "Dt": "Model!B6", "Nsteps": "Model!B7", "Notl": "Model!B8", "Kfix": "Model!B9",
                 "Npaths": "Model!B10", "Mode": "Model!B11", "SigA2": "Model!B12", "SigA4": "Model!B13", "Mat": "Model!B14"})
     ws.cell(row=GRID_R0 - 2, column=1, value="THE GRID").font = W.F_SECTION
-    W.header(ws, GRID_R0 - 1, ["k", "date: valuation date + k months (a value)", "t = days/365.25", "Δ_k = t_k − t_(k−1)", "P(0,t) from the curve", "e^(−aΔ_k)",
+    W.header(ws, GRID_R0 - 1, ["k", "date: valuation date + k months (a value)", "t = days/365", "Δ_k = t_k − t_(k−1)", "P(0,t) from the curve", "e^(−aΔ_k)",
                                "σ·√((1 − e^(−2aΔ_k))/2a)", "φ(t) = σ²/2a²·(1 − e^(−at))²", "1 − e^(−2at)"])
     for k in range(T + 1):
         r = GRID_R0 + k
         ws.cell(row=r, column=1, value=k)
         c = ws.cell(row=r, column=2, value=p.grid[k]); c.number_format = "yyyy-mm-dd"; c.fill = W.FILL_RJ
-        ws.cell(row=r, column=3, value=f"=(B{r}-ValDate)/365.25").number_format = "0.000000"
+        ws.cell(row=r, column=3, value=f"=(B{r}-ValDate)/365").number_format = "0.000000"
         ws.cell(row=r, column=5, value=(1 if k == 0 else f"={_DF(f'B{r}')}")).number_format = "0.00000000"
         if k >= 1:
             ws.cell(row=r, column=4, value=f"=C{r}-C{r - 1}").number_format = "0.000000"
@@ -387,7 +400,7 @@ def _trade_sheet(wb, eng):
             c = ws.cell(row=r, column=6, value=float(tau)); c.number_format = "0.00000000"; c.fill = W.FILL_RJ
             ws.cell(row=r, column=7, value=f"=(D{r}-C{r})/360").number_format = "0.00000000"
             for col, src in ((8, "C"), (9, "D"), (10, "E")):
-                ws.cell(row=r, column=col, value=f"=({src}{r}-ValDate)/365.25").number_format = "0.000000"
+                ws.cell(row=r, column=col, value=f"=({src}{r}-ValDate)/365").number_format = "0.000000"
             ws.cell(row=r, column=11, value=step)
             if cap:
                 strike = "Kfloor" if (product == "collar" and kind == "FLOOR") else "Kfix"
@@ -398,14 +411,14 @@ def _trade_sheet(wb, eng):
     dates = sorted({d for q in periods for d in (q["ps"], q["pe"], q["pay"]) if years(val, d) > 1e-12})
     r += 2
     ws.cell(row=r, column=1, value="THE DATES A BOND IS PRICED TO").font = W.F_SECTION; r += 1
-    W.header(ws, r, ["m", "date", "T = days/365.25", "P(0,T) from the curve"]); r += 1
+    W.header(ws, r, ["m", "date", "T = days/365", "P(0,T) from the curve"]); r += 1
     dr0 = r
     idx = {}
     for m, d in enumerate(dates):
         rr = dr0 + m
         ws.cell(row=rr, column=1, value=m + 1)
         c = ws.cell(row=rr, column=2, value=d); c.number_format = "yyyy-mm-dd"; c.fill = W.FILL_RJ
-        ws.cell(row=rr, column=3, value=f"=(B{rr}-ValDate)/365.25").number_format = "0.000000"
+        ws.cell(row=rr, column=3, value=f"=(B{rr}-ValDate)/365").number_format = "0.000000"
         ws.cell(row=rr, column=4, value=f"={_DF(f'B{rr}')}").number_format = "0.00000000"
         idx[d] = m
     W.widths(ws, [16, 30, 14, 14, 14, 26, 22, 12, 12, 12, 12])
@@ -664,11 +677,11 @@ def _option_sheet(wb, eng, periods, idx, dr0):
         W.header(ws, r, ["", "in cells", "the engine's"]); r += 1
         g = {}
         rows2 = [("d", "d: the expiry's day of the step", None, float(ins["d"]), "0"), ("D", "D: the step's days", None, float(ins["D"]), "0"),
-                 ("dd", "e^(−a·d·h), h = 1/365.25", "=EXP(-HW_a*B{d}/365.25)", ins["decay_d"], "0.000000000000"),
-                 ("dD", "e^(−a·D·h)", "=EXP(-HW_a*B{D}/365.25)", ins["decay_D"], "0.000000000000"),
-                 ("vd", "v(d) = σ²/2a·(1 − e^(−2a·d·h))", "=HW_sig^2/(2*HW_a)*(1-EXP(-2*HW_a*B{d}/365.25))", ins["v_d"], "0.000000000000000"),
-                 ("vD", "v(D)", "=HW_sig^2/(2*HW_a)*(1-EXP(-2*HW_a*B{D}/365.25))", ins["v_D"], "0.000000000000000"),
-                 ("c", "c = e^(−a·(D − d)·h)·v(d)/v(D)", "=EXP(-HW_a*(B{D}-B{d})/365.25)*B{vd}/B{vD}", ins["c_d"], "0.000000000000"),
+                 ("dd", "e^(−a·d·h), h = 1/365", "=EXP(-HW_a*B{d}/365)", ins["decay_d"], "0.000000000000"),
+                 ("dD", "e^(−a·D·h)", "=EXP(-HW_a*B{D}/365)", ins["decay_D"], "0.000000000000"),
+                 ("vd", "v(d) = σ²/2a·(1 − e^(−2a·d·h))", "=HW_sig^2/(2*HW_a)*(1-EXP(-2*HW_a*B{d}/365))", ins["v_d"], "0.000000000000000"),
+                 ("vD", "v(D)", "=HW_sig^2/(2*HW_a)*(1-EXP(-2*HW_a*B{D}/365))", ins["v_D"], "0.000000000000000"),
+                 ("c", "c = e^(−a·(D − d)·h)·v(d)/v(D)", "=EXP(-HW_a*(B{D}-B{d})/365)*B{vd}/B{vD}", ins["c_d"], "0.000000000000"),
                  ("var", "the variance left: v(d) − c²·v(D)", "=B{vd}-B{c}^2*B{vD}", ins["var"], "0.000000000000000")]
         for name, lab, f, engine, fmt in rows2:
             g[name] = r
@@ -1070,7 +1083,7 @@ def _lag_sheet(wb, eng, periods, dates, idx, dr0, B, vcells, lrows):
         r += 1
     row("t", "t = t_k − δ", lambda j, c: f"=Model!$C${g(j)}-Delta", "0.000000")
     row("s", "s: the time since the last grid date", lambda j, c: f"={c}{R['t']}-Model!$C${g(j - 1)}", "0.000000")
-    row("day", "the day nearest t", lambda j, c: f"=ValDate+ROUND({c}{R['t']}*365.25,0)", "yyyy-mm-dd")
+    row("day", "the day nearest t", lambda j, c: f"=ValDate+ROUND({c}{R['t']}*365,0)", "yyyy-mm-dd")
     row("P0", "P(0, t), the curve at that day", lambda j, c: f"={_DF(c + str(R['day']))}", "0.00000000")
     row("phi", "φ(t)", lambda j, c: f"=SigA2*(1-EXP(-HW_a*{c}{R['t']}))^2")
     row("g2", "1 − e^(−2at)", lambda j, c: f"=1-EXP(-2*HW_a*{c}{R['t']})")
@@ -1292,7 +1305,7 @@ def _waterfall_sheet(wb, eng, rs):
     T = eng["T"]
     ws = wb.create_sheet("Waterfall")
     ws["A1"] = "THE WATERFALL"; ws["A1"].font = W.F_TITLE
-    ws["A2"] = ("Per step: survival from the credit triangle, then CVA and DVA (a party's default in the step, counted while the other survives to the middle of it), FCA on the funding "
+    ws["A2"] = ("Per step: survival fitted to the CDS contract (the hazards beside the spreads), then CVA and DVA (a party's default in the step, counted while the other survives to the middle of it), FCA on the funding "
                 "spread and FBA on the funding basis, all four on the exposure discounted on its own path (E[D(t)·V⁺], not P(0,t)·E[V⁺]); then capital (SA-CCR) and margin, which read "
                 "expected amounts on today's curve. The waterfall counts time in equal steps of Δ, the grid's mean step."); ws["A2"].font = W.F_SUB
     params = [("Counterparty CDS (bp)", 85.0), ("Own CDS (bp)", 42.0), ("LGD", 0.40), ("Own LGD", 0.40), ("Funding spread ftp (bp)", 55.0), ("Funding basis (bp) = max(funding spread − own CDS, 0): the benefit is charged on this", "=MAX(FTP-CDSown,0)"),
@@ -1303,6 +1316,7 @@ def _waterfall_sheet(wb, eng, rs):
         c.number_format = "0.00%" if label in ("LGD", "Own LGD", "Hurdle rate", "Counterparty risk weight") else "0.00##"
     W.dropdown(ws, "B11", ["SA_CCR", "CEM", "IMM"])
     ws["B9"].fill = PatternFill(fill_type=None)
+    hazard_cells(wb, ws, T)
     _names(wb, {"CDScp": "Waterfall!B4", "CDSown": "Waterfall!B5", "LGDcp": "Waterfall!B6", "LGDown": "Waterfall!B7", "FTP": "Waterfall!B8", "FBasis": "Waterfall!B9",
                 "Hurdle": "Waterfall!B10", "CapModel": "Waterfall!B11", "RWcp": "Waterfall!B12", "WWR": "Waterfall!B13", "AlphaSA": "Waterfall!B14", "SFir": "Waterfall!B15", "CapR": "Waterfall!B16"})
     r0 = 20
@@ -1314,9 +1328,9 @@ def _waterfall_sheet(wb, eng, rs):
         ws.cell(row=r, column=1, value=j)
         ws.cell(row=r, column=2, value=f"=A{r}*Dt").number_format = "0.0000"
         ws.cell(row=r, column=3, value=f"=Model!E{GRID_R0 + j}").number_format = "0.000000"
-        ws.cell(row=r, column=4, value=f"=EXP(-(CDScp/10000/LGDcp)*B{r})").number_format = "0.000000"
+        ws.cell(row=r, column=4, value=f"=EXP(-Hzcp*B{r})").number_format = "0.000000"
         ws.cell(row=r, column=5, value=(f"=1-D{r}" if j == 1 else f"=D{r - 1}-D{r}")).number_format = "0.000000"
-        ws.cell(row=r, column=6, value=f"=EXP(-(CDSown/10000/LGDown)*B{r})").number_format = "0.000000"
+        ws.cell(row=r, column=6, value=f"=EXP(-Hzown*B{r})").number_format = "0.000000"
         ws.cell(row=r, column=7, value=(f"=1-F{r}" if j == 1 else f"=F{r - 1}-F{r}")).number_format = "0.000000"
         ws.cell(row=r, column=8, value=f"=Exposure!O{e}").number_format = "#,##0.00"
         ws.cell(row=r, column=9, value=f"=Exposure!P{e}").number_format = "#,##0.00"
@@ -1421,7 +1435,7 @@ def _engine_paths(wb, eng, B):
         from ccr import options as O
         strip0 = eng["item"]["caplets"][0]
         caps = strip0["periods"]
-        yrs = lambda d: (d - eng["p"].grid[0]).days / 365.25
+        yrs = lambda d: (d - eng["p"].grid[0]).days / 365.0
         for f, i in ((0, 0), (len(caps) - 1, mid)):
             ps, pe = caps[f][0], caps[f][1]
             rows.append((f"√variance of ln G, period {f + 1}, seen from grid date {i}",
@@ -1606,7 +1620,7 @@ def xva_rates_workbook(mkt, n_paths: int = N_PATHS, product: str = "swap"):
                                    ("CSA PRESET", "Exposure!B4", "@", ""), ("MPoR", "Exposure!B9", "0", "business days"), ("MODE", "Model!B11", "@", "ENGINE or LIVE")])
     xb, vb = B["X"], B["V"]
     for sym, notn, ref, note, fmt in [
-        ("the grid", "valuation date + k months; t = days/365.25; Δ_k = t_k − t_(k−1)", f"Model!C{GRID_R0 + 1}", "the first date's time", "0.000000"),
+        ("the grid", "valuation date + k months; t = days/365; Δ_k = t_k − t_(k−1)", f"Model!C{GRID_R0 + 1}", "the first date's time", "0.000000"),
         ("x step", "x(t_k) = x(t_(k−1))·e^(−aΔ_k) + σ√((1−e^(−2aΔ_k))/2a)·Z", f"Paths!B{xb[0]}", "path 1, step 1", "0.00000000"),
         ("φ(t)", "σ²/2a²·(1 − e^(−at))²: what the mean of the short rate sits above the forward by", f"Model!H{GRID_R0 + 1}", "", "0.0000000000"),
         ("B(t,T)", "(1 − e^(−a(T−t)))/a", f"Bonds!B{rB}", "today, to the first grid date", "0.00000000"),
@@ -1638,7 +1652,7 @@ def xva_rates_workbook(mkt, n_paths: int = N_PATHS, product: str = "swap"):
         ("C", "max(V_lag − TH_cp, 0) − max(−V_lag − TH_own, 0), zeroed under the MTA", f"Exposure!B{blocks_exp['C'][0]}", "", "#,##0"),
         ("EE, ENE, PFE", "mean(max(V−C−IM,0)), mean(min(V−C+IM,0)), 95th percentile of V−C", f"Exposure!D{rs + 1}", "step 1", "#,##0.00"),
         ("EE on its path's discounting", "mean(max(V−C−IM,0)·w): times P(0,t) it is E[D(t)·V⁺(t)]", f"Exposure!O{rs + 1}", "step 1: what CVA and FCA read", "#,##0.00"),
-        ("Q(t)", "exp(−s/LGD·t), t in equal steps of Δ", f"Waterfall!D{r0}", "the credit triangle", "0.000000"),
+        ("Q(t)", "exp(−h·t), h the hazard that makes the CDS fair, t in equal steps of Δ", f"Waterfall!D{r0}", "fitted to the CDS contract (pricing/credit.py)", "0.000000"),
         ("CVA", "−LGD·Σ EE_w·ΔQ·Q_own(mid)·P(0,t)·WWR", f"Waterfall!B{rt}", "", "#,##0.00"), ("DVA", "+LGD_own·Σ |ENE_w|·ΔQ_own·Q_cp(mid)·P(0,t)", f"Waterfall!B{rt + 1}", "", "#,##0.00"),
         ("FCA, FBA (FVA is their sum)", "−Σ ftp·EE_w·S·Δ·P, +Σ max(ftp − s_own, 0)·|ENE_w|·S·Δ·P; S = both parties alive", f"Waterfall!B{rt + 2}", "", "#,##0.00"),
         ("EAD", "α·[RC + multiplier·add-on], add-on = SF·N·SD(m)·MF; a margined set capped at the same set unmargined (CRE52.2)", f"Waterfall!U{r0}", "SA-CCR, step 1", "#,##0.00"),
