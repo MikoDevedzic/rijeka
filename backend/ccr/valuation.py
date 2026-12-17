@@ -114,6 +114,10 @@ class NettingSet:
                     if base in CURVE_OF:
                         self.currencies.add(base)
                 elif itype in FX_OPTIONS:
+                    over = self._over(t)
+                    if over:
+                        self.skipped.append({"trade_ref": t.trade_ref, "reason": over})
+                        continue
                     self.items.append(self._fx_option(t, mkt)); self.pairs.add(self.items[-1]["pair"]); self.currencies.add(self.items[-1]["quote"])
                     if self.items[-1]["base"] in CURVE_OF:
                         self.currencies.add(self.items[-1]["base"])
@@ -162,6 +166,20 @@ class NettingSet:
         return {"trade": t, "kind": "SWAPTION", "exercises": ahead or None, "ccy": ccy, "legs": scheds, "fixed_sched": fixed_sched, "start": start, "maturity": maturity,
                 "expiry": expiry, "K": terms["K"], "is_payer": terms["is_payer"], "N": N, "vol": vol / 1e4, "sign": terms["sign"]}
 
+    def _touched(self, t):
+        """What the desk's record of a touched barrier makes of the option (settlement.knock.after_touch), or None. Until
+        17 December 2026 this engine did not read the record: an option recorded as knocked out was simulated alive."""
+        from api.routes.currencies import spec_from
+        from settlement.knock import after_touch
+        _, terms = _currency_terms(t)
+        sf = terms.get("style_fields") or {}
+        return after_touch(sf, spec_from(sf, terms["option_type"], terms["K"]), str(terms.get("direction", "BUY")))
+
+    def _over(self, t) -> Optional[str]:
+        """Why an option recorded as touched has nothing left in it, in words, or None."""
+        became = self._touched(t)
+        return became[2] if became and became[0] == "fixed" and not became[1] else None
+
     def _fx_option(self, t, mkt) -> dict:
         """A European FX option as an item: the strike, expiry and settlement from the terms, the vol from the
         day's {PAIR}_VOL surface at the option's own expiry and strike (desk default when there is none)."""
@@ -172,6 +190,10 @@ class NettingSet:
         S = mkt.spot(pair) if mkt is not None else None
         T_e = max(years(self.asof, terms["expiry"]), 1 / 365)
         spec = spec_from(terms.get("style_fields") or {}, terms["option_type"], terms["K"])
+        became, record = self._touched(t), (terms.get("style_fields") or {}).get("knocked")
+        if became and became[0] == "vanilla":
+            from pricing.fx_exotic import ExoticSpec
+            spec, record = ExoticSpec("EUROPEAN", spec.option_type, strike=spec.strike), None       # knocked in: the plain option
         if spec.strike is None and spec.style != "TOUCH":
             spec.strike = S or 1.0
         K = spec.strike if spec.strike is not None else (S or 1.0)
@@ -192,7 +214,7 @@ class NettingSet:
         pillars = parse_surface(mkt.quotes(f"{pair}_VOL")) if mkt is not None else None
         return {"trade": t, "kind": "FX_OPTION", "ccy": quote, "pair": pair, "base": base, "quote": quote, "terms": terms, "K": K, "spec": spec,
                 "option_type": spec.option_type, "expiry": terms["expiry"], "settle": terms["settle"], "N": terms["notional"], "vol": vol,
-                "sign": sign, "maturity": terms["settle"], "pillars": pillars or None}
+                "sign": sign, "maturity": terms["settle"], "pillars": pillars or None, "knocked": record}
 
     @property
     def months(self) -> int:
@@ -265,6 +287,17 @@ def value_swap(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], at
     return v * fx_to_usd.get(item["ccy"], 1.0)
 
 
+def forward_settles_at(item: dict, paths: Paths, fx_to_usd: dict[str, float], flat_base: dict[str, float]) -> np.ndarray:
+    """What a forward settles at on each path, from our side in USD: the spot on its settlement date against its rate."""
+    from ccr.simulate import spot_between
+    terms, T = item["terms"], years(paths.grid[0], item["maturity"])
+    S_T = spot_between(paths, f"SPOT:{item['pair']}", T)
+    # no rate agreed: value_forward reads each date's own forward as the strike, and nothing is owed on average
+    K = terms["K"] if terms.get("K") is not None else float(S_T.mean())
+    sign = 1.0 if str(terms.get("direction", "BUY")).upper() == "BUY" else -1.0
+    return sign * terms["notional"] * (S_T - K) * fx_to_usd.get(item["quote"], 1.0)
+
+
 def value_forward(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], flat_base: dict[str, float]) -> np.ndarray:
     asof = paths.grid[0]; t_i = float(paths.t[i]); T = years(asof, item["maturity"])
     if T <= t_i + 1e-9:
@@ -284,7 +317,7 @@ def value_forward(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float],
     return sign * terms["notional"] * (F - K) * dfq * fx_to_usd.get(item["quote"], 1.0)
 
 
-def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], lag_y: Optional[float] = None) -> np.ndarray:
+def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], lag_y: Optional[float] = None, flat_base: Optional[dict[str, float]] = None) -> np.ndarray:
     """Net trade flow we pay in (t_{i−1}, t_i] on each path, shape (paths, T+1), as the jump it makes in our value
     (paying a coupon raises V, receiving one lowers it). Fixed coupons, float spreads and, since 0.51.0, the
     floating coupon itself: a period carries its accrued interest in V until it is paid, so V jumps at the payment.
@@ -293,10 +326,23 @@ def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], la
     5 % high on average and 25 to 45 % at payment dates: the model validator, 17 November 2026.) The exposure step
     uses it so a payment between grid points is margined, not smeared into the margin period of risk by the bridge.
     With `lag_y` each payment is put on the first grid date that stands a margin period or more after it: summed, the
-    payments made by a margin period before each grid date (lagged_set)."""
+    payments made by a margin period before each grid date (lagged_set).
+
+    A currency or digital-asset trade pays too, and until 17 December 2026 none of it was here: a forward's and an
+    option's settlement, and the payout of a one-touch paid at the hit, left the value and were read as falls of the
+    market over the margin period. `flat_base` is the base currencies' flat rates, as netted_paths has them."""
     asof = paths.grid[0]
     out = np.zeros((paths.n_paths, len(paths.grid)))
     for it in ns.items:
+        if it["kind"] == "FX_OPTION":
+            out += O.fx_option_flows(it, paths, fx_to_usd, flat_base or {}, lag_y)
+            continue
+        if it["kind"] == "FORWARD":
+            T = years(asof, it["maturity"])
+            j = next((j for j in range(1, len(paths.t)) if T + (lag_y or 0.0) <= float(paths.t[j]) + 1e-9), None)
+            if T > 0 and j is not None:
+                out[:, j] -= forward_settles_at(it, paths, fx_to_usd, flat_base or {})
+            continue
         if it["kind"] not in ("SWAP", "SWAPTION"):
             continue
         k = fx_to_usd.get(it["ccy"], 1.0)

@@ -75,7 +75,7 @@ def prepare_set(db, user: dict, cp, trades: list, asof: date, mkt, st: dict, tpl
     mtm = sum(float(x.get("mtm_usd") or 0.0) for x in P["today"])
     from ccr.valuation import flows_per_step, lagged_set, rate_goes_back
     exact = rate_goes_back(P["ns"]) if st.get("exact_lag") is None else bool(st["exact_lag"])
-    return {"V": P["V_rn"], "t": P["p_rn"].t, "p0": P["p0"], "rows": rows, "gross": P["gross"], "mtm": mtm, "flows": flows_per_step(P["ns"], P["p_rn"], P["fx"]),
+    return {"V": P["V_rn"], "t": P["p_rn"].t, "p0": P["p0"], "rows": rows, "gross": P["gross"], "mtm": mtm, "flows": flows_per_step(P["ns"], P["p_rn"], P["fx"], flat_base=P["flat_base"]),
             "n_paths": P["n_paths"], "months": P["months"], "ns": P["ns"], "today": P["today"], "empty": False, "csa": P["csa"],
             "deflator": P.get("deflator"), "exact_lag": exact, "lag_values": lagged_set(P["ns"], P["p_rn"], P["fx"], exact)}
 

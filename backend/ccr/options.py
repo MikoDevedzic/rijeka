@@ -637,6 +637,91 @@ def exercised(item: dict, paths: Paths, swap_value) -> np.ndarray:
 
 
 # ── FX options ───────────────────────────────────────────────────────────────
+KNOCKABLE = ("BARRIER", "DOUBLE_BARRIER", "TOUCH")
+
+
+def fx_option_knocked(item: dict, paths: Paths, i: int) -> np.ndarray:
+    """Which paths have touched the option's barrier by grid date i: the grid dates before the expiry and the expiry
+    itself, no further. The desk's record decides where there is one (`knocked` on the item: ccr.valuation)."""
+    from ccr.simulate import spot_between
+    from pricing.fx_exotic import knocked_so_far
+    spec = item.get("spec")
+    if spec is None or spec.style not in KNOCKABLE:
+        return np.zeros(paths.n_paths, dtype=bool)
+    if item.get("knocked") is not None:
+        return np.full(paths.n_paths, bool(item["knocked"]))
+    skey = f"SPOT:{item['pair']}"
+    S = paths.s[skey]
+    T_e = _years(paths.grid[0], item["expiry"])
+    i_exp = min(j for j in range(len(paths.t)) if float(paths.t[j]) >= T_e - 1e-9)
+    if float(paths.t[i]) < T_e - 1e-9 or abs(float(paths.t[i_exp]) - T_e) <= 1e-9:
+        return knocked_so_far(spec, S[:, :min(i, i_exp) + 1])
+    return knocked_so_far(spec, np.concatenate([S[:, :i_exp], spot_between(paths, skey, T_e)[:, None]], axis=1))
+
+
+def pays_at_hit(item: dict) -> bool:
+    """A one-touch, single or double, whose payout is paid the day the level trades."""
+    spec = item.get("spec")
+    return spec is not None and spec.style == "TOUCH" and spec.touch_type in ("ONE_TOUCH", "DOUBLE_ONE_TOUCH") and bool(spec.pay_at_hit)
+
+
+def fx_option_payoff(item: dict, paths: Paths, fx_to_usd: dict[str, float], flat_base: dict[str, float]) -> np.ndarray:
+    """What the option settles at on each path, from our side in USD and not discounted: the payoff fixed on the level at
+    the expiry. A one-touch paid at the hit settles at nothing: it has paid (`fx_option_flows`)."""
+    from ccr.simulate import spot_between
+    from pricing.fx_exotic import ExoticSpec, _expired
+    asof = paths.grid[0]
+    T_e, T_s = _years(asof, item["expiry"]), _years(asof, item["settle"])
+    spec = item.get("spec") or ExoticSpec("EUROPEAN", item["option_type"], strike=item["K"])
+    scale = item["N"] if spec.style in ("EUROPEAN", "AMERICAN", "BARRIER", "DOUBLE_BARRIER") else 1.0
+    i_exp = min(j for j in range(len(paths.t)) if float(paths.t[j]) >= T_e - 1e-9)
+    knocked = fx_option_knocked(item, paths, i_exp)
+    bkey = f"RATES:{CURVE_OF.get(item['base'])}" if item["base"] in CURVE_OF else None
+    pq = paths.p0[f"RATES:{CURVE_OF.get(item['quote'], item['quote'] + '_OIS')}"]
+    carry_q = pq(T_s) / max(pq(T_e), 1e-12)
+    carry_b = (paths.p0[bkey](T_s) / max(paths.p0[bkey](T_e), 1e-12)) if bkey and bkey in paths.p0 else math.exp(-flat_base.get(item["pair"], 0.0) * (T_s - T_e))
+    S_T = spot_between(paths, f"SPOT:{item['pair']}", T_e) * carry_b / carry_q       # the rate for delivery at settlement, as the expiry leaves it
+    v = np.zeros(paths.n_paths)
+    if spec.style in ("EUROPEAN", "AMERICAN", "DIGITAL"):
+        v = np.array([_expired(spec, float(s), 1.0) for s in S_T])
+    elif spec.style in ("BARRIER", "DOUBLE_BARRIER"):
+        van = np.array([_expired(ExoticSpec("EUROPEAN", spec.option_type, strike=spec.strike), float(s), 1.0) for s in S_T])
+        alive_pays = spec.barrier_type.endswith("OUT")
+        v = np.where(knocked != alive_pays, van, spec.rebate if spec.style == "BARRIER" else 0.0)
+    else:                                       # TOUCH
+        hit_pays = spec.touch_type in ("ONE_TOUCH", "DOUBLE_ONE_TOUCH")
+        v = np.where(knocked == hit_pays, spec.payout, 0.0)
+        if spec.pay_at_hit:
+            v = np.where(knocked, 0.0, v)        # paid at the hit, already settled
+    return fx_to_usd.get(item["quote"], 1.0) * float(item.get("sign", 1.0)) * scale * v
+
+
+def fx_option_flows(item: dict, paths: Paths, fx_to_usd: dict[str, float], flat_base: dict[str, float], lag_y: Optional[float] = None) -> np.ndarray:
+    """The jumps an option's payments make in our value, per path and step (ccr.valuation.flows_per_step): its settlement,
+    and for a one-touch paid at the hit the payout, on the grid date its touch is seen."""
+    out = np.zeros((paths.n_paths, len(paths.t)))
+    asof, lag = paths.grid[0], lag_y or 0.0
+    first = lambda t: next((j for j in range(1, len(paths.t)) if t + lag <= float(paths.t[j]) + 1e-9), None)      # noqa: E731
+    T_s = _years(asof, item["settle"])
+    if T_s <= 0:
+        return out
+    j = first(T_s)
+    if j is not None:
+        out[:, j] -= fx_option_payoff(item, paths, fx_to_usd, flat_base)
+    if pays_at_hit(item) and item.get("knocked") is None:
+        amount = fx_to_usd.get(item["quote"], 1.0) * float(item.get("sign", 1.0)) * float(item["spec"].payout)
+        seen = np.zeros(paths.n_paths, dtype=bool)
+        for i in range(len(paths.t)):
+            now = fx_option_knocked(item, paths, i)
+            j = first(float(paths.t[i])) if i else None
+            if j is not None:
+                out[now & ~seen, j] -= amount
+            seen = now
+            if float(paths.t[i]) >= _years(asof, item["expiry"]):
+                break
+    return out
+
+
 def value_fx_option(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], flat_base: dict[str, float]) -> np.ndarray:
     """An FX option on the paths, any style (pricing/fx_exotic.py's model). Before expiry: the style's closed form
     on the path's spot with the continuous rates the path's bonds imply to settlement, at the vol the option was
@@ -653,8 +738,7 @@ def value_fx_option(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float
     payoff was fixed, and a barrier last watched, on the spot at the grid date at or after the
     expiry: the level had diffused for the days between, which the price does not count, and the carry to
     settlement was left out.) Sign: from our side (sold options negative)."""
-    from ccr.simulate import spot_between
-    from pricing.fx_exotic import ExoticSpec, knocked_so_far, value_on_paths
+    from pricing.fx_exotic import ExoticSpec, value_on_paths
     asof = paths.grid[0]; t_i = float(paths.t[i])
     T_e, T_s = _years(asof, item["expiry"]), _years(asof, item["settle"])
     if T_s <= t_i + 1e-9:
@@ -667,16 +751,8 @@ def value_fx_option(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float
     k = fx_to_usd.get(item["quote"], 1.0) * float(item.get("sign", 1.0))
     N = item["N"]
     scale = N if spec.style in ("EUROPEAN", "AMERICAN", "BARRIER", "DOUBLE_BARRIER") else 1.0
-    i_exp = min(j for j in range(len(paths.t)) if float(paths.t[j]) >= T_e - 1e-9)
-    before = t_i < T_e - 1e-9
-    on_grid = abs(float(paths.t[i_exp]) - T_e) <= 1e-9
-    if before or on_grid:
-        watched = S[:, :min(i, i_exp) + 1]
-    else:                                        # the grid dates before the expiry, then the expiry itself
-        S_T = spot_between(paths, skey, T_e)
-        watched = np.concatenate([S[:, :i_exp], S_T[:, None]], axis=1)
-    knocked = knocked_so_far(spec, watched) if spec.style in ("BARRIER", "DOUBLE_BARRIER", "TOUCH") else np.zeros(paths.n_paths, dtype=bool)
-    if before:
+    if t_i < T_e - 1e-9:
+        knocked = fx_option_knocked(item, paths, i)
         bkey = f"RATES:{CURVE_OF.get(item['base'])}" if item["base"] in CURVE_OF else None
         dfb = bond(paths, bkey, i, T_s) if bkey and bkey in paths.x else np.full(paths.n_paths, math.exp(-flat_base.get(item["pair"], 0.0) * (T_s - t_i)))
         tau = T_e - t_i
@@ -698,24 +774,4 @@ def value_fx_option(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float
             v = value_on_paths(spec, S[:, i], rq, rb, item["vol"], tau, knocked, 1.0)
         return k * scale * v
     # at or after expiry: the payoff fixed on the level at the expiry, with the knock status then
-    from pricing.fx_exotic import _expired
-    if on_grid:
-        S_T = S[:, i_exp]
-    bkey = f"RATES:{CURVE_OF.get(item['base'])}" if item["base"] in CURVE_OF else None
-    pq = paths.p0[qkey]
-    carry_q = pq(T_s) / max(pq(T_e), 1e-12)
-    carry_b = (paths.p0[bkey](T_s) / max(paths.p0[bkey](T_e), 1e-12)) if bkey and bkey in paths.p0 else math.exp(-flat_base.get(item["pair"], 0.0) * (T_s - T_e))
-    S_T = S_T * carry_b / carry_q                 # the rate for delivery at settlement, as the expiry leaves it
-    v = np.zeros(paths.n_paths)
-    if spec.style in ("EUROPEAN", "AMERICAN", "DIGITAL"):
-        v = np.array([_expired(spec, float(s), 1.0) for s in S_T])
-    elif spec.style in ("BARRIER", "DOUBLE_BARRIER"):
-        van = np.array([_expired(ExoticSpec("EUROPEAN", spec.option_type, strike=spec.strike), float(s), 1.0) for s in S_T])
-        alive_pays = spec.barrier_type.endswith("OUT")
-        v = np.where(knocked != alive_pays, van, spec.rebate if spec.style == "BARRIER" else 0.0)
-    else:                                       # TOUCH
-        hit_pays = spec.touch_type in ("ONE_TOUCH", "DOUBLE_ONE_TOUCH")
-        v = np.where(knocked == hit_pays, spec.payout, 0.0)
-        if spec.pay_at_hit:
-            v = np.where(knocked, 0.0, v)        # paid at the hit, already settled
-    return k * scale * v * dfq
+    return fx_option_payoff(item, paths, fx_to_usd, flat_base) * dfq

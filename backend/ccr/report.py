@@ -148,7 +148,7 @@ def counterparty_report(db: Session, user: dict, cp, trades: list, asof: date, m
     if exposure:
         p_rw = simulate(rw, curves, spots, spot_rates, asof, months, n_paths, seed=7)
         V_rw, today = netted_paths(ns, p_rw, fx, flat_base)
-        flows = flows_per_step(ns, p_rw, fx) if csa.collateralised else None
+        flows = flows_per_step(ns, p_rw, fx, flat_base=flat_base) if csa.collateralised else None
         ex = exposures(V_rw, p_rw.t, csa, flows=flows, lag_values=lagged_set(ns, p_rw, fx, exact) if csa.collateralised else None)
     else:
         p_rw, ex = p_rn, None
@@ -163,7 +163,7 @@ def counterparty_report(db: Session, user: dict, cp, trades: list, asof: date, m
     if not saccr_rows and not saccr_notes:
         saccr_notes = ["no trade of the set maps to an SA-CCR row: its capital charge is the interest-rate add-on on the gross notional"]
     cv = cva_of(V_rn, p_rn.t, p0, csa, gross, cp_cds_bp=float(st["cp_cds_bp"]), lgd=float(st["lgd"]),
-                flows=flows_per_step(ns, p_rn, fx) if csa.collateralised else None,
+                flows=flows_per_step(ns, p_rn, fx, flat_base=flat_base) if csa.collateralised else None,
                 maturity_y=max((ns.max_maturity - asof).days / 365.0, 1 / 12), deflator=P.get("deflator"), saccr=saccr_rows, lag_values=lagged_set(ns, p_rn, fx, exact) if csa.collateralised else None)
     grid = [d.isoformat() for d in p_rw.grid[1:]]
     out = {**base, "empty": False, "exact_lag": exact, "asof": asof.isoformat(), "grid": grid, "t": [float(x) for x in p_rw.t[1:]], "n_paths": n_paths, "months": months,
