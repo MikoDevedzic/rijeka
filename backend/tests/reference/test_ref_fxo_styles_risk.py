@@ -3,7 +3,9 @@
 Risk: every sensitivity on the ticket beside QuantLib priced again from nothing on the same moved market.
 
 Charges: a bought option is never worth less than nothing, so its discounted expected exposure is its price on every
-date until it pays (an option that pays at a touch: its price less the price of having been touched by then). The
+date until it pays (an option that pays at a touch: its price less the price of having been touched by then; an
+American: its price on the paths its holder has not exercised by then, on a lattice written here with the critical
+spot read off QuantLib's prices). The
 funding cost, the funding benefit of the same option sold and the carry of fully margined collateral are then one
 integral of QuantLib's price, with no path. Initial margin does need paths: a simulation written here, on daily
 steps, prices the option with QuantLib at both ends of the ten days."""
@@ -83,7 +85,6 @@ CASES = {
     "one-touch at expiry 6M": (E("TOUCH", payout=Q, touch_type="ONE_TOUCH", barrier=1.10, pay_at_hit=False), _touch(P, 1.10, True), 182, 0.085, (1.10, None)),
     "double no-touch 6M": (E("TOUCH", payout=Q, touch_type="DOUBLE_NO_TOUCH", lower=1.10, upper=1.23), _double(1.10, 1.23, ql.CashOrNothingPayoff(C, 0.0, Q), ql.AnalyticDoubleBarrierBinaryEngine, 1.0), 182, 0.085, (1.10, 1.23)),
 }
-EUROPEAN_OF = {"American put 12M": _european(P, S0), "American call 6M": _european(C, 1.15)}
 
 
 def _ql(make, days, vol, S=S0, rq=RQ, rb=RB) -> float:
@@ -125,14 +126,63 @@ def _run(name, csa, direction="BUY", **kw):
     return fx_xva.option_xva(inp, csa, n_paths=6000 if slow else 20000, cp_cds_bp=85.0, own_cds_bp=42.0, ftp_bp=65.0, lgd=0.6, own_lgd=0.6, **kw)
 
 
+def _critical(name, left: int) -> float:
+    """The spot the holder exercises an American at with `left` days to go: where QuantLib's price meets the exercise value."""
+    spec, make, _days, vol, _ = CASES[name]
+    put = spec.option_type == "PUT"
+    held = lambda s: _ql(make, left, vol, S=s) / N - ((spec.strike - s) if put else (s - spec.strike)) > 1e-7       # noqa: E731
+    a, b = (spec.strike, spec.strike * 0.4) if put else (spec.strike, spec.strike * 2.5)                          # held at a, exercised at b
+    if held(b):
+        return 0.0 if put else math.inf
+    for _ in range(40):
+        m = 0.5 * (a + b)
+        a, b = (m, b) if held(m) else (a, m)
+    return b
+
+
+def _critical_by_day(name) -> np.ndarray:
+    """(days + 1) critical spots, by the day since today: on QuantLib's at thirty dates, denser near the expiry."""
+    days = CASES[name][2]
+    left = np.unique(np.round(days * np.linspace(0.0, 1.0, 30) ** 2).astype(int))[1:]
+    at = [_critical(name, int(d)) for d in left]
+    return np.interp(days - np.arange(days + 1), left, at)
+
+
+def _american_owed(name, at, a_day: int = 10) -> np.ndarray:
+    """The discounted price on the paths not yet exercised, by date: a lattice of ten steps a day run FORWARD, the
+    probability taken off it where the spot is at or beyond the critical one. (A holder who looks once a day exercises
+    later: 1.5 % more is owed over the put's life at one step a day, under half of one at ten.)"""
+    spec, make, days, vol, _ = CASES[name]
+    put, crit = spec.option_type == "PUT", _critical_by_day(name)
+    dt = 1 / (365 * a_day)
+    h = vol * math.sqrt(dt)
+    p = (math.exp((RQ - RB) * dt) - math.exp(-h)) / (math.exp(h) - math.exp(-h))
+    prob, out, dates = np.array([1.0]), {}, {int(d) for d in at}
+    for k in range(days * a_day + 1):
+        s = S0 * np.exp(h * np.arange(-k, k + 1, 2))
+        d, whole = k / a_day, k % a_day == 0
+        if d < days:
+            c = float(np.interp(d, np.arange(days + 1), crit))
+            prob = np.where((s <= c) if put else (s >= c), 0.0, prob)
+        if whole and int(d) in dates:
+            d = int(d)
+            on = prob > 1e-12
+            g = np.linspace(math.log(s[on].min()) - 1e-9, math.log(s[on].max()) + 1e-9, 80)
+            v = (CubicSpline(g, [_ql(make, days - d, vol, S=math.exp(x)) for x in g])(np.log(s[on])) if d < days
+                 else N * np.maximum((spec.strike - s[on]) if put else (s[on] - spec.strike), 0.0))
+            out[d] = math.exp(-RQ * d / 365) * float((prob[on] * v).sum())
+        prob = np.concatenate([prob * (1 - p), [0.0]]) + np.concatenate([[0.0], prob * p])
+    return np.array([out[int(d)] for d in at])
+
+
 def _price_owed(name) -> tuple[float, float]:
     """(the integral over the life of the discounted expected exposure, the same while neither party has defaulted),
-    from QuantLib's prices alone. The paths value an American as its European after today, as the run says."""
+    from QuantLib's prices alone."""
     spec, make, days, vol, _ = CASES[name]
     T = days / 365
-    v0 = _ql(EUROPEAN_OF.get(name, make), days, vol)
+    v0 = _ql(make, days, vol)
     at = np.linspace(0, days, 27).round().astype(int)
-    owed = np.array([v0 - (_ql(make, int(d), vol) if d else 0.0) if spec.pay_at_hit else v0 for d in at])
+    owed = _american_owed(name, at) if spec.style == "AMERICAN" else np.array([v0 - (_ql(make, int(d), vol) if d else 0.0) if spec.pay_at_hit else v0 for d in at])
     t = at / 365.0
     alive = np.exp(-(0.0085 / 0.6 + 0.0042 / 0.6) * t)
     assert t[-1] == pytest.approx(T)
@@ -163,7 +213,8 @@ def test_the_benefit_is_the_sold_options_and_the_carry_changes_side_with_it():
 def _margin_by_day(name, dates_y, lag_days=15, n=60000) -> list[float]:
     """The 99th percentile fall of the value over the ten business days (0.04 of a year, read as 14.6 days) to each date."""
     spec, make, days, vol, levels = CASES[name]
-    make = EUROPEAN_OF.get(name, make)
+    american = spec.style == "AMERICAN"
+    crit, put = (_critical_by_day(name) if american else None), spec.option_type == "PUT"
     rng = np.random.default_rng(20261216)
     out, T = [], days / 365
     lag = 10 / 250
@@ -171,6 +222,7 @@ def _margin_by_day(name, dates_y, lag_days=15, n=60000) -> list[float]:
         pre = np.linspace(0.0, t - lag, max(int(round((t - lag) * 365)), 1) + 1)
         post = np.linspace(t - lag, t, lag_days + 1)
         x, hit, ends = np.full(n, math.log(S0)), np.zeros(n, dtype=bool), []
+        taken = np.zeros(n)                                                    # what an American paid if exercised inside the ten days
         for grid in (pre, post):
             for a, b in zip(grid, grid[1:]):
                 h = b - a
@@ -180,6 +232,11 @@ def _margin_by_day(name, dates_y, lag_days=15, n=60000) -> list[float]:
                         d0, d1 = side * (math.log(lv) - x), side * (math.log(lv) - y)
                         hit |= (d1 <= 0) | (rng.random(n) < np.exp(-2 * np.maximum(d0, 0) * np.maximum(d1, 0) / (vol * vol * h)))
                 x = y
+                if american:
+                    c = float(np.interp(b * 365, np.arange(days + 1), crit))
+                    now = ~hit & ((x <= math.log(c)) if put else (x >= math.log(c)))
+                    taken[now] = N * np.abs(np.exp(x[now]) - spec.strike) if grid is post else 0.0
+                    hit |= now
             ends.append((grid[-1], x.copy(), hit.copy()))
         vals = []
         for s, xs, hs in ends:
@@ -187,7 +244,9 @@ def _margin_by_day(name, dates_y, lag_days=15, n=60000) -> list[float]:
             lo, up = levels or (None, None)
             g = np.linspace(max(xs.min(), math.log(lo) + 1e-6) if lo else xs.min(), min(xs.max(), math.log(up) - 1e-6) if up else xs.max(), 160)
             v = np.maximum(CubicSpline(g, [_ql(make, left, vol, S=math.exp(k)) for k in g])(np.clip(xs, g[0], g[-1])), 0.0)
-            if levels:
+            if american:
+                vals.append(np.where(hs, taken, v))                            # exercised before the ten days began: nothing at either end
+            elif levels:
                 vals.append(np.where(hs, _after(name, np.exp(xs), left, vol), v))
             else:
                 vals.append(v)

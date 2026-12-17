@@ -93,7 +93,7 @@ test('a cap\'s DETAILS offers no swap schedule; an amortizing swap says where it
   expectClean(problems)
 })
 
-test('the XVA tab says what the run did that the figures do not: a basis swap with nothing on the paths, an American option as its European; a Bermudan is run as one', async ({ app, problems }) => {
+test('the XVA tab says what the run did that the figures do not: a basis swap with nothing on the paths, an American option exercised early; a Bermudan is run as one', async ({ app, problems }) => {
   const bank = (win) => win.locator('select').filter({ has: app.locator('option', { hasText: 'RIJEKA DEMO BANK AG' }) }).first().selectOption({ label: 'RIJEKA DEMO BANK AG' })
   const run = async (win, route) => {
     await win.getByRole('button', { name: 'XVA', exact: true }).click()
@@ -129,7 +129,7 @@ test('the XVA tab says what the run did that the figures do not: a basis swap wi
   await bank(win)
   await price(app, win, '/api/currency/option/price')
   await run(win, '/api/xva/currency-option')
-  await expect(win.getByText('AMERICAN, run on the paths as its European (a lower bound)')).toBeVisible()
+  await expect(win.getByText('AMERICAN, exercised on the paths when it is worth it')).toBeVisible()
   await win.screenshot({ path: `${SHOTS}/xva-american-words.png` })
   expectClean(problems)
 })

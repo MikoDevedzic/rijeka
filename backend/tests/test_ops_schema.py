@@ -19,23 +19,28 @@ class _DB:
 def fresh_presence_caches():
     """The presence checks cache per process; start from nothing and leave nothing behind for the other tests."""
     import modules
+    from activity import store as astore
     from api.routes import counterparties
     from chain import pending
     from collateral import store as cstore
+    from health import store as hstore
     from ipv import store as istore
     from jobs import queue
     from settlement import store as fstore
     dicts = (modules._PRESENT, counterparties._CAPITAL_PRESENT, cstore._tables, istore._tables, fstore._tables)
     timed = (pending._table, queue._table)
-    saved = [dict(d) for d in dicts + timed]
+    states = (astore._state, hstore._state)
+    saved = [dict(d) for d in dicts + timed + states]
     for d in dicts:
         d.clear()
     for d in timed:
         d.update(present=None, at=0.0)
+    for d in states:
+        d.update(present=False, present_at=0.0)
     ops._schema_cache.update(at=0.0, body=None)
     yield
     ops._schema_cache.update(at=0.0, body=None)
-    for d, s in zip(dicts + timed, saved, strict=True):
+    for d, s in zip(dicts + timed + states, saved, strict=True):
         d.clear(); d.update(s)
 
 
