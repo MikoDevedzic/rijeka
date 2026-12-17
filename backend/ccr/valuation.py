@@ -73,8 +73,16 @@ class NettingSet:
                         lg.setdefault("effective_date", None); lg.setdefault("maturity_date", None)
                         lg["effective_date"] = lg["effective_date"] or str(t.effective_date); lg["maturity_date"] = lg["maturity_date"] or str(t.maturity_date)
                     if itype in O.SWAPTIONS:
-                        self.items.append(self._swaption(t, legs, ccy, mkt)); self.currencies.add(ccy)
-                        continue
+                        from settlement import exercise as EX
+                        o = EX.of_trade(db, user, t, legs, asof, mkt)
+                        if o is None:
+                            self.items.append(self._swaption(t, legs, ccy, mkt)); self.currencies.add(ccy)
+                            continue
+                        # exercised: the swap delivered, from our side, with no option left in it; lapsed: nothing
+                        legs = EX.delivered_legs(t, legs, o["on"], asof) if o["outcome"] == "EXERCISED" else []
+                        if not legs:
+                            self.skipped.append({"trade_ref": t.trade_ref, "reason": EX.words(o)})
+                            continue
                     scheds = [(lg, leg_schedule(lg, asof)) for lg in legs]
                     item = {"trade": t, "kind": "SWAP", "ccy": ccy, "legs": scheds, "maturity": max(s[-1][1] for _, s in scheds if s), "caplets": []}
                     for lg, sched in scheds:
@@ -118,7 +126,8 @@ class NettingSet:
     def _swaption(self, t, legs: list[dict], ccy: str, mkt) -> dict:
         """A swaption as an item: the underlying's legs re-dated to start at expiry, struck at K. A Bermudan carries its
         exercise dates still to come (`exercises`); one booked with no dates is exercised on its expiry alone, as its
-        signed record says. A date that has passed is read as not exercised: no exercise is recorded on a trade."""
+        signed record says. A date that has passed with no exercise recorded on it is read as not exercised (an option
+        exercised, or past its last date, does not come here: settlement/exercise.py)."""
         terms = O.swaption_terms(t, legs, self.asof)
         expiry = terms["expiry"]
         if expiry is None:

@@ -576,6 +576,8 @@ def _trade_paths(trade, db: Session, user: dict, a: float, sigma: float, curve, 
     ns = NettingSet(db, user, [trade], val_date, mkt=mkt)
     itype = str(trade.instrument_type or "").upper()
     if not ns.items:
+        if itype == "IR_SWAPTION" and any("lapsed" in str(x.get("reason", "")) for x in ns.skipped):
+            raise HTTPException(status_code=422, detail="XVA has nothing to run on: the swaption lapsed, so nothing is owed either way.")
         # in fixed words: the reason the engine gives can carry the sender's own text, which is not repeated
         if any(str(x.get("reason", "")).endswith("not simulated yet") for x in ns.skipped):
             name = NOT_ON_PATHS.get(itype, "this instrument")

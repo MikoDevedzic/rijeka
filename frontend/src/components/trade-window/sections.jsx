@@ -724,7 +724,7 @@ function SwapCashflowTables({ result, productKey, state }) {
             <span style={{
               fontSize: 12, fontWeight: 700,
               letterSpacing: '0.12em', color: 'var(--blue)',
-            }}>UNDERLYING FORWARD SWAP CASHFLOWS</span>
+            }}>{result.exercise ? (result.exercise.outcome === 'EXERCISED' ? 'CASHFLOWS OF THE SWAP DELIVERED' : 'LAPSED') : 'UNDERLYING FORWARD SWAP CASHFLOWS'}</span>
             <span style={{
               fontSize: 12,
               padding: '1px 6px',
@@ -737,9 +737,11 @@ function SwapCashflowTables({ result, productKey, state }) {
             </span>
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
-            {'On exercise the swaption delivers the swap below: the legs the ticket books, each valued on its own dates. '}
+            {result.exercise
+              ? (result.exercise.outcome === 'EXERCISED' ? 'The swaption has been exercised, or is read as exercised (CONFIRM tab): its swap, from our side. ' : 'The swaption has lapsed, or is read as lapsed (CONFIRM tab): nothing is left to pay. ')
+              : 'On exercise the swaption delivers the swap below: the legs the ticket books, each valued on its own dates. '}
             {result.underlying_error ? <span data-testid="swaption-underlying-error">{`It could not be valued: ${result.underlying_error}. `}</span> : null}
-            {fixedLeg && floatLeg && Number.isFinite(Number(fixedLeg.pv) + Number(floatLeg.pv))
+            {!result.exercise && fixedLeg && floatLeg && Number.isFinite(Number(fixedLeg.pv) + Number(floatLeg.pv))
               ? <span data-testid="swaption-underlying-npv">{'The two legs add to '}<span className="tbw-mono">{fmtPnl(Number(fixedLeg.pv) + Number(floatLeg.pv))}</span>{' today, the value of that swap at the strike: near nothing when the strike is at the money (the option is struck on yearly unadjusted dates, the swap pays after each).'}</span>
               : null}
           </div>
@@ -752,13 +754,13 @@ function SwapCashflowTables({ result, productKey, state }) {
         gap: 6,
         marginBottom: 10,
       }}>
-        <CashflowSummaryCard label={isSwpn ? 'OPTION NPV' : 'NET NPV'}
+        <CashflowSummaryCard label={isSwpn && !result.exercise ? 'OPTION NPV' : 'NET NPV'}
           value={fmtPnl(npv)}
           colorKey={signKey(npv)} />
-        <CashflowSummaryCard label={isSwpn ? 'FWD FIXED LEG PV' : 'FIXED LEG PV'}
+        <CashflowSummaryCard label={isSwpn && !result.exercise ? 'FWD FIXED LEG PV' : 'FIXED LEG PV'}
           value={fixedLeg ? fmtPnl(fixedLeg.pv) : '\u2014'}
           colorKey={signKey(fixedLeg?.pv)} />
-        <CashflowSummaryCard label={isSwpn ? 'FWD FLOAT LEG PV' : 'FLOAT LEG PV'}
+        <CashflowSummaryCard label={isSwpn && !result.exercise ? 'FWD FLOAT LEG PV' : 'FLOAT LEG PV'}
           value={floatLeg ? fmtPnl(floatLeg.pv) : '\u2014'}
           colorKey={signKey(floatLeg?.pv)} />
         <CashflowSummaryCard label="PERIODS"

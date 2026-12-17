@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 
 from pnl.market import Market, quote_differs, quote_key, is_vol_surface
 from pnl.valuation import points_curve, spot_curve, trade_curves, value
+from pricing.bermudan import ROLL_DAYS
 
 log = logging.getLogger("rijeka.pnl")
 
@@ -75,28 +76,39 @@ class Valuer:
         return self.memo[key]
 
 
-def cash_settled(db: Session, trade, d0: date, d1: date) -> dict[str, float]:
+def _swaption_cash(v: dict, trade) -> Optional[tuple[float, date]]:
+    """(sign, from) for the coupons a swaption pays: those of the periods from its exercise on, turned round when we sold
+    it (its booked legs are the holder's). None while it is an option or once it has lapsed: it pays none."""
+    o = v.get("exercise")
+    if not o or o["outcome"] != "EXERCISED":
+        return None
+    sold = str((getattr(trade, "terms", None) or {}).get("side", "BUY")).upper() in ("SELL", "SHORT", "WRITE")
+    return (-1.0 if sold else 1.0), date.fromisoformat(o["on"])
+
+
+def cash_settled(db: Session, trade, d0: date, d1: date, turn: float = 1.0, since: Optional[date] = None) -> dict[str, float]:
     """Flows that left the mark between the closes: paid in [d0, d1), signed from our side, by currency.
 
     The pricer keeps a flow in a trade's value on its payment date (pricing/ir_swap.py skips only
     payments before the valuation date), so a coupon paying on d1 is still in today's mark and
     leaves it tomorrow, when it is cash. Counting (d0, d1] counted it twice on its payment date,
-    once in the mark and once as cash, and took it back the next day, until 2026-11."""
+    once in the mark and once as cash, and took it back the next day, until 2026-11.
+    `turn` and `since`: an exercised swaption's (_swaption_cash)."""
     out: dict[str, float] = {}
     try:
         rows = db.execute(text(
-            "SELECT c.currency, coalesce(c.amount_override, c.amount) AS amt, l.direction FROM cashflows c "
+            "SELECT c.currency, coalesce(c.amount_override, c.amount) AS amt, l.direction, c.period_start FROM cashflows c "
             "JOIN trade_legs l ON l.id = c.leg_id WHERE c.trade_id = :t AND c.payment_date >= :d0 AND c.payment_date < :d1"),
             {"t": str(getattr(trade, "_cash_id", None) or trade.id), "d0": d0, "d1": d1}).all()
     except Exception as e:          # noqa: BLE001 — no schedule, no cash
         log.debug("cash: %s", e); db.rollback(); return out
     for r in rows:
-        if r.amt is None:
+        if r.amt is None or (since is not None and r.period_start is not None and (r.period_start - since).days < -ROLL_DAYS):
             continue
         amt = float(r.amt)
         sign = -1.0 if str(r.direction or "").upper().startswith("PAY") else 1.0
         # stored amounts may already carry a sign; a signed amount is taken as is
-        v = amt if amt < 0 else sign * abs(amt)
+        v = turn * (amt if amt < 0 else sign * abs(amt))
         out[str(r.currency).upper()] = out.get(str(r.currency).upper(), 0.0) + v
     return out
 
@@ -124,7 +136,12 @@ def explain_trade(db: Session, user: dict, trade, d0: date, d1: date, m0: Market
     ccy = v00["ccy"]
     v10 = v(trade, d1, m0)
     rows.append({"bucket": "CARRY", "label": "Theta & roll-down", "ccy": ccy, "pnl": v10["npv"] - v00["npv"]})
-    for c, amt in cash_settled(db, trade, d0, d1).items():
+    if str(trade.instrument_type or "").upper() == "IR_SWAPTION":
+        pays = _swaption_cash(v10, trade)
+        paid = cash_settled(db, trade, d0, d1, *pays) if pays else {}
+    else:
+        paid = cash_settled(db, trade, d0, d1)
+    for c, amt in paid.items():
         rows.append({"bucket": "CASH", "label": f"Cash settled {c}", "ccy": c, "pnl": amt})
     mk, cur = m0, v10["npv"]
     moved: list[str] = []

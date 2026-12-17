@@ -800,6 +800,10 @@ export function partialTerminate(tradeId, body, sig = {}) {
 /** The desk's record that a digital-asset option's barrier was touched ({knocked: true, on, level?}), never was
  *  ({knocked: false}, once expired), or neither ({knocked: null}). The settlement and the valuation read it. */
 export function recordKnock(tradeId, body) { return _authedJson('/api/currency/knock/' + tradeId, 'POST', body) }
+/** What the desk may record on a swaption that has reached an exercise date, and what it is read as until then. */
+export function exerciseState(tradeId) { return _authed('/api/trade-events/exercise/' + tradeId) }
+/** The desk's record: {outcome: 'EXERCISED', on}, {outcome: 'LAPSED'}, or {outcome: null} to take it off. */
+export function recordExercise(tradeId, body) { return _authedJson('/api/trade-events/exercise/' + tradeId, 'POST', body) }
 export function terminateRequest(tradeId) { return _authed('/api/chain/terminate-request/' + tradeId) }
 export function terminateOnChain(tradeId, sig = {}, reason = null) {
   return _authedJson('/api/chain/terminate/' + tradeId, 'POST', { ...sig, reason }, { 'Idempotency-Key': crypto.randomUUID() })

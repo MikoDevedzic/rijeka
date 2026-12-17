@@ -600,7 +600,7 @@ _TRADE_CACHE: dict[tuple[str, str], tuple[float, Any, list[dict]]] = {}
 TRADE_CACHE_TTL_SECONDS = 90.0
 _TRADE_CACHE_MAX = 2048
 _TRADE_FIELDS = ("id", "trade_ref", "instrument_type", "structure", "asset_class", "effective_date", "maturity_date",
-                 "discount_curve_id", "forecast_curve_id", "terms", "notional", "notional_ccy", "user_id", "status")
+                 "discount_curve_id", "forecast_curve_id", "terms", "notional", "notional_ccy", "user_id", "status", "trade_date", "counterparty_id")
 
 
 def _trade_snapshot(trade_id: str, user_id: str):
@@ -678,6 +678,21 @@ def price_trade(
             lg["discount_curve_id"] = trade.discount_curve_id or next(iter(c.curve_id for c in request.curves), None)
         if not lg.get("forecast_curve_id") and str(lg.get("leg_type", "")).upper() == "FLOAT":
             lg["forecast_curve_id"] = trade.forecast_curve_id or lg["discount_curve_id"]
+
+    # A swaption that has expired is the swap it delivered, from our side, or nothing (settlement/exercise.py). Its
+    # booked legs are the holder's whichever side we are on.
+    exercised = None
+    if str(trade.instrument_type or "").upper() == "IR_SWAPTION":
+        from pnl.market import Market
+        from settlement import exercise as EX
+        o = EX.of_trade(db, user, trade, legs, val_date, Market(db, user["sub"], val_date))
+        if o is not None:
+            exercised = EX.view(o)
+            legs = EX.delivered_legs(trade, legs, o["on"], val_date) if o["outcome"] == "EXERCISED" else []
+            if not legs:
+                return {"trade_id": str(trade.id), "valuation_date": val_date.isoformat(), "curve_mode": _curve_mode(request.curves), "staleness": None,
+                        "curve_pillars": {}, "fixings": [], "npv": 0.0, "ir01": 0.0, "ir01_disc": 0.0, "theta": 0.0, "gamma": 0.0, **_options_summary([]),
+                        "legs": [], "exercise": exercised}
 
     # Sprint 13 — PRODUCT_TAXONOMY §1.11.1: gate IR_SWAPTION on underlying with embedded options
     try:
@@ -792,6 +807,8 @@ def price_trade(
         # worst vol tier, and what could not be priced. All None / empty on a swap with no embedded option.
         **_options_summary(result.legs),
         "legs":      [_lr(lr) for lr in result.legs],
+        # only on a swaption past its last exercise date, or exercised before it: what has become of it, and on whose word
+        **({"exercise": exercised} if exercised else {}),
     }
 
 

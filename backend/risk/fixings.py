@@ -24,7 +24,7 @@ Settlement fixings. A non-deliverable forward (a currency NDF, a digital-asset f
 published price on its fixing date. Each is listed on that date, by pair and source, with the notional that fixes
 and the value of 1 % on the price (the trade's own spot 01, which is on its forward).
 
-Not in it, and said so in the result: caps, floors and swaptions (an option on a fixing is a delta, not a
+Not in it, and said so in the result: caps, floors and swaptions not yet exercised (an option on a fixing is a delta, not a
 notional), option expiries, and anything the valuation could not price. A floating leg that carries a cap or a
 floor is listed as the plain reset it would be without it, and counted. One pricing of each rates trade is made
 for this (pnl.valuation.priced_legs), on the market and date of the ladder.
@@ -170,6 +170,16 @@ def book_fixings(db, user: dict, trades, d: date, mkt, fx: Callable[[str], Optio
             continue
         itype = str(t.instrument_type or "").upper()
         try:
+            if itype == "IR_SWAPTION":
+                # exercised, it is a swap like any other, from our side; lapsed, it has nothing left to fix
+                from settlement import exercise as EX
+                own = _trade_legs(db, user, t)
+                o = EX.of_trade(db, user, t, own, d, mkt)
+                if o is not None:
+                    if o["outcome"] != "EXERCISED":
+                        continue
+                    t = EX.delivered_trade(t, own, o["on"], d)
+                    itype = t.instrument_type
             if itype in OPTIONAL:
                 not_covered[itype] = not_covered.get(itype, 0) + 1
                 continue

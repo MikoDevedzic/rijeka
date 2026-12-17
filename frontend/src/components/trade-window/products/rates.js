@@ -383,6 +383,8 @@ registerProduct({
     metrics: r => {
       // a Bermudan's answer carries what its later dates are worth over the European on the expiry; it is shown in
       // place of the Hull-White cross-check, which a Bermudan (priced on that model) has no use for
+      // exercised or lapsed it is no option: the swap delivered, or nothing (the API's `exercise`)
+      if (r.exercise) return [metricCurrency('NET NPV', r.npv), metricCurrency('IR01', r.ir01), metricCurrency('THETA', r.theta)]
       const isBermudan = r.structure === 'BERMUDAN'
       const m = [
         metricCurrency('OPTION NPV', r.npv),
@@ -410,7 +412,7 @@ registerProduct({
   },
 
   footer: {
-    metrics: r => [
+    metrics: r => r.exercise ? [metricCurrency('NET NPV', r.npv), metricCurrency('IR01', r.ir01), metricCurrency('THETA/day', r.theta)] : [
       metricCurrency('OPTION NPV', r.npv),
       metricCurrency('VEGA/1bp',   r.vega),
       metricCurrency('IR01',       r.ir01),
