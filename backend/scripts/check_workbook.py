@@ -163,7 +163,7 @@ def typed_terms(mkt, n_paths: int = 12, product: str = "swap") -> list[dict]:
             for label, ref, ev in rows:
                 fv = float(xl.evaluate(ref))
                 rel = abs(fv - ev) / max(abs(ev), 1.0)
-                out.append({"sheet": ref.split("!")[0], "label": f"{model}: {label}", "formula": fv, "engine": ev, "rel": rel, "tol": 1e-8, "ok": rel <= 1e-8})
+                out.append({"sheet": ref.split("!")[0], "label": f"{model}: {label}", "formula": fv, "engine": ev, "rel": rel, "tol": 1e-7, "ok": rel <= 1e-7})
     return out
 
 

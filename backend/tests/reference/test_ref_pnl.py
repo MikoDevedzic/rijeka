@@ -150,9 +150,9 @@ def _sqlite_cash(coupon: float):
     eng = create_engine("sqlite://")
     s = Session(eng)
     s.execute(text("CREATE TABLE trade_legs (id TEXT, direction TEXT)"))
-    s.execute(text("CREATE TABLE cashflows (trade_id TEXT, leg_id TEXT, currency TEXT, amount REAL, amount_override REAL, payment_date DATE)"))
+    s.execute(text("CREATE TABLE cashflows (trade_id TEXT, leg_id TEXT, currency TEXT, amount REAL, amount_override REAL, payment_date DATE, period_start DATE)"))
     s.execute(text("INSERT INTO trade_legs VALUES ('L2', 'RECEIVE')"))
-    s.execute(text("INSERT INTO cashflows VALUES ('T1', 'L2', 'USD', :a, NULL, :d)"), {"a": coupon, "d": D1})
+    s.execute(text("INSERT INTO cashflows VALUES ('T1', 'L2', 'USD', :a, NULL, :d, NULL)"), {"a": coupon, "d": D1})
     return s
 
 

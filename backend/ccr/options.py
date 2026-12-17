@@ -183,9 +183,8 @@ def caplets_of(leg: dict, sched: list, trade_direction_sign: float, vol_bp: floa
 
 
 # A caplet on a compounded overnight rate pays N·max(G − 1 − τK, 0) after its period, G being what one unit placed at
-# the period's start has grown to by its end. On the paths that growth is a product of the grid's own bonds
-# (ccr.simulate.growth), each an exponential of the factor at its grid date, so the logarithm of G is a sum of the
-# factor's values at grid dates and, seen from an earlier grid date, is normal. Its mean under the measure of the
+# the period's start has grown to by its end. The logarithm of G is the rate's integral over the period, normal under
+# Hull-White and on the paths, which carry the integral with the rate (ccr.simulate.account). Its mean under the measure of the
 # period's end is fixed by the bonds on the path; its variance is known in closed form. The caplet is therefore the
 # Black formula on the growth factor, exact in the paths' own model: the value before a period, during it and at its
 # end are one calculation, the value discounted along the path is a martingale, and expected exposure does not step
@@ -194,44 +193,19 @@ def caplets_of(leg: dict, sched: list, trade_direction_sign: float, vol_bp: floa
 # fixes in arrears, and a vol that was not the paths' own, so the value stepped at each fixing by the ratio of the two
 # vols. A cap, a floor and a collar were not valued on the paths at all.)
 
-def _growth_weights(paths: Paths, key: str, a_t: float, b_t: float) -> dict[int, float]:
-    """ln G(a, b) = constant + Σ_k w_k·x_k over grid dates k: the weights, as ccr.simulate.growth builds the growth
-    (from a to the next grid date and from the last grid date to b at the bond seen on the grid date before; whole
-    steps on the account)."""
-    f = paths.calib.factors[key]
-    a = max(f.a, 1e-4)
-    B = lambda tau: (1.0 - math.exp(-a * max(tau, 0.0))) / a
-    t = paths.t
-    last = len(t) - 1
-    ja = min(int(np.searchsorted(t, a_t + 1e-12, side="right") - 1), last)
-    jb = min(int(np.searchsorted(t, b_t + 1e-12, side="right") - 1), last)
-    if ja == jb:
-        return {ja: B(b_t - float(t[ja])) - B(a_t - float(t[ja]))}
-    w = {ja: B(float(t[ja + 1]) - float(t[ja])) - B(a_t - float(t[ja]))}
-    for k in range(ja + 1, jb):
-        w[k] = B(float(t[k + 1]) - float(t[k]))
-    if b_t > float(t[jb]) + 1e-12:
-        w[jb] = w.get(jb, 0.0) + B(b_t - float(t[jb]))
-    return w
-
-
 def growth_variance(paths: Paths, key: str, i: int, a_t: float, b_t: float, at: Optional[float] = None) -> float:
-    """The variance of ln G(a, b), seen from grid date i (a ≥ t_i): Σ_j Σ_k w_j·w_k·Cov(x_j, x_k | x_i) over the grid
-    dates after i, with Cov(x_j, x_k | x_i) = σ²/(2a)·e^(−a(t_k − t_j))·(1 − e^(−2a(t_j − t_i))) for i < j ≤ k: the factor
-    is stepped exactly (ccr.simulate), so this is the model's own figure, not an approximation of it. With `at` it is
-    seen from that time inside the step that ends at grid date i: the dates still to come are i and those after it."""
+    """The variance of ln G(a, b), seen from grid date i (or from the time `at`), a not before it: the Hull-White model's
+    own, σ²·[∫ from t to a of (B(b − u) − B(a − u))² du + ∫ from a to b of B(b − u)² du], B(τ) = (1 − e^(−aτ))/a, in closed
+    form. The paths carry the rate and its integral with their exact joint law (ccr.simulate.account), so it is their
+    variance too, whatever the grid. (Until 17 December 2026 the paths had no interest of their own inside a step, and
+    this was a sum over the grid dates.)"""
+    from ccr.simulate import interest_moments
     f = paths.calib.factors[key]
     a, sig = max(f.a, 1e-4), max(f.sigma, 1e-6)
-    t = paths.t
-    t_i = float(t[i]) if at is None else float(at)
-    w = {k: v for k, v in _growth_weights(paths, key, a_t, b_t).items() if (k > i if at is None else float(t[k]) > t_i + 1e-12)}
-    ks = sorted(w)
-    var = 0.0
-    for j in ks:
-        vj = sig * sig / (2.0 * a) * (1.0 - math.exp(-2.0 * a * (float(t[j]) - t_i)))
-        tail = sum(w[k] * math.exp(-a * (float(t[k]) - float(t[j]))) for k in ks if k > j)
-        var += vj * w[j] * (w[j] + 2.0 * tail)
-    return max(var, 0.0)
+    t_i = float(paths.t[i]) if at is None else float(at)
+    B = (1.0 - math.exp(-a * (b_t - a_t))) / a
+    before = interest_moments(a, sig, max(a_t - t_i, 0.0))[0]         # the state's variance at a: B(b − u) − B(a − u) = e^(−a(a − u))·B
+    return max(before * B * B + interest_moments(a, sig, b_t - a_t)[2], 0.0)
 
 
 def black_on_growth(M: np.ndarray, X: float, v: float, call: bool) -> np.ndarray:

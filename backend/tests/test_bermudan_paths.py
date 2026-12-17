@@ -118,9 +118,9 @@ def test_the_initial_margin_is_the_lattices_ninety_ninth_percentile_fall_over_te
         assert wf.im_profile[12 * k - 1] == pytest.approx(run.ref["im_post"][k], rel=0.03), k
         assert called[12 * k - 1] == pytest.approx(run.ref["im_call"][k], rel=0.03), ("called", k)
     # the bridge between two values, with one variance for every path, misses that the paths where the option moves most
-    # fill the tail: 9 to 15 % under the lattice, which is what stood here until the option was valued a margin period back
+    # fill the tail: 5 to 15 % under the lattice, which is what stood here until the option was valued a margin period back
     old = run_waterfall(run.V[:, 1:], run.V[0, 0], disc, par, csa, settled=-paid, deflator=run.w)
-    assert all(0.84 < old.im_profile[12 * k - 1] / run.ref["im_post"][k] < 0.92 for k in range(FIRST, LAST))
+    assert all(0.84 < old.im_profile[12 * k - 1] / run.ref["im_post"][k] < 0.97 for k in range(FIRST, LAST))
     # and the charge is that margin funded at the spread to the end
     assert wf.mva == pytest.approx(-sum(x * 0.0065 * dt * disc[i + 1] for i, x in enumerate(wf.im_profile)), rel=1e-9)
 
@@ -143,11 +143,11 @@ def test_the_value_a_margin_period_back_is_the_price_and_moves_with_the_swap_bes
     two.items = [run.it, {"kind": "FX_FORWARD", "ccy": "USD"}]
     assert lagged_set(two, run.p, FX) is None
     two.items = [{**run.it, "kind": "SWAP"}]
-    assert lagged_set(two, run.p, FX) is None                # swaps alone keep the bridge between values: right for a swap (test_option_margin)
+    assert lagged_set(two, run.p, FX) is not None            # swaps alone too (test_option_margin)
 
 
 def test_a_european_swaptions_margin_is_the_lattices_too(run):
-    """The bridge between values, which stood here until the rate was taken back, is 12 to 14 % under."""
+    """The bridge between values, which stood here until the rate was taken back, is 8 to 14 % under."""
     eu = {**run.it, "exercises": None}
     V = np.column_stack([O.value_swaption(eu, run.p, i, FX, swap_at) for i in range(len(run.p.t))])
     ref = Lattice(A_, SIG, run.p.p0[KEY], LAST, 100, year=365.25 / 365).bermudan(K, [x[3] for x in eu["fixed_sched"]], FIRST, LAST, run.payer, [FIRST])
@@ -156,7 +156,7 @@ def test_a_european_swaptions_margin_is_the_lattices_too(run):
     bridged = model_im(V[:, 1:], lagged_values(V[:, 1:] - paid, V[0, 0], dt, 0.04, np.random.default_rng(43)) + paid)[1]
     exact = model_im(V[:, 1:], lagged_set(_set(eu), run.p, FX)(0.04, np.random.default_rng(43)) + paid)
     for k in range(FIRST, LAST):
-        assert 0.84 < bridged[12 * k - 1] / (N * ref["im_post"][k]) < 0.90, k
+        assert 0.84 < bridged[12 * k - 1] / (N * ref["im_post"][k]) < 0.93, k
         assert exact[1][12 * k - 1] == pytest.approx(N * ref["im_post"][k], rel=0.03), ("posted", k)
         assert exact[0][12 * k - 1] == pytest.approx(N * ref["im_call"][k], rel=0.03), ("called", k)
 
@@ -238,7 +238,7 @@ def _booked_value(on, terms=None, bump=0.0, moved=False):
     it = {"exercise_type": "BERMUDAN", "strike": K, "is_payer": True, "side": "BUY", "expiry_date": "2027-12-14"}
     legs = [{"leg_type": "FIXED", "direction": "PAY", "notional": N, "fixed_rate": K, "payment_frequency": "ANNUAL", "currency": "USD", "discount_curve_id": "USD_SOFR",
              "effective_date": "2027-12-16", "maturity_date": "2032-12-16"}, {"leg_type": "FLOAT", "direction": "RECEIVE", "notional": N, "effective_date": "2027-12-16", "maturity_date": "2032-12-16"}]
-    trade = SimpleNamespace(terms={**it, **(terms or {})}, trade_date=date(2026, 12, 14), notional=N, notional_ccy="USD", discount_curve_id="USD_SOFR", structure="BERMUDAN")
+    trade = SimpleNamespace(id="b", user_id="u", terms={**it, **(terms or {})}, trade_date=date(2026, 12, 14), notional=N, notional_ccy="USD", discount_curve_id="USD_SOFR", structure="BERMUDAN")
     with patch("pnl.valuation._trade_legs", return_value=legs), patch("api.routes.pricer._build_curve", side_effect=lambda ci, vd, db, uid: Curve(vd, flat_rate=0.0375)), \
          patch("ccr.calibration.mean_reversion", return_value=A_):
         mkt = _market(on, bump)
@@ -260,10 +260,12 @@ def test_a_booked_bermudan_is_revalued_as_one_and_reads_the_surface():
     assert _booked_value(day, {"exercise_schedule_y": [0.25, 0.5, 1.0]})["npv"] == eu["npv"]
     # a date with nothing left to deliver does not stop the trade being valued
     assert _booked_value(day, {"exercise_schedule_y": held["exercise_schedule_y"] + [5.8]})["npv"] == pytest.approx(v["npv"], rel=1e-9)
-    # past its first date it is an option still, on the dates left; past its last it is handed back to the swap
+    # past its first date it is an option still, on the dates left; past its last, with no exercise
+    # recorded and no market saved to read one from, nothing is left and it says so (settlement/exercise.py)
     later = _booked_value(date(2029, 6, 1), held)
     assert later["npv"] > 0 and "3 Europeans" in later["model"]
-    assert _booked_value(date(2032, 1, 5), held) is None
+    gone = _booked_value(date(2032, 1, 5), held)
+    assert gone["npv"] == gone["ir01"] == 0.0 and gone["exercise"]["outcome"] == "LAPSED" and "no exercise recorded" in gone["model"]
     # a day's theta is the next day's value less today's
     assert _booked_value(day + timedelta(days=1), held)["npv"] - v["npv"] == pytest.approx(v["theta"], abs=0.02 * abs(v["theta"]) + 25.0)
     # on a market a ladder or VaR has moved the value is the same, and its own sensitivities are not worked out

@@ -17,8 +17,8 @@ must hold, each checked here on 40,000 paths against Monte Carlo standard errors
    Three things are compared: today's value against the payoff itself simulated on the paths and discounted
    (standard errors), the value at a later date discounted along the path against today's (a martingale), and
    today's value against the continuous-time Hull-White price of the same payoff, whose variance is integrated
-   here by quadrature and put through QuantLib's Black formula. The last differs by what the monthly grid leaves
-   out (the rate's variance inside a step), which is reported and bounded. QuantLib's zero-bond put, the caplet
+   here by quadrature and put through QuantLib's Black formula. The last is the same number since the
+   interest inside a step is drawn with the rate's move (17 December 2026); it stood 0.7 to 3.9 % under before. QuantLib's zero-bond put, the caplet
    on a rate fixed at the period's start, is a lower bound and is shown beside it. (Until 0.60.0 the engine valued
    that forward-looking caplet, at the market's vol before the fixing.)
 
@@ -168,10 +168,7 @@ def caplet_rows(p=None) -> list[Row]:
         typ = ql.Option.Call if kind == "CAP" else ql.Option.Put
         cont = N * ql.blackFormula(typ, X, p0(t_s) / p0(t_e), math.sqrt(var), p0(t_e))
         rows.append(Row("CCR paths", case, "a caplet's value today vs the continuous Hull-White price (QuantLib Black, variance by quadrature)", v0, cont,
-                        "% of value", 6.0, scale=100.0 / cont, kind="convention",
-                        cause="the paths carry the rate's variance at their monthly dates only: inside a step the account grows at the rate "
-                              "seen at the step's start, so a quarterly period has a few percent less variance than the continuous model "
-                              "(3.8 % a year out), and the engine values the caplet at the paths' own variance so that it stays a martingale on them"))
+                        "% of value", 1e-6, scale=100.0 / cont))
         if kind == "CAP":
             t_fix, t_pay = (ps - VAL).days / 365.0, (pe - VAL).days / 365.0
             fwd_looking = N * (1 + K * tau) * model.discountBondOption(ql.Option.Put, 1 / (1 + K * tau), t_fix, t_pay)

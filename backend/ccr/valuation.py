@@ -416,14 +416,16 @@ def netted_paths(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], flat
 
 
 def rate_goes_back(ns: NettingSet) -> bool:
-    """Whether a set's value a margin period back is read off the rate's state then (lagged_set): it holds a rates
-    option (a swaption of either kind, a cap, a floor, a collar, a capped leg), and nothing but rates trades."""
-    return any(it["kind"] == "SWAPTION" or it.get("caplets") for it in ns.items) and all(it["kind"] in ("SWAP", "SWAPTION") for it in ns.items)
+    """Whether a set's value a margin period back is read off the rate's state then (lagged_set): it holds nothing but
+    rates trades. (Until 17 December 2026 a set of swaps alone kept the bridge between its values: within 3 % of a
+    simulation in continuous time with a year to run, and a tenth off in a swap's last quarter, where the interest of
+    the running coupon is most of what moves.)"""
+    return bool(ns.items) and all(it["kind"] in ("SWAP", "SWAPTION") for it in ns.items)
 
 
 def lagged_set(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], exact: Optional[bool] = None):
     """What the set was worth a margin period before every grid date, on the path that led there: the waterfall's
-    `lag_values` (pricing.xva_engine.run_waterfall) for a set of rates trades that holds an option, or None.
+    `lag_values` (pricing.xva_engine.run_waterfall) for a set of rates trades, or None.
 
     The waterfall's own bridge runs between two VALUES, with one variance for all the paths. A swap moves by nearly
     the same amount for a basis point on every path, so it serves a swap. An option does not: out of the money it

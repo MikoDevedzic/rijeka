@@ -1,7 +1,7 @@
 # Changelog
 
 By date, newest first. The API reports its version and commit on `GET /api/ops/health`; the
-methodology document carries its own version (v1.55). Commits on `main` are the detail.
+methodology document carries its own version (v1.56). Commits on `main` are the detail.
 
 ## Not yet released
 
@@ -14,9 +14,42 @@ methodology document carries its own version (v1.55). Commits on `main` are the 
   measurement, where each tolerance comes from, and what the card does not show.
 - **Open to everyone.** No account, and no API for its content: the page reads one file built from the code and
   committed with it. It is linked from the methodology. On a phone nothing is pushed sideways.
-- **What the work found** is at the top of the page, five faults in the engine with their figures as they were and as
-  they are: the Bermudan, the cap's option time and the one-touch's margin and the two readings a comparison with ORE showed up (all below).
+- **What the work found** is at the top of the page, seven faults in the engine with their figures as they were and as
+  they are: the Bermudan, the cap's option time, the one-touch's margin, the American, the interest inside a month and the two
+  readings a comparison with ORE showed up (all below).
 - Journeys: `e2e/evidence.spec.js`, signed in and as a visitor with no account at a phone's width.
+
+**Six approximations taken out, 17 December: every XVA of a rates trade, an American option or an expired swaption changes.**
+
+No ticket's price moves but a swaption's, European or Bermudan, where its volatility lies between two points of the surface. Methodology v1.56.
+
+- **The interest inside a month.** The exposure paths move the rate once a month, and a month earned the rate it began
+  with. What it earns is now drawn together with the rate's move (`ccr/simulate.py`). A cap on the paths is worth its continuous
+  Hull-White price to the last digit, where it stood 0.7 to 3.9% under. On two-year trades uncollateralised CVA rises 2.3% for a
+  swap, 2.0% for a cap, 1.5% for a floor, 0.2% for a swaption; on the pinned five-year swap 0.4%.
+- **A swap's margin is taken back by the rate**, as the options' is: within 2% of a simulation in continuous time from
+  the half year to the last quarter, where it was a tenth high. The options' no longer reads low near its end.
+- **An American option is exercised on the paths.** It ran as its European, and this file said that read low. Its value
+  did; its exposure read high, because an exercised option owes nothing more. CVA falls by a third to a half on the
+  cases measured.
+- **An expired swaption is the swap delivered, or nothing.** The desk records whether it was exercised, from the trade's CONFIRM
+  tab; with nothing recorded it is presumed from that day's market, and says so. A sold one had the holder's sign, and one
+  nobody would exercise was still a swap (`settlement/exercise.py`, `POST /api/trade-events/exercise/{id}`).
+- **A swaption's volatility is read between the surface's points**, where the nearest point was taken whole. A booked option's
+  value no longer jumps on the day it comes nearer to the next one.
+- **A settlement is not a loss in a netting set under margin.** In the month a margined currency forward settled, its exposure read
+  82,000 where 32,000 is right; a sold call's 100,000 where 24,000 is. The engine now also reads the desk's record that a
+  barrier was touched.
+- **A trade's stand-alone capital no longer depends on what else the counterparty holds.** It took the way the whole set goes back over a margin
+  period, so a swap's margin changed when a currency trade was booked beside it.
+- **The calibration's year is 365 days**, as everything else's.
+- **The workbooks rebuild it.** The five rates XVA books draw each month's interest, and the swap's has the options' Lag sheet. Every
+  check passes outside Excel; they have not been opened in Excel since.
+- **ORE, on every commit.** Exposure, CVA and DVA of eleven trades against what ORE 1.8.17 printed for them
+  (`tests/reference/test_ref_ore.py`), where the comparison had been run by hand. On the evidence page 42 of 72 figures now have an
+  outside comparison, where 35 had.
+- **Not done.** The credit page watches a barrier on its monthly dates alone, where the ticket watches between them. A set that holds both
+  rates and currency trades still takes the value a margin period back with one spread for every path.
 
 **Two readings corrected after a comparison with ORE 1.8.17: every CVA, DVA and FBA changes.** No ticket's price
 or sensitivity does, nor the P&L of a trade before XVA.
@@ -60,8 +93,7 @@ or sensitivity does, nor the P&L of a trade before XVA.
   lattice's at every year, where it stood 9 to 15% under. The other rates options follow, below.
 - **Evidence.** Sixty comparisons with QuantLib's finite differences (price, its European, vega, IR01, theta); a
   lattice written apart from the engine for the exposure, the exercises, every charge, capital and margin; a workbook
-  that gets the price by another method (238,812). Stated limits: one volatility for all dates, and no exercise
-  recorded on a booked trade.
+  that gets the price by another method (238,812). A stated limit: one volatility for all dates.
 
 **The initial margin of a European swaption, a cap, a floor and a collar no longer reads low.**
 
@@ -70,12 +102,11 @@ or sensitivity does, nor the P&L of a trade before XVA.
   figure of theirs moves, on the ticket, the credit page and the capital report; a run without collateral does not.
 - **Measured.** A European swaption is within 3% of the lattice, posted and called (it stood 12 to 14% under). A cap, a floor and a collar are
   within 3.5% of a simulation written apart from the engine, from the first month to the fourth year of five; from the half
-  year on they stood 3 to 25% under, the most for a cap out of the money. A plain swap was right and is unchanged.
+  year on they stood 3 to 25% under, the most for a cap out of the money. A plain swap followed, above.
 - **Their workbooks rebuild it.** `xva_swaption`, `xva_cap`, `xva_floor` and `xva_collar` have a new sheet, Lag: the rate a
   margin period before each date, the option valued there, and what had been paid by then, in cells. Every check passes
   under each margin preset, with typed terms, on five valuation dates or six. They have not been opened in Excel itself.
-- **Limits.** The margin reads low near the end, for a swap too, because the rate earned inside a month is the one the
-  month began with: 3 to 7% with one quarter left, about a tenth in the last month. A set that also holds a currency or a digital-asset trade is still taken the old way.
+- **Limits.** A set that also holds a currency or a digital-asset trade is still taken the old way.
 
 **A one-touch that pays at the hit: the payout is a payment, not a loss.**
 

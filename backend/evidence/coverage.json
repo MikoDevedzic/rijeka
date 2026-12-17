@@ -127,7 +127,8 @@
    "measure": "exposure",
    "reference": [
     "test_ref_ccr.py::exposure_rows (6Y receive-fixed par swap, annual: 'expected exposure at a coupon date vs a QuantLib Jamshidian swaption', both sides, 5 dates, tol 4 standard errors); test_a_swaps_expected_exposure_matches_a_strip_of_quantlib_swaptions",
-    "test_ref_ccr.py::martingale_rows ('martingale (bp of price)'); test_paths_are_risk_neutral_martingales"
+    "test_ref_ccr.py::martingale_rows ('martingale (bp of price)'); test_paths_are_risk_neutral_martingales",
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a five-year swap each way, and one under daily margin)"
    ],
    "replication": [
     "workbook 'xva_rates' (2Y pay-fixed swap, monthly grid, 200 paths): EE/ENE/PFE per step; tests/test_methodology.py::test_xva_rates_workbook_formulas_reproduce_the_engine_under_every_preset (pycel, max rel < 1e-9, 3 CSA presets) and tests/integration/test_xva_workbook.py::test_the_rates_xva_workbook_runs_what_the_tickets_route_runs (engine side equals POST /api/xva/simulate ee/ene to the cent)"
@@ -136,15 +137,15 @@
     "tests/test_ccr.py::test_a_swap_between_coupon_dates_carries_the_floating_interest_accrued_so_far, ::test_netting_two_opposite_swaps_leaves_no_exposure_and_one_swap_has_a_hump, ::test_a_coupon_is_not_a_market_move_over_the_margin_period",
     "tests/test_exposure_grid.py::test_the_averaged_charge_is_the_mean_of_each_steps_two_ends_by_hand"
    ],
-   "limits": "Reference is one trade (6Y annual par receiver), uncollateralised, risk-neutral, one (a, sigma). PFE (a quantile) has no outside figure. Collateralised exposure (margin-period bridge) has no outside figure. Real-world / historical-sampling exposure: the model inventory lists it as awaiting an outside check. Workbook runs on the engine's draws; its cell-evaluation test skips without pycel.",
+   "limits": "QuantLib: a 6Y annual par receiver, uncollateralised, risk-neutral, one (a, sigma). ORE: two five-year swaps on one curve, and one under daily margin, on the dates where both engines' margin period is 14 days (a holiday makes them 7 to 18 days). PFE (a quantile) has no outside figure. Real-world exposure awaits an outside check. The workbook runs on the engine's draws; its cell-evaluation test skips without pycel.",
    "cards": [
     "netting-never-increases-exposure",
     "rates-follow-one-factor",
     "hull-white-calibration-round-trip"
    ],
    "said": {
-    "checked": "Expected exposure at five payment dates matches a strip of QuantLib options on the same swap.",
-    "not_checked": "One six-year swap, no collateral. The peak exposure and the collateralised one are checked by our workbook only."
+    "checked": "Expected exposure matches a strip of QuantLib options on the same swap, and ORE's, a second engine, at 275 weekly dates.",
+    "not_checked": "The peak exposure is checked by our workbook only. Under margin ORE's dates agree where no holiday falls in the margin period."
    }
   },
   {
@@ -152,7 +153,8 @@
    "measure": "cva-dva",
    "reference": [
     "test_ref_ccr.py::cva_rows: 2 rows ('the waterfall on a yearly grid vs a strip of QuantLib Jamshidian swaptions' for unilateral CVA and DVA, tol 1.5 %; inventory: CVA -0.41 to +0.04 %, DVA -0.70 to +0.47 % over four seeds of 40,000 paths); test_the_waterfalls_unilateral_cva_and_dva_match_a_strip_of_quantlib_swaptions",
-    "test_ref_credit.py::test_a_flat_spread_gives_quantlibs_default_probability (0.02 %), ::test_a_curve_quoted_by_tenor_gives_quantlibs_default_probability (0.2 %): the default probabilities every product's charges read"
+    "test_ref_credit.py::test_a_flat_spread_gives_quantlibs_default_probability (0.02 %), ::test_a_curve_quoted_by_tenor_gives_quantlibs_default_probability (0.2 %): the default probabilities every product's charges read",
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a five-year swap each way, and one under daily margin)"
    ],
    "replication": [
     "workbook 'xva_rates' Waterfall sheet CVA_i/DVA_i on the path-discounted exposure; same two tests as C"
@@ -161,13 +163,13 @@
     "tests/test_exposure_discounting.py::test_the_unilateral_charges_by_hand",
     "tests/test_first_to_default.py (weights; first-to-default definition)"
    ],
-   "limits": "Reference is UNILATERAL CVA/DVA on a YEARLY grid for one 6Y par swap with flat spreads; the bilateral first-to-default weighting and the production monthly/weekly grid have no outside figure. Inventory: ORE 1.8.17 like-for-like on one 5Y swap was done by hand on 17 Nov 2026 and is not run on every commit (CVA 0.24 %, DVA 0.17 % below ORE); awaiting an outside check; open #36. Wrong-way risk is not applied to rates tickets in the evidence I saw (tests are currency/digital-asset).",
+   "limits": "Both references are UNILATERAL CVA and DVA: a 6Y par swap on a yearly grid (QuantLib) and 5Y swaps on a weekly one (ORE 1.8.17), flat credit. The bilateral first-to-default weighting has no outside figure. Wrong-way risk is not applied to rates tickets in this evidence.",
    "cards": [
     "cva-against-a-strip-of-swaptions"
    ],
    "said": {
-    "checked": "CVA and DVA match a strip of QuantLib options within 1%. The chances of default, which every product reads, match QuantLib's from the same credit spreads within 0.2%.",
-    "not_checked": "The strip is for one swap with flat credit spreads, each side's default taken alone."
+    "checked": "CVA and DVA match a strip of QuantLib options, and ORE's, within 1%. The chances of default, which every product reads, match QuantLib's within 0.2%.",
+    "not_checked": "One trade at a time with flat credit spreads, each side's default taken alone."
    }
   },
   {
@@ -209,19 +211,20 @@
   {
    "product": "irs",
    "measure": "mva",
-   "reference": [],
+   "reference": [
+    "tests/test_option_margin.py::test_a_swaps_margin_is_the_simulations_to_its_last_quarter_and_the_bridge_is_not (posted and called, a five-year swap at six dates against a simulation in continuous time written apart from the engine, 3 %)"
+   ],
    "replication": [
     "workbook 'xva_rates' Exposure (IM: 99th percentile move over the margin period, per path) and Waterfall (MVA_i); same tests as C and F; inventory: 87 checks per CSA preset evaluated with pycel on 10 Nov 2026"
    ],
    "by_hand": [
     "tests/test_xva_engine.py::test_the_engines_margin_is_the_percentile_it_says_it_is, ::test_margin_period_move_has_correct_variance, ::test_mva_of_a_margin_the_desk_sets_is_its_funding_cost_over_the_life, ::test_im_received_reduces_exposure_and_costs_mva",
-    "tests/test_funding_adjustment.py::test_margin_is_funded_at_the_forward_spread_of_each_step",
-    "tests/test_option_margin.py::test_the_bridge_between_values_is_right_for_a_swap_and_both_miss_half_a_margin_period_of_the_running_coupon (the percentile against a separate continuous-time simulation)"
+    "tests/test_funding_adjustment.py::test_margin_is_funded_at_the_forward_spread_of_each_step"
    ],
    "limits": "IM is the engine's own 99th percentile of the model's change over the margin period at current vol, not an industry margin model, and it reads lower than one would, so MVA reads low against a regulatory margin. No library computes it; no independent MVA derivation for rates.",
    "cards": [],
    "said": {
-    "checked": "The margin is the percentile it says it is, and the run is rebuilt in a workbook.",
+    "checked": "The margin is the percentile it says it is, within 2% of a separate simulation, and the run is rebuilt in a workbook.",
     "not_checked": "It is the engine's own estimate, not an industry margin model, and reads lower than one."
    }
   },
@@ -256,13 +259,15 @@
    ],
    "by_hand": [
     "tests/test_ccr_options.py::test_the_vol_a_swaption_reads_says_where_it_came_from, ::test_vol_lookups_fall_back_and_read_the_grid, ::test_swaption_terms_from_trade_and_legs",
-    "frontend product-defaults.test.js: the expiry date rule"
+    "frontend product-defaults.test.js: the expiry date rule",
+    "tests/test_ccr_options.py::test_the_vol_of_an_ageing_option_moves_without_a_jump",
+    "tests/test_swaption_exercise.py (after the expiry: recorded, presumed, sold, lapsed)"
    ],
-   "limits": "Price is Bachelier at a typed or grid vol; the reference does not test where the vol comes from (inventory: nearest ATM grid point, no interpolation, USD synthetic surface only, other currencies use the 85 bp desk default; a smile-stored vol is used off the money). Replica rows use Rijeka's own DFs. Ticket date rule and vol lookup have no outside reference (hand-asserted). Excel workbook is bounded at 0.2 %.",
+   "limits": "Price is Bachelier at a typed or grid vol; the reference does not test where the vol comes from (the ATM grid read between its points, total variance along the expiry and the vol along the tenor, USD synthetic surface only, other currencies use the 85 bp desk default; a smile-stored vol is used off the money). Replica rows use Rijeka's own DFs. Ticket date rule and vol lookup have no outside reference (hand-asserted). Excel workbook is bounded at 0.2 %.",
    "cards": [],
    "said": {
     "checked": "Twenty-one options at and away from the money match QuantLib to a millionth of a basis point.",
-    "not_checked": "Where the volatility comes from: the nearest point of the desk's surface, with no interpolation."
+    "not_checked": "Where the volatility comes from: the desk's surface, read between its points by our own rule."
    }
   },
   {
@@ -289,7 +294,8 @@
    "measure": "exposure",
    "reference": [
     "test_ref_ccr.py::swaption_rows (3 expiry/tenor x ATM and ATM+50 x payer/receiver = 12 rows 'E[D.V] at expiry vs QuantLib Jamshidian', tol 4 SE; plus 'value today (Bachelier at the HW implied vol) vs QuantLib Jamshidian' tol 0.5 bp, and 'HW implied vol vs the market vol it replaces' tol 40 bp kind=convention); test_swaption_and_caplet_on_paths_match_quantlib_hull_white",
-    "test_ref_ccr.py::exposure_rows applies to the swap delivered after expiry, not the option"
+    "test_ref_ccr.py::exposure_rows applies to the swap delivered after expiry, not the option",
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a payer and a receiver, one year into five)"
    ],
    "replication": [
     "workbook 'xva_swaption' (payer 1Y into 2Y, option until expiry then swap delivered): EE/ENE/PFE; tests/test_methodology.py::test_xva_swaption_workbook_is_the_swaption_tickets_own_run_in_cells and ::test_xva_swaption_workbook_decides_the_exercise_at_an_expiry_inside_a_step (pycel); tests/integration/test_xva_workbook.py::test_the_swaption_xva_workbook_runs_what_the_swaption_tickets_route_runs"
@@ -297,17 +303,19 @@
    "by_hand": [
     "tests/test_ccr_swaption_expiry.py::test_the_price_on_cash_flows_is_the_sum_of_bond_options_where_the_swap_is_a_par_bond, ::test_the_validators_own_integration_of_the_payoff_gives_the_same_price, ::test_the_options_discounted_value_is_a_martingale_through_its_expiry, ::test_the_holder_decides_at_the_expiry_not_on_the_next_grid_date"
    ],
-   "limits": "Before expiry the paths value the swaption at the Hull-White-implied normal vol, which differs from the market vol (convention row allows 40 bp); physical settlement only; a swap that turns twice is refused (test_a_swap_whose_value_turns_twice_is_refused). The EE profile itself (after expiry) is not compared with an outside figure for a swaption; only the value on the paths is.",
+   "limits": "Before expiry the paths value the swaption at the Hull-White-implied normal vol, which differs from the market vol (convention row allows 40 bp); physical settlement only; a swap that turns twice is refused (test_a_swap_whose_value_turns_twice_is_refused). The EE profile is compared with ORE's for one tenor.",
    "cards": [],
    "said": {
-    "checked": "The option on the simulated paths is worth what QuantLib says at expiry, in twelve cases.",
-    "not_checked": "The exposure after expiry is checked by a workbook, not by an outside library."
+    "checked": "The option on the simulated paths is worth what QuantLib says at expiry, in twelve cases, and its exposure is ORE's at 322 weekly dates.",
+    "not_checked": "One curve, one year into five. The options are valued at the model's volatility, not the market's."
    }
   },
   {
    "product": "swaption",
    "measure": "cva-dva",
-   "reference": [],
+   "reference": [
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a payer and a receiver, one year into five)"
+   ],
    "replication": [
     "workbook 'xva_swaption' Waterfall CVA/DVA; same tests as C"
    ],
@@ -315,11 +323,11 @@
     "generic waterfall tests",
     "tests/test_ccr_swaption_expiry.py::test_the_options_discounted_value_is_a_martingale_through_its_expiry (the exposure's discounted value, not CVA)"
    ],
-   "limits": "CVA/DVA on the option is the same waterfall on option paths; the QuantLib CVA strip is a swap result and is not claimed for options.",
+   "limits": "ORE 1.8.17's unilateral CVA and DVA for one tenor on one curve; the bilateral weighting has no outside figure.",
    "cards": [],
    "said": {
-    "checked": "The run is rebuilt in a workbook and agrees.",
-    "not_checked": "No outside figure."
+    "checked": "CVA and DVA match ORE's on the same inputs within its tolerance, and the run is rebuilt in a workbook.",
+    "not_checked": "A payer and a receiver, one year into five, each side's default taken alone."
    }
   },
   {
@@ -407,7 +415,7 @@
     "tests/test_bermudan_paths.py::test_the_dates_are_the_expiry_and_each_anniversary_that_leaves_a_year",
     "tests/test_bermudan_paths.py::test_a_booked_bermudan_is_revalued_as_one_and_reads_the_surface"
    ],
-   "limits": "The comparison gives QuantLib the engine's curve and the same Hull-White a and sigma, so it checks the option's value under the model and not the model: one factor and one volatility, which does not meet the market's vol at every exercise date, and no smile. Twelve options on annual swaps in dollars. A booked trade records no exercise: a date that has passed is read as not exercised. The exercise dates carry no holiday calendar.",
+   "limits": "The comparison gives QuantLib the engine's curve and the same Hull-White a and sigma, so it checks the option's value under the model and not the model: one factor and one volatility, which does not meet the market's vol at every exercise date, and no smile. Twelve options on annual swaps in dollars. A date that has passed with no exercise recorded is read as not exercised. The exercise dates carry no holiday calendar.",
    "cards": [],
    "said": {
     "checked": "Twelve options match QuantLib to a hundredth of a basis point, and a workbook gets the same price by another method.",
@@ -436,7 +444,8 @@
    "product": "bermudan",
    "measure": "exposure",
    "reference": [
-    "A lattice written apart from the engine (tests/reference/lattice.py): tests/test_bermudan_paths.py::test_the_value_today_is_the_lattices, ::test_the_exposure_and_the_exercises_are_the_lattices_each_year, ::test_what_is_held_and_what_has_been_paid_is_worth_the_price_at_every_month"
+    "A lattice written apart from the engine (tests/reference/lattice.py): tests/test_bermudan_paths.py::test_the_value_today_is_the_lattices, ::test_the_exposure_and_the_exercises_are_the_lattices_each_year, ::test_what_is_held_and_what_has_been_paid_is_worth_the_price_at_every_month",
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a payer and a receiver, five exercise dates)"
    ],
    "replication": [],
    "by_hand": [
@@ -445,23 +454,24 @@
    "limits": "One option: a one-year into five-year swaption with five exercise dates, one curve and one (a, sigma), 100,000 paths. The lattice was written for this check by the same team; it shares the engine's curve and day counts and none of its pricing code. The peak exposure (a percentile) is not compared. The run uses the calibrated volatility of the paths, so the value it starts from is not the ticket's to the cent; the difference is shown on the ticket.",
    "cards": [],
    "said": {
-    "checked": "The exposure each year, and the share of paths exercised by each date, match a lattice written apart from the engine.",
-    "not_checked": "One option. The peak exposure is not compared."
+    "checked": "The exposure each year, and the share of paths exercised by each date, match a separate lattice. The exposure is also ORE's, at 322 weekly dates.",
+    "not_checked": "One option each way. The peak exposure is not compared."
    }
   },
   {
    "product": "bermudan",
    "measure": "cva-dva",
    "reference": [
-    "tests/test_bermudan_paths.py::test_the_exposure_charges_capital_and_collateral_carry_are_their_definitions_on_the_lattices_exposure: CVA to 2 %, DVA to 5 %"
+    "tests/test_bermudan_paths.py::test_the_exposure_charges_capital_and_collateral_carry_are_their_definitions_on_the_lattices_exposure: CVA to 2 %, DVA to 5 %",
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a payer and a receiver, five exercise dates)"
    ],
    "replication": [],
    "by_hand": [],
    "limits": "One option: a one-year into five-year swaption with five exercise dates, one curve and one (a, sigma), 100,000 paths. The lattice was written for this check by the same team; it shares the engine's curve and day counts and none of its pricing code. A bought option has almost no DVA, so its 5 % is of a small figure. The charges are worked from the lattice's exposure by the definitions in the methodology, so the definitions are shared.",
    "cards": [],
    "said": {
-    "checked": "CVA within 2% and DVA within 5% of the figures from a separate lattice.",
-    "not_checked": "One option, and the definition of the charge is the same in both."
+    "checked": "CVA within 2% and DVA within 5% of a separate lattice, and CVA is ORE's on the same inputs within its tolerance.",
+    "not_checked": "The receiver's DVA, a small figure, is about 5% under ORE's; the lattice stands nearer ours."
    }
   },
   {
@@ -504,7 +514,7 @@
    ],
    "replication": [],
    "by_hand": [],
-   "limits": "One option: a one-year into five-year swaption with five exercise dates, one curve and one (a, sigma), 100,000 paths, a payer and a receiver. The lattice was written for this check by the same team and shares none of the engine's pricing code. The margin we post and the margin we call are compared, at each year. In a set that also holds a currency or a digital-asset trade the older way is kept, which reads 9 to 15 % low for this option. It is the engine's own estimate, not an industry margin model. The test on one seed allows 3 %.",
+   "limits": "One option: a one-year into five-year swaption with five exercise dates, one curve and one (a, sigma), 100,000 paths, a payer and a receiver. The lattice was written for this check by the same team and shares none of the engine's pricing code. The margin we post and the margin we call are compared, at each year. In a set that also holds a currency or a digital-asset trade the older way is kept, which reads 5 to 15 % low for this option. It is the engine's own estimate, not an industry margin model. The test on one seed allows 3 %.",
    "cards": [],
    "said": {
     "checked": "Within 2% of a separate lattice's margin at every year. This check found ours 9 to 15% low, and it has been rebuilt.",
@@ -576,7 +586,8 @@
    "product": "capfloor",
    "measure": "exposure",
    "reference": [
-    "test_ref_ccr.py::caplet_rows (4 caplets, 3 CAP + 1 FLOOR): 'a caplet's value today vs E[its payoff discounted on the path]' tol 4 SE; 'value at a later date, discounted on the path, vs today's' (martingale) 4 SE; 'vs the continuous Hull-White price (QuantLib Black, variance by quadrature)' kind=convention tol 6 %; 'over QuantLib's caplet on the rate fixed at the period's start (zero-bond put)' tol 40 %, a lower bound; test_swaption_and_caplet_on_paths_match_quantlib_hull_white"
+    "test_ref_ccr.py::caplet_rows (4 caplets, 3 CAP + 1 FLOOR): 'a caplet's value today vs E[its payoff discounted on the path]' tol 4 SE; 'value at a later date, discounted on the path, vs today's' (martingale) 4 SE; 'vs the continuous Hull-White price (QuantLib Black, variance by quadrature)' tol 1e-6 %; 'over QuantLib's caplet on the rate fixed at the period's start (zero-bond put)' tol 40 %, a lower bound; test_swaption_and_caplet_on_paths_match_quantlib_hull_white",
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a five-year cap and floor)"
    ],
    "replication": [
     "workbooks 'xva_cap', 'xva_floor', 'xva_collar' EE/ENE/PFE; tests/test_methodology.py::test_xva_cap_workbook_formulas_reproduce_the_engine_under_every_preset, ::test_xva_floor_and_collar_workbooks_are_their_tickets_own_runs_in_cells (pycel); tests/integration/test_xva_workbook.py::test_the_cap_xva_workbook_runs_what_the_cap_tickets_route_runs, ::test_the_floor_and_collar_xva_workbooks_run_what_their_tickets_route_runs"
@@ -584,28 +595,30 @@
    "by_hand": [
     "tests/test_ccr_options.py::test_a_cap_is_taken_by_the_credit_engine_and_its_discounted_value_is_a_martingale, ::test_a_sold_cap_mirrors_a_bought_one_and_a_collar_is_its_cap_less_its_floor_on_every_path, ::test_the_variance_of_a_periods_growth_is_the_one_the_paths_show"
    ],
-   "limits": "The value on the paths is compared with the continuous model only within 6 % and with QuantLib's forward-looking caplet only as a lower bound (40 %): the engine values the compounded-rate caplet at the paths' own variance (a stated convention). The EE profile itself has no outside figure. Collar exposure: no reference.",
+   "limits": "One five-year cap and one floor on one curve against ORE. A collar's exposure has no outside figure. The options are valued at the model's volatility, not the market's.",
    "cards": [],
    "said": {
-    "checked": "Each period's value on the simulated paths averages to its price, now and at later dates.",
-    "not_checked": "The exposure itself is checked by a workbook, not by an outside library."
+    "checked": "Each period's value on the simulated paths is the model's exact price, now and on average later, and the exposure is ORE's at 275 weekly dates.",
+    "not_checked": "A collar is checked as a cap less a floor, by a workbook."
    }
   },
   {
    "product": "capfloor",
    "measure": "cva-dva",
-   "reference": [],
+   "reference": [
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a five-year cap and floor)"
+   ],
    "replication": [
     "workbooks 'xva_cap'/'xva_floor'/'xva_collar' Waterfall CVA/DVA (collar: both signs, DVA not nil)"
    ],
    "by_hand": [
     "generic waterfall tests"
    ],
-   "limits": "No outside CVA for options on rates.",
+   "limits": "ORE 1.8.17's unilateral CVA of a bought cap and a bought floor, five years, one curve. No DVA is owed on a bought option.",
    "cards": [],
    "said": {
-    "checked": "The run is rebuilt in a workbook and agrees.",
-    "not_checked": "No outside figure."
+    "checked": "CVA matches ORE's on the same inputs within its tolerance, and the run is rebuilt in a workbook.",
+    "not_checked": "A bought cap and a bought floor. A collar's has no outside figure."
    }
   },
   {
@@ -655,11 +668,11 @@
    "by_hand": [
     "generic waterfall tests"
    ],
-   "limits": "Five years, quarterly: a cap at and out of the money, a floor and a collar, one curve and one (a, sigma), seven dates from the first month to the fourth year. The simulation was written for this check by the same team and shares none of the engine's pricing code. Measured within 3.5 %; the test allows 5 % on fewer paths. With one quarter left the margin reads 3 to 7 % low, and about a tenth low in the last month, because the rate earned inside a monthly step is the one the step began with. In a set that also holds a currency or a digital-asset trade the older way is kept, which reads 3 to 25 % low. It is the engine's own estimate, not an industry margin model.",
+   "limits": "Five years, quarterly: a cap at and out of the money, a floor and a collar, one curve and one (a, sigma), seven dates from the first month to the fourth year. The simulation was written for this check by the same team and shares none of the engine's pricing code. Measured within 3.5 %; the test allows 5 % on fewer paths. The last quarter is compared for a swap only. In a set that also holds a currency or a digital-asset trade the older way is kept, which reads 3 to 25 % low. It is the engine's own estimate, not an industry margin model.",
    "cards": [],
    "said": {
     "checked": "Within 3.5% of a separate simulation, posted and called, to the fourth year of five. This check found ours up to 25% low, and it has been rebuilt.",
-    "not_checked": "Near its end it still reads low: 3 to 7% in the last quarter, about a tenth in the last month. It is the engine's own estimate."
+    "not_checked": "It is the engine's own estimate, not an industry margin model. The last year is not compared."
    }
   },
   {
@@ -726,7 +739,9 @@
   {
    "product": "fx-forward",
    "measure": "exposure",
-   "reference": [],
+   "reference": [
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a forward of a year and a half)"
+   ],
    "replication": [
     "workbook 'xva_fx' (buy EUR 10m 18M forward, ticket's monthly grid, 200 paths): EE/ENE/PFE; tests/integration/test_xva_workbook.py::test_the_currency_forward_xva_workbooks_run_what_the_tickets_route_runs (to the cent vs POST /api/xva/currency) and ::test_the_currency_forward_xva_workbooks_cells_reproduce_the_engine_on_the_accounts_market (pycel)"
    ],
@@ -735,17 +750,19 @@
     "tests/test_exposure_grid.py::test_the_averaged_charge_is_the_mean_of_each_steps_two_ends_by_hand, ::test_the_grid_the_app_runs_agrees_with_daily_steps",
     "tests/test_vol_along_paths.py::test_the_forward_engine_with_a_flat_surface_matches_the_flat_vol_and_a_term_structure_changes_the_profile"
    ],
-   "limits": "One lognormal factor per pair; no stochastic rates in the FX exposure ('one factor for the pair'). One workbook trade (EURUSD 18M at the fair forward). No outside figure for an FX pair's EE/PFE. Real-world PFE awaits an outside check.",
+   "limits": "One lognormal factor per pair; no stochastic rates in the FX exposure. ORE 1.8.17: one USD/EUR forward of eighteen months at a flat 12 % volatility. The suite compares with ORE's run in which rates stand still; the run in which they move was compared by hand. Real-world PFE awaits an outside check.",
    "cards": [],
    "said": {
-    "checked": "The run is rebuilt in a workbook and agrees.",
-    "not_checked": "No outside figure. Interest rates do not move in it, only the currency."
+    "checked": "The exposure is ORE's at 88 weekly dates, with and without moving interest rates in theirs, and the run is rebuilt in a workbook.",
+    "not_checked": "Interest rates do not move in ours, only the currency."
    }
   },
   {
    "product": "fx-forward",
    "measure": "cva-dva",
-   "reference": [],
+   "reference": [
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a forward of a year and a half)"
+   ],
    "replication": [
     "workbook 'xva_fx' Waterfall CVA/DVA; same tests as C"
    ],
@@ -754,11 +771,11 @@
     "tests/test_first_to_default.py",
     "generic waterfall tests"
    ],
-   "limits": "Wrong-way tests check the code against its own definition (inventory), not a market model. The base CVA of an FX forward has no outside figure in the suite.",
+   "limits": "ORE 1.8.17's unilateral CVA and DVA of one forward. The wrong-way tests check the code against its own definition, not a market model.",
    "cards": [],
    "said": {
-    "checked": "The run is rebuilt in a workbook; with a link between the rate and default, a separate integration agrees within 3%.",
-    "not_checked": "No outside figure."
+    "checked": "CVA and DVA match ORE's on the same inputs within its tolerance; with a link between the rate and default, a separate integration agrees within 3%.",
+    "not_checked": "One forward, each side's default taken alone."
    }
   },
   {
@@ -874,7 +891,9 @@
   {
    "product": "fx-option",
    "measure": "exposure",
-   "reference": [],
+   "reference": [
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a European call of a year and a half)"
+   ],
    "replication": [
     "workbook 'xva_fx_option' (buy a European EUR call 18M, FLAT vol mode): EE/ENE/PFE; test_xva_option_workbooks_value_the_option_on_every_path_in_the_tickets_flat_mode; tests/integration/test_xva_workbook.py::test_the_currency_option_xva_workbooks_run_what_the_tickets_route_runs and ::..._cells_reproduce_the_engine_on_the_accounts_market (pycel)"
    ],
@@ -886,14 +905,16 @@
    "limits": "Workbook covers only the ticket's FLAT vol mode; the SURFACE mode (a smile on every path), fees, intensity wrong-way, and Group 2b capital have no workbook (inventory). Closed-form checks are the author's. Inventory records two real defects found by the option's XVA book and fixed in 0.63.0 (settlement read) and 0.65.0 (payoff fixed on the wrong date).",
    "cards": [],
    "said": {
-    "checked": "The run is rebuilt in a workbook, and the payoff on the paths averages to the price.",
-    "not_checked": "The workbook covers one volatility, not the run with a smile."
+    "checked": "The exposure is ORE's at 88 weekly dates, the run is rebuilt in a workbook, and the payoff on the paths averages to the price.",
+    "not_checked": "Both cover one volatility, not the run with a smile."
    }
   },
   {
    "product": "fx-option",
    "measure": "cva-dva",
-   "reference": [],
+   "reference": [
+    "tests/reference/test_ref_ore.py::test_exposure_cva_and_dva_against_ore (ORE 1.8.17 on the same curve, model and credit quotes, weekly dates: a European call of a year and a half)"
+   ],
    "replication": [
     "workbook 'xva_fx_option' Waterfall CVA/DVA (FLAT mode)"
    ],
@@ -901,11 +922,11 @@
     "tests/test_wrong_way_risk.py::test_options_and_packages_take_the_link",
     "generic waterfall tests"
    ],
-   "limits": "no outside CVA; the option's value on the paths is checked vs closed form, the charge is not",
+   "limits": "ORE 1.8.17's unilateral CVA of one bought European call. No DVA is owed on a bought option; a sold one's has no outside figure.",
    "cards": [],
    "said": {
-    "checked": "The run is rebuilt in a workbook and agrees.",
-    "not_checked": "No outside figure."
+    "checked": "CVA matches ORE's on the same inputs within its tolerance, and the run is rebuilt in a workbook.",
+    "not_checked": "A bought European call at one volatility."
    }
   },
   {
@@ -1021,14 +1042,16 @@
    "product": "fx-option-styles",
    "measure": "exposure",
    "reference": [
-    "test_ref_barrier_between.py (closed forms, NOT QuantLib): test_the_share_of_paths_that_touch_is_the_continuous_probability (reflection principle, up/down, weekly/monthly steps, 2 %), test_a_knock_outs_payoff_on_the_paths_is_its_price (4 %), test_a_one_touch_paid_at_expiry_is_worth_its_payout_times_the_chance_of_the_touch"
+    "test_ref_barrier_between.py (closed forms, NOT QuantLib): test_the_share_of_paths_that_touch_is_the_continuous_probability (reflection principle, up/down, weekly/monthly steps, 2 %), test_a_knock_outs_payoff_on_the_paths_is_its_price (4 %), test_a_one_touch_paid_at_expiry_is_worth_its_payout_times_the_chance_of_the_touch",
+    "tests/reference/test_ref_fxo_styles_risk.py (an American exercised on a lattice written apart from the engine on QuantLib's prices, ten times a day)"
    ],
    "replication": [],
    "by_hand": [
     "tests/test_fx_option_run_settlement.py::test_the_runs_value_today_is_the_tickets_price_for_every_style, ::test_the_value_on_a_path_is_the_tickets_pricer_at_that_date, ::test_a_style_that_reads_the_path_is_the_tickets_pricer_on_the_paths_that_have_not_knocked",
     "tests/test_fx_option_styles.py::test_knock_monitoring_on_paths_and_knocked_paths_are_valued_right, ::test_exposure_engine_dispatches_styles_and_fixes_the_payoff_at_expiry",
     "tests/test_barrier_between.py",
-    "tests/test_ccr_option_expiry.py::test_a_barrier_is_watched_to_the_expiry_and_no_further"
+    "tests/test_ccr_option_expiry.py::test_a_barrier_is_watched_to_the_expiry_and_no_further",
+    "tests/test_american_on_paths.py::test_one_lattice_gives_the_tickets_tree_at_every_spot, ::test_exercising_on_the_ticket_runs_paths_pays_the_tickets_price"
    ],
    "limits": "The barrier reference checks the touch probability and mean payoff, not the EE profile. Inventory: the paths pay a knock-out's rebate at expiry where the pricer pays it at the hit, and zero a double one-touch paid at the hit that the closed form prices (both older than the change, backlog 133); a corridor adds its two sides' probabilities capped at one. The credit page's engine still watches barriers on its dates alone.",
    "cards": [],
@@ -1063,11 +1086,11 @@
    ],
    "replication": [],
    "by_hand": [],
-   "limits": "Options of nine kinds on EURUSD, flat volatility. A bought option's expected exposure is its price carried forward, which is what makes the comparison possible; an American option is run as its European after today, so its charge is a lower bound and is compared as that.",
+   "limits": "Options of nine kinds on EURUSD, flat volatility. A bought option's expected exposure is its price carried forward, which is what makes the comparison possible. An American option's is compared with a lattice that exercises it, written apart from the engine on QuantLib's prices.",
    "cards": [],
    "said": {
     "checked": "Matches the charge worked from QuantLib's prices through the option's life.",
-    "not_checked": "An American option is run as a European after today, which reads low."
+    "not_checked": "One pair at a flat volatility."
    }
   },
   {
@@ -1093,7 +1116,7 @@
    ],
    "replication": [],
    "by_hand": [],
-   "limits": "The daily simulation was written for this check by the same team; its prices are QuantLib's. The check found that a one-touch's payout had been read as a loss, which is mended. On the credit page's netting sets that payout is not yet taken out. It is the engine's own estimate, not an industry margin model.",
+   "limits": "The daily simulation was written for this check by the same team; its prices are QuantLib's. The check found that a one-touch's payout had been read as a loss, which is mended. The credit page's netting sets take it out as well. It is the engine's own estimate, not an industry margin model.",
    "cards": [],
    "said": {
     "checked": "Within 6% of a separate daily simulation on QuantLib's prices. This check found a fault, now mended.",

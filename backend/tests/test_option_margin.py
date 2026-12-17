@@ -74,18 +74,17 @@ def test_the_margin_posted_and_called_is_the_simulations(p, name):
     # one variance for every path, as these were margined until then: under the simulation from the half year on
     late = [k for k in MONTHS if 6 <= k <= 36]
     for (post, _), k in zip(reference(p, POSITIONS[name], late), late):
-        assert got["bridge"][0][k - 1] < 0.97 * post, k
+        assert got["bridge"][0][k - 1] < 0.98 * post, k
 
 
-def test_the_bridge_between_values_is_right_for_a_swap_and_both_miss_half_a_margin_period_of_the_running_coupon(p):
-    """Why a swap keeps it. And the limit both share: inside a step the rate being earned is fixed at the step's start,
-    so about half a margin period of rate sensitivity is not in the margin: 2 % with a year to run, 3 to 7 % with a quarter,
-    about a tenth in the last month. 60,000 paths here: the bounds leave room for their noise."""
+def test_a_swaps_margin_is_the_simulations_to_its_last_quarter_and_the_bridge_is_not(p):
+    """The rate and the interest the running coupon has earned, taken back together. The bridge between two values, which a swap
+    kept until 17 December 2026, spreads a step's interest evenly over it: a tenth too much margin in the last quarter."""
     got, months = margins(swap(), p), (6, 12, 24, 36, 48, 57)
     for (post, call), k in zip(reference(p, [(1, "SWAP", K)], months), months):
-        for how in ("bridge", "rate"):
-            low, high = (0.90, 0.97) if k == 57 else (0.96, 1.03)
-            assert low < got[how][0][k - 1] / post < high and low < got[how][1][k - 1] / call < high, (how, k)
+        assert got["rate"][0][k - 1] == pytest.approx(post, rel=0.03) and got["rate"][1][k - 1] == pytest.approx(call, rel=0.03), k
+        if k == 57:
+            assert got["bridge"][0][k - 1] > 1.05 * post and got["bridge"][1][k - 1] > 1.05 * call
 
 
 def test_a_swap_beside_a_cap_and_a_swap_with_a_capped_leg_are_the_simulations(p):
@@ -121,6 +120,6 @@ def test_a_bought_and_a_sold_cap_net_to_nothing_a_margin_period_back_and_a_cap_l
 
 def test_which_sets_go_back_by_the_rate(p):
     cap = option(POSITIONS["cap"])
-    assert rate_goes_back(_set(cap)) and rate_goes_back(_set(cap, swap())) and not rate_goes_back(_set(swap()))
+    assert rate_goes_back(_set(cap)) and rate_goes_back(_set(cap, swap())) and rate_goes_back(_set(swap()))
     assert not rate_goes_back(_set(cap, {"kind": "FX_FORWARD", "ccy": "USD"}))
-    assert lagged_set(_set(swap()), p, FX) is None and lagged_set(_set(cap), p, FX) is not None
+    assert lagged_set(_set(swap()), p, FX) is not None and lagged_set(_set(cap), p, FX) is not None

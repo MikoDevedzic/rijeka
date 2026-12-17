@@ -220,49 +220,61 @@ def rate_shift(paths: Paths, key: str, T_years: float) -> float:
     return target - alpha(T_years)
 
 
-def ou_bridge(a: float, sig: float, d: int, D: int) -> dict:
-    """The coefficients of an Ornstein-Uhlenbeck state on day d of a step of D days, given the states at both ends:
-    mean = lo·decay_d + c_d·(hi − lo·decay_D), variance var (what is left over is normal with it)."""
-    h = 1.0 / 365.0
-    v = lambda n: sig ** 2 * (1 - math.exp(-2 * a * n * h)) / (2 * a)
-    c_d = math.exp(-a * (D - d) * h) * v(d) / v(D)
-    return {"d": d, "D": D, "decay_d": math.exp(-a * d * h), "decay_D": math.exp(-a * D * h), "c_d": c_d, "v_d": v(d), "v_D": v(D),
-            "var": v(d) - c_d * c_d * v(D), "decay_1": math.exp(-a * h), "s_1": math.sqrt(v(1))}
+def inside_weights(a: float, sig: float, s: float, D: float) -> dict:
+    """The factor and its integral a time s into a step of length D, given the factor's own move over the step and the
+    interest it added over it (interest_moments): each is normal about `x` (or `I`), a pair of weights on the two.
+    `cov` is what is left over: (variance of the factor, covariance, variance of the integral)."""
+    v, c, w = interest_moments(a, sig, D)
+    vs, cs, ws = interest_moments(a, sig, s)
+    E, B = math.exp(-a * (D - s)), (1.0 - math.exp(-a * (D - s))) / a
+    C = np.array([[E * vs, cs + B * vs], [E * cs, ws + B * cs]])            # (x, I) at s with (x, I) at the step's end
+    det = v * w - c * c
+    G = C @ np.array([[w, -c], [-c, v]]) / det
+    left = np.array([[vs, cs], [cs, ws]]) - G @ C.T
+    return {"x": tuple(G[0]), "I": tuple(G[1]), "cov": (max(left[0, 0], 0.0), left[0, 1], max(left[1, 1], 0.0))}
+
+
+def _inside_state(paths: Paths, key: str, i: int, d: int, D: int) -> tuple[np.ndarray, np.ndarray]:
+    """(the deviation x, the interest the factor has added since the step began) on day d of the D days of step i. A walk
+    by day of the factor and its integral from nothing, on the step's own normals (_step_normals: one draw per step
+    for every factor, correlated as the paths are), corrected so that it ends at the step's own move and interest: the
+    joint law of the two given both ends, and every day of a step is a point of one path."""
+    got = paths.inside.get((key, i, d))
+    if got is None:
+        f = paths.calib.factors[key]
+        a, sig, h = max(f.a, 1e-4), max(f.sigma, 1e-6), 1.0 / 365.0
+        keys, z = _step_normals(paths, i, D)
+        zk = z[:, :, keys.index(key)]
+        v1, c1, _ = interest_moments(a, sig, h)
+        decay, B1 = math.exp(-a * h), (1.0 - math.exp(-a * h)) / a
+        y, J = np.zeros(paths.n_paths), np.zeros(paths.n_paths)
+        at = None
+        for n in range(1, D + 1):
+            e = math.sqrt(v1) * zk[:, n - 1]
+            J = J + B1 * y + c1 / v1 * e               # the part of a day's interest its two ends do not settle is left out: 1/(4D²) of the variance
+            y = y * decay + e
+            if n == d:
+                at = (y, J)
+        move, whole = step_interest(paths, key, i)
+        W = inside_weights(a, sig, d * h, D * h)
+        lo = paths.x[key][:, i - 1] - rate_shift(paths, key, float(paths.t[i - 1]))
+        x = lo * math.exp(-a * d * h) + at[0] + W["x"][0] * (move - y) + W["x"][1] * (whole - J)
+        got = (x + rate_shift(paths, key, float(paths.t[i - 1]) + d * h), at[1] + W["I"][0] * (move - y) + W["I"][1] * (whole - J))
+        paths.inside[(key, i, d)] = got
+    return got
 
 
 def rate_between(paths: Paths, key: str, T_years: float) -> np.ndarray:
     """The deviation x of the rate factor `key` on every path at a time that is not a grid date (as paths.x holds it
-    on the grid): the state the path passed through between the two grid states either side. x is an
-    Ornstein-Uhlenbeck process, so given both ends it is normal about
-    x_{i-1} e^{-a d h} + c_d (x_i - x_{i-1} e^{-a D h}),  c_d = e^{-a (D-d) h} v(d) / v(D),  v(n) = sigma^2 (1 - e^{-2 a n h}) / (2a),
-    h one day, and what is left over is y_d - c_d y_D for a daily walk y of the same process from nothing, built on
-    the step's normals for this factor (_step_normals: one draw per step for every factor, correlated as the paths
-    are). In a real-world run the deterministic shift simulate() adds is taken off the two ends and put back at T
-    (rate_shift). Under historical sampling the step is a block of observed days: the block's end is kept and the
-    spread inside it is the factor's calibrated vol, an approximation. A time on a grid date is the grid's state."""
+    on the grid): the state the path passed through between the two grid states either side, drawn given both of them and
+    the interest the step earned (_inside_state). In a real-world run the deterministic shift simulate() adds is taken
+    off the two ends and put back at T (rate_shift). Under historical sampling the step is a block of observed days:
+    the block's end is kept and the spread inside it is the factor's calibrated vol, an approximation. A time on a
+    grid date is the grid's state."""
     where = _inside(paths, T_years)
-    X = paths.x[key]
     if where[0] == "grid":
-        return X[:, where[1]]
-    _, i, d, D = where
-    state = paths.inside.get((key, i, d))
-    if state is None:
-        f = paths.calib.factors[key]
-        a, sig = max(f.a, 1e-4), max(f.sigma, 1e-6)
-        k = ou_bridge(a, sig, d, D)
-        keys, z = _step_normals(paths, i, D)
-        zk = z[:, :, keys.index(key)]
-        y = np.zeros(paths.n_paths); y_d = None
-        for n in range(1, D + 1):
-            y = y * k["decay_1"] + k["s_1"] * zk[:, n - 1]
-            if n == d:
-                y_d = y.copy()
-        lo = X[:, i - 1] - rate_shift(paths, key, float(paths.t[i - 1]))
-        hi = X[:, i] - rate_shift(paths, key, float(paths.t[i]))
-        mean = lo * k["decay_d"] + k["c_d"] * (hi - lo * k["decay_D"])
-        state = mean + (y_d - k["c_d"] * y) + rate_shift(paths, key, T_years)
-        paths.inside[(key, i, d)] = state
-    return state
+        return paths.x[key][:, where[1]]
+    return _inside_state(paths, key, *where[1:])[0]
 
 
 def states_at(paths: Paths, key: str, T_years: float, z: np.ndarray) -> np.ndarray:
@@ -347,18 +359,87 @@ def bond_at(paths: Paths, key: str, t_i: float, x: np.ndarray, T_years: float) -
     return ratio * np.exp(-B * (x + phi) - var)
 
 
+INTEREST_TAG = 0x696E7472    # the stream of the interest inside a step that the rates at its two ends do not settle
+
+
+def interest_moments(a: float, sig: float, s: float) -> tuple[float, float, float]:
+    """(v, c, w) over a time s of the Ornstein-Uhlenbeck factor started from a known state: v the variance of the state
+    at s, w the variance of its integral over s, c their covariance, the three in closed form. Below a s = 1e-3 the
+    integral's is its series: the closed form is a difference of nearly equal numbers there."""
+    B = (1.0 - math.exp(-a * s)) / a
+    v = sig * sig * (1.0 - math.exp(-2.0 * a * s)) / (2.0 * a)
+    if a * s < 1e-3:
+        w = sig * sig * s ** 3 * (1.0 / 3.0 - a * s / 4.0)
+    else:
+        w = sig * sig / (a * a) * (s - 2.0 * B + (1.0 - math.exp(-2.0 * a * s)) / (2.0 * a))
+    return v, sig * sig * B * B / 2.0, w
+
+
+def _interest_normals(paths: Paths) -> dict[str, np.ndarray]:
+    """One standard normal per path and step for every rate factor, correlated between currencies as their shocks are."""
+    got = paths.__dict__.get("_interest_z")
+    if got is None:
+        c = paths.calib
+        rates = [k for k in c.order if c.factors[k].kind == "RATES"]
+        z = np.random.default_rng([int(paths.seed), INTEREST_TAG]).standard_normal((paths.n_paths, len(paths.t) - 1, len(rates)))
+        if len(rates) > 1:
+            at = [c.order.index(k) for k in rates]
+            z = z @ np.linalg.cholesky(np.asarray(c.corr, dtype=float)[np.ix_(at, at)] + 1e-10 * np.eye(len(at))).T
+        got = paths.__dict__["_interest_z"] = {k: z[:, :, m] for m, k in enumerate(rates)}
+    return got
+
+
+def step_interest(paths: Paths, key: str, i: int) -> tuple[np.ndarray, np.ndarray]:
+    """(the factor's own move over step i, what the factor adds to the interest of the step beyond what was known at its
+    start), on every path. The two are jointly normal: the second is c/v times the first plus a part of its own."""
+    f = paths.calib.factors[key]
+    a, sig = max(f.a, 1e-4), max(f.sigma, 1e-6)
+    t0, t1 = float(paths.t[i - 1]), float(paths.t[i])
+    v, c, w = interest_moments(a, sig, t1 - t0)
+    X = paths.x[key]
+    move = (X[:, i] - rate_shift(paths, key, t1)) - (X[:, i - 1] - rate_shift(paths, key, t0)) * math.exp(-a * (t1 - t0))
+    return move, c / v * move + math.sqrt(max(w - c * c / v, 0.0)) * _interest_normals(paths)[key][:, i - 1]
+
+
 def account(paths: Paths, key: str) -> np.ndarray:
-    """One unit of cash rolled along each path at each grid step's own bond: A_0 = 1, A_{k+1} = A_k / P(t_k, t_{k+1}),
-    shape (paths, T+1). It is the realised growth of money on the path, and 1/A discounts a value on the path back
-    to today: a bond's discounted price is then a martingale from one grid date to the next by construction. Kept on the paths object: a
-    netting set asks for it once per leg and date."""
+    """What one unit of cash earning the short rate has grown to by each grid date, on every path, exp of the rate's integral:
+    A_0 = 1, A_k = A_(k−1) / P(t_(k−1), t_k) · exp(w/2 + I_k), shape (paths, T+1). The first factor is the interest the
+    step's start foresees; I_k is what the rate's moves inside the step add, normal with variance w and drawn with the
+    factor's own move (step_interest): the exact joint law of a Hull-White rate and its integral. 1/A discounts a value
+    on the path back to today, and the discounted price of every bond is a martingale. Until 17 December 2026 a step's
+    interest was the one its start foresaw and I was left out: the value of a swap just before a yearly coupon was
+    spread 1 % too little. Kept on the paths object: a netting set asks for it once per leg and date."""
     cache = paths.__dict__.setdefault("_account", {})
     if key not in cache:
+        f = paths.calib.factors[key]
+        a, sig = max(f.a, 1e-4), max(f.sigma, 1e-6)
         A = np.ones((paths.n_paths, len(paths.t)))
         for k in range(len(paths.t) - 1):
-            A[:, k + 1] = A[:, k] / bond(paths, key, k, float(paths.t[k + 1]))
+            t0, t1 = float(paths.t[k]), float(paths.t[k + 1])
+            A[:, k + 1] = A[:, k] / bond(paths, key, k, t1) * np.exp(0.5 * interest_moments(a, sig, t1 - t0)[2] + step_interest(paths, key, k + 1)[1])
         cache[key] = A
     return cache[key]
+
+
+def account_at(paths: Paths, key: str, T_years: float) -> np.ndarray:
+    """The account at any time from today to the last grid date; past it, at the interest that date foresees. Inside a
+    step: the interest foreseen at its start and what the factor had added by then (_inside_state), on the path that
+    rate_between and states_at read. Between two days (a margin period of 10/250 of a year is 14.6) it is on the straight line."""
+    t = paths.t
+    A = account(paths, key)
+    k = min(int(np.searchsorted(t, T_years + 1e-9, side="right") - 1), len(t) - 1)
+    if abs(float(t[k]) - T_years) <= 1e-9:
+        return A[:, k]
+    out = A[:, k] / bond(paths, key, k, T_years)
+    if k == len(t) - 1:
+        return out
+    f = paths.calib.factors[key]
+    D, s = (paths.grid[k + 1] - paths.grid[k]).days, T_years - float(t[k])
+    d = int(math.floor(s * 365.0 + 1e-6))
+    part = max(s * 365.0 - d, 0.0)
+    added = lambda n: 0.0 if n <= 0 else step_interest(paths, key, k + 1)[1] if n >= D else _inside_state(paths, key, k + 1, n, D)[1]      # noqa: E731
+    I = added(d) if part < 1e-6 else (1.0 - part) * added(d) + part * added(d + 1)
+    return out * np.exp(0.5 * interest_moments(max(f.a, 1e-4), max(f.sigma, 1e-6), s)[2] + I)
 
 
 def deflator(paths: Paths, key: str) -> np.ndarray:
@@ -380,10 +461,7 @@ def deflator(paths: Paths, key: str) -> np.ndarray:
 
 def growth(paths: Paths, key: str, a: float, b: float) -> np.ndarray:
     """What one unit placed at time a has grown to by time b (years from as-of, a <= b), on every path: the interest a
-    floating period accrues between the two, with the unit. Between grid dates it grows with the account; from a to
-    the next grid date, and from the last grid date before b to b, at the forward seen on the grid date before (so
-    the discounted growth is a martingale, and the part inside a step is known at its start: the variance of the
-    rate inside one step is not in it). A span before the as-of date has no path behind it: it grows at today's
+    floating period accrues between the two, with the unit; the account at the one over the account at the other. A span before the as-of date has no path behind it: it grows at today's
     rate for a span of that length (the fixings themselves are not read here)."""
     n = paths.n_paths
     if b <= a + 1e-12:
@@ -393,17 +471,7 @@ def growth(paths: Paths, key: str, a: float, b: float) -> np.ndarray:
         if b <= 0.0:
             return np.full(n, 1.0 / max(paths.p0[key](b - a), 1e-12))
         pre, a = 1.0 / max(paths.p0[key](-a), 1e-12), 0.0
-    t = paths.t
-    last = len(t) - 1
-    ja = min(int(np.searchsorted(t, a + 1e-12, side="right") - 1), last)      # the last grid date at or before a
-    jb = min(int(np.searchsorted(t, b + 1e-12, side="right") - 1), last)
-    if ja == jb:
-        return pre * bond(paths, key, ja, a) / bond(paths, key, ja, b)
-    A = account(paths, key)
-    out = bond(paths, key, ja, a) / bond(paths, key, ja, float(t[ja + 1])) * A[:, jb] / A[:, ja + 1]
-    if b > float(t[jb]) + 1e-12:
-        out = out / bond(paths, key, jb, b)
-    return pre * out
+    return pre * account_at(paths, key, b) / account_at(paths, key, a)
 
 
 def accrued(paths: Paths, key: str, i: int, t_start: float) -> np.ndarray:

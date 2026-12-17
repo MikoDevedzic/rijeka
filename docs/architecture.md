@@ -167,6 +167,13 @@ its level traded (the day, the level seen), that it never did (once expired), or
 the confirmation is untouched and no chain route is involved. No event is written: the events table allows a
 fixed list of types, and a new one is a migration.
 
+**A swaption's exercise.** `POST /api/trade-events/exercise/{id}` records that the holder exercised, on which of the
+exercise dates, or that the option lapsed, or takes the record off; `GET` on the same path answers with what the trade
+is read as today and why (`settlement/exercise.py`). It is written to the trade's `terms` (`exercise`: the outcome, the
+day, when and by whom), like a touch: not a signed term, no event, no chain route, no table. P&L, risk, the ticket and
+the exposure engine read it through one function; with nothing recorded they presume the outcome from the market saved
+for the last exercise date and say so.
+
 A proof pack (`GET /api/chain/proof/{id}`) carries `canonical` (what was signed), `trade_hash` and the
 attestation. For a leg of a package `canonical` is the package record and `trade_hash` its hash, and the
 leg's own record and hash travel in `leg`.

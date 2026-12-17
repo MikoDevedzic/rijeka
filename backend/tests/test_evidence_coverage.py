@@ -45,12 +45,14 @@ def test_the_kind_is_the_strongest_evidence_listed_and_an_empty_cell_is_not_cove
     assert set(C.KINDS) == {C.BENCHMARKED, C.REPLICATED, C.BY_HAND, C.NOT_COVERED}
 
 
-def test_the_matrix_as_it_stands_on_16_december_2026():
+def test_the_matrix_as_it_stands_on_17_december_2026():
     """Pinned so that a cell cannot change kind without the change being read. Every figure has been checked by
     something: the eleven that had nothing on 15 December (a Bermudan's risk, exposure and adjustments; the risk,
-    funding, margin and collateral adjustments of the option styles) have comparisons of their own."""
+    funding, margin and collateral adjustments of the option styles) have comparisons of their own.
+    Seven went from a workbook to an outside comparison on 17 December: six to ORE 1.8.17, a swap's margin to a
+    simulation in continuous time."""
     cells = C.matrix()["cells"]
-    assert Counter(C.kind(c) for c in cells) == {C.BENCHMARKED: 35, C.REPLICATED: 35, C.BY_HAND: 2}
+    assert Counter(C.kind(c) for c in cells) == {C.BENCHMARKED: 42, C.REPLICATED: 28, C.BY_HAND: 2}
     assert all(C.kind(c) == C.BENCHMARKED for c in cells if c["measure"] == "npv" or c["product"] == "bermudan")
 
 

@@ -9,6 +9,7 @@ from datetime import date, timedelta
 
 FOUND = date(2026, 12, 15)
 CHECKED_ALL = date(2026, 12, 16)
+SECOND_LOOK = date(2026, 12, 17)
 OPENS_ON = ((1.0, 72.0), (2.0, 78.0), (3.0, 83.0), (5.0, 91.0), (7.0, 97.0), (10.0, 105.0))      # a new ticket's counterparty spreads (xva-shared.js)
 
 BERMUDAN = {
@@ -242,8 +243,92 @@ def _measure_year() -> list[dict]:
     return rows
 
 
+AMERICAN = {
+    "id": "american-option-never-exercised",
+    "figure": "CVA, USD",
+    "found": SECOND_LOOK.isoformat(),
+    "title": "An American option was charged as if it could never be exercised",
+    "product": "fx-option-styles",
+    "measure": "cva-dva",
+    "believed": "The simulation ran an American option as the European with the same terms. The methodology said so and called the charge a lower bound, "
+                "since the right to exercise early is worth something.",
+    "found_that": "The right makes the option worth more and owed for less time. Once the holder exercises they are paid, and nobody owes anything "
+                  "for the rest of its life. The second effect is the larger, so the charge was too high, by a third to a half on the cases here.",
+    "changed": "The option is exercised on each path when the price reaches the level at which its holder would, watched between dates as well as on them.",
+    "then": "Its exposure is compared with a lattice written apart from the engine, on QuantLib's prices.",
+    "source": "The contract's terms: an option that has been exercised is over",
+    "files": ["backend/pricing/fx_exotic.py", "backend/tests/test_american_on_paths.py", "backend/tests/reference/test_ref_fxo_styles_risk.py"],
+}
+
+MONTH = {
+    "id": "interest-fixed-for-the-month",
+    "figure": "Value, USD",
+    "found": SECOND_LOOK.isoformat(),
+    "title": "The simulation fixed each month's interest at its start",
+    "product": "capfloor",
+    "measure": "exposure",
+    "believed": "The simulation moves interest rates once a month, and a month earned the rate it began with. The gap was measured, stated in the "
+                "methodology, and left until a finer grid could be afforded.",
+    "found_that": "A finer grid is not needed. What a month earns and how far the rate moves in it follow one known law, and the two can be drawn together. "
+                  "Without it a quarter of a cap stood 1% to 12% under its model's price, the near ones most, and a margin in a swap's last quarter was a tenth off.",
+    "changed": "Each month's interest is drawn with the rate's move, for every rates trade.",
+    "then": "A cap on the paths is worth the model's exact price, and swaps' and options' margins are within a few percent of a separate "
+            "simulation in continuous time.",
+    "source": "The joint normal law of a Hull-White rate and its integral, methodology section 9",
+    "files": ["backend/ccr/simulate.py", "backend/ccr/options.py", "backend/tests/reference/test_ref_ccr.py", "backend/tests/test_option_margin.py"],
+}
+
+
+def _measure_american() -> list[dict]:
+    """CVA with no margin on three options at the money, run as the European and exercised. A simulation: three figures."""
+    import math
+
+    from pricing import fx_xva
+    from pricing.csa import CSA
+    from pricing.fx_exotic import ExoticSpec
+    rows = []
+    for said, kind, r, rb, vol, T in (("One-year put on a digital asset, 50% volatility", "PUT", 0.04, 0.0, 0.50, 1.0),
+                                      ("One-year call on a currency that yields 4% more", "CALL", 0.02, 0.06, 0.08, 1.0),
+                                      ("Three-year put on a currency that yields 2% less", "PUT", 0.04, 0.02, 0.10, 3.0)):
+        cva, ts = {}, T + 2 / 365
+        for style in ("EUROPEAN", "AMERICAN"):
+            inp = fx_xva.OptionXvaInput(pair="EURUSD", base_notional=1e5, spot=100.0, forward=100.0 * math.exp((r - rb) * ts), t_expiry=T, t_settle=ts,
+                                        df_quote_t=math.exp(-r * ts), quote_zero=r, vol=vol, spec=ExoticSpec(style, kind, strike=100.0), regimes=False)
+            cva[style] = -fx_xva.option_xva(inp, CSA.uncollateralised(), n_paths=4000)[0].cva
+        was, is_ = cva["EUROPEAN"], cva["AMERICAN"]
+        rows.append({"case": f"{said}, on 10,000,000", "was": round(was, -1), "is": round(is_, -1), "change_pct": round(100 * (is_ / was - 1), 0)})
+    return rows
+
+
+def _measure_month() -> list[dict]:
+    """A quarter of a 3.8% cap under the paths' own model, with each month's interest fixed at its start and drawn."""
+    import math
+
+    from ccr.options import black_on_growth, growth_variance
+    from ccr.simulate import add_months
+    from types import SimpleNamespace
+    from tests.reference.refmarket import VAL, rijeka_curve
+    from tests.reference.test_ref_ccr import A, KEY, SIGMA
+    curve, rows = rijeka_curve(), []
+    grid = [add_months(VAL, k) for k in range(40)]
+    t = [(d - VAL).days / 365.0 for d in grid]
+    p = SimpleNamespace(grid=grid, t=t, calib=SimpleNamespace(factors={KEY: SimpleNamespace(a=A, sigma=SIGMA)}))
+    B = lambda u: (1.0 - math.exp(-A * u)) / A                                       # noqa: E731
+    for m, said in ((1, "a month from now"), (3, "three months from now"), (12, "a year from now"), (36, "three years from now")):
+        # fixed at the start of each month: ln G = sum of B(step) x(t_k) over the quarter's three months
+        ks = range(m, m + 3)
+        cov = lambda i, j: SIGMA ** 2 / (2 * A) * (math.exp(-A * abs(t[j] - t[i])) - math.exp(-A * (t[i] + t[j])))      # noqa: E731
+        was_var = sum(B(t[i + 1] - t[i]) * B(t[j + 1] - t[j]) * cov(i, j) for i in ks for j in ks)
+        days = (grid[m + 3] - grid[m]).days
+        X, G = 1.0 + 0.038 * days / 360, curve.df(grid[m]) / curve.df(grid[m + 3])
+        worth = lambda var: 1e8 * curve.df(grid[m + 3]) * float(black_on_growth(G, X, math.sqrt(var), True))      # noqa: B023,E731
+        was, is_ = worth(was_var), worth(growth_variance(p, KEY, 0, t[m], t[m + 3]))
+        rows.append({"case": f"One quarter of a 3.80% cap starting {said}, on 100,000,000", "was": round(was), "is": round(is_), "change_pct": round(100 * (is_ / was - 1), 1)})
+    return rows
+
+
 FINDINGS = [(BERMUDAN, _measure_bermudan), (DEFAULT_RATE, _measure_default_rate), (CAP_OPTION_TIME, _measure_cap_option_time),
-            (ONE_TOUCH, _measure_one_touch), (YEAR, _measure_year)]
+            (AMERICAN, _measure_american), (ONE_TOUCH, _measure_one_touch), (MONTH, _measure_month), (YEAR, _measure_year)]
 
 
 def definitions() -> list[dict]:

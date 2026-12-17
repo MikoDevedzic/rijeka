@@ -185,8 +185,9 @@ def discount_fn_from_curve(curve: "Curve") -> Callable[[float], float]:
     """
     Wrap a date-based Curve as a year-fraction discount function P(0, t).
 
-    Uses act/365.25 to convert year fractions to calendar dates, rounded to
-    the nearest integer day. This is the coarsest the production Curve can
+    Uses act/365 to convert year fractions to calendar dates, rounded to the nearest integer day: the year the
+    option times, the exposure paths and the tickets count on (365.25 until 17 December 2026: at thirty years a
+    week early on the curve, and 0.03 % on a calibrated vol). This is the coarsest the production Curve can
     answer; HW1F numerics (calibration, tree, simulation) inherit ~1-day
     calendar granularity, which is acceptable for production but introduces
     visible α(t) wobble at sub-monthly Δt. Tests should pass a continuous
@@ -197,7 +198,7 @@ def discount_fn_from_curve(curve: "Curve") -> Callable[[float], float]:
     def _df(t_years: float) -> float:
         if t_years <= 0:
             return 1.0
-        d = vd + timedelta(days=int(round(t_years * 365.25)))
+        d = vd + timedelta(days=int(round(t_years * 365.0)))
         return curve.df(d)
 
     return _df

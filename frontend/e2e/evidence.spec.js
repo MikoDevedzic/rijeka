@@ -5,9 +5,9 @@ import { test, expect, expectClean, expectNoHorizontalOverflow } from './fixture
 test('evidence: the matrix names every cell\'s kind, a cell lists its evidence and its limits, and a card shows its run, where its tolerances come from and who accepted them', async ({ app, problems }) => {
   await app.goto('/evidence')
   await expect(app.getByRole('heading', { level: 1, name: 'EVIDENCE' })).toBeVisible()
-  // what the work found is on the page, with what it was worth: five faults, the first one open, one open at a time
+  // what the work found is on the page, with what it was worth: seven faults, the first one open, one open at a time
   const found = app.locator('.ev-finding')
-  await expect(found).toHaveCount(5)
+  await expect(found).toHaveCount(7)
   await expect(found.first()).toContainText('A Bermudan swaption was worth no more than its European')
   await expect(found.first().locator('.ev-was tbody tr')).toHaveCount(4)
   await expect(found.first().locator('.ev-was tbody tr').first()).toContainText('140,380')
