@@ -167,6 +167,10 @@ its level traded (the day, the level seen), that it never did (once expired), or
 the confirmation is untouched and no chain route is involved. No event is written: the events table allows a
 fixed list of types, and a new one is a migration.
 
+**What the desk said, kept.** The touch above and the exercise below have one writer each. A booking or an edit of the terms can
+neither write one nor lose one, and every statement, a correction and a removal included, stays in a log beside the record
+(`knock_log`, `exercise_log`; `settlement/desk_record.py`).
+
 **A swaption's exercise.** `POST /api/trade-events/exercise/{id}` records that the holder exercised, on which of the
 exercise dates, or that the option lapsed, or takes the record off; `GET` on the same path answers with what the trade
 is read as today and why (`settlement/exercise.py`). It is written to the trade's `terms` (`exercise`: the outcome, the

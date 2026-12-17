@@ -31,9 +31,10 @@ def _rec(terms=None, **kw):
 
 def test_an_exercise_is_recorded_with_its_date_and_who_said_so():
     t = _rec()
-    assert t == {"side": "SELL", "exercise": {"outcome": "EXERCISED", "on": "2026-12-14", "recorded": STAMP}}
+    said = {"outcome": "EXERCISED", "on": "2026-12-14"}
+    assert t == {"side": "SELL", "exercise": {**said, "recorded": STAMP}, "exercise_log": [{**said, **STAMP}]}
     assert _rec(t, outcome="LAPSED")["exercise"] == {"outcome": "LAPSED", "on": "2026-12-14", "recorded": STAMP}       # a correction replaces it
-    assert _rec(t, outcome=None) == {"side": "SELL"}
+    assert "exercise" not in _rec(t, outcome=None)
     assert _rec(on=D1, dates=[D1, D2])["exercise"]["on"] == "2026-12-14"                # a Bermudan, early
 
 
@@ -153,3 +154,20 @@ def test_cash_is_the_exercised_swaps_and_only_from_its_exercise():
     t = SimpleNamespace(id="t")
     assert cash_settled(db, t, D1, D2, turn, since) == {"USD": 100.0}, "the holder pays it, so we receive it; the period before the exercise is nobody's"
     assert cash_settled(db, t, D1, D2) == {"USD": -170.0}
+
+
+def test_every_statement_is_kept_and_said_twice_is_said_once():
+    t = _rec(outcome="EXERCISED")
+    assert _rec(t, outcome="EXERCISED") == t
+    t = _rec(_rec(t, outcome="LAPSED"), outcome=None)
+    assert "exercise" not in t and [x["outcome"] for x in t["exercise_log"]] == ["EXERCISED", "LAPSED", None]
+    assert all(x["by"] and x["at"] for x in t["exercise_log"]) and _rec(t, outcome=None) == t
+
+
+def test_a_booking_and_an_edit_cannot_write_the_record():
+    from settlement.desk_record import kept
+    real = _rec(outcome="LAPSED")
+    sent = {"strike": 0.03, "exercise": {"outcome": "EXERCISED", "on": D1.isoformat(), "recorded": {"by": "another"}}, "exercise_log": [], "knocked": True}
+    assert kept(sent) == {"strike": 0.03}
+    assert kept(sent, real) == {"strike": 0.03, "exercise": real["exercise"], "exercise_log": real["exercise_log"]}
+    assert kept({"strike": 0.03}, real)["exercise"] == real["exercise"], "an edit that leaves the record out does not lose it"

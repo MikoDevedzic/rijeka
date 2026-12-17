@@ -177,6 +177,13 @@ class TradeCreate(BaseModel):
         self.structure = validated_structure(self.instrument_type, self.structure, self.terms)
         return self
 
+    @field_validator("terms")
+    @classmethod
+    def no_record_of_the_desks(cls, v):
+        """A new trade has no touch or exercise on record: each has a route that checks it (settlement/desk_record.py)."""
+        from settlement.desk_record import kept
+        return kept(v)
+
     @model_validator(mode="after")
     def settlement_source_is_bookable(self):
         """A digital-asset trade names its pair's feed source or a desk source, at that source's time
@@ -337,6 +344,9 @@ def update_trade(trade_id: uuid.UUID, body: TradeUpdate, db: Session = Depends(g
     if not t:
         raise HTTPException(status_code=404, detail="Trade not found")
     updates = body.dict(exclude_none=True)
+    if "terms" in updates:              # the desk's record of a touch or an exercise has its own route and is not edited here
+        from settlement.desk_record import kept
+        updates["terms"] = kept(updates["terms"], t.terms)
     if "strategy" in updates:
         from api.routes._package import refuse_client_tag
         refuse_client_tag(updates["strategy"], was=t.strategy)

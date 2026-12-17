@@ -12,7 +12,8 @@ One rule now, read by all of them (`outcome`):
   presumed    nothing is recorded: exercised if the swap was worth having to the holder on the market of the last
               exercise date, else lapsed. Read on that day's market, so it does not change from one day to the next.
 
-The record is `exercise` in the trade's terms: {"outcome", "on", "recorded": {"at", "by"}}. Like a barrier's touch
+The record is `exercise` in the trade's terms: {"outcome", "on", "recorded": {"at", "by"}}, and `exercise_log` every
+statement made, in order, the taking off of a record included (settlement/desk_record.py). Like a barrier's touch
 (settlement/knock.py) it is not a term both parties signed: the signed record does not cover it and does not change.
 
 The first half of this module touches no database."""
@@ -21,6 +22,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
+
+from settlement.desk_record import logged
 
 OPEN_STATUSES = ("PENDING", "CONFIRMED")
 OUTCOMES = ("EXERCISED", "LAPSED")
@@ -40,24 +43,32 @@ def exercise_dates(trade, legs: list[dict], asof: date) -> list[date]:
 
 def record(terms: dict, *, instrument_type: str, status: str, outcome: Optional[str], on: Optional[date], dates: list[date],
            today: date, by: str, now: datetime) -> dict:
-    """The terms with the record on them, or ValueError saying why not. `outcome` None takes the record off."""
+    """The terms with the record on them, or ValueError saying why not. `outcome` None takes the record off.
+    Said again as it stands, it is returned as it is: no new stamp, nothing added to the log."""
     if str(instrument_type or "").upper() != "IR_SWAPTION":
         raise ValueError("an exercise is recorded on a swaption")
     if str(status or "").upper() not in OPEN_STATUSES:
         raise ValueError(f"the trade is {status}: only a pending or confirmed trade takes a record")
     t = dict(terms or {})
-    t.pop("exercise", None)
+    held = t.pop("exercise", None)
+    stamp = {"at": now.isoformat(timespec="seconds"), "by": str(by)}
+
+    def said(what: Optional[str], when: Optional[date]) -> dict:
+        day = when.isoformat() if when else None
+        if (held or {}).get("outcome") == what and (held or {}).get("on") == day:
+            return dict(terms or {})
+        out = logged(t, "exercise_log", {"outcome": what, "on": day, **stamp})
+        return out if what is None else {**out, "exercise": {"outcome": what, "on": day, "recorded": stamp}}
     if outcome is None:
-        return t
+        return said(None, None)
     if outcome not in OUTCOMES:
         raise ValueError("a swaption is exercised or it lapses")
     if not dates:
         raise ValueError("the booking holds no expiry date")
-    stamp = {"at": now.isoformat(timespec="seconds"), "by": str(by)}
     if outcome == "LAPSED":
         if today < dates[-1]:
             raise ValueError(f"it lapses on its last exercise date ({dates[-1]}); until then it can still be exercised")
-        return {**t, "exercise": {"outcome": "LAPSED", "on": dates[-1].isoformat(), "recorded": stamp}}
+        return said("LAPSED", dates[-1])
     if on is None and len(dates) == 1:
         on = dates[0]
     if on is None:
@@ -66,7 +77,7 @@ def record(terms: dict, *, instrument_type: str, status: str, outcome: Optional[
         raise ValueError(f"{on} is not one of its exercise dates ({', '.join(str(d) for d in dates)})")
     if on > today:
         raise ValueError(f"{on} has not come yet")
-    return {**t, "exercise": {"outcome": "EXERCISED", "on": on.isoformat(), "recorded": stamp}}
+    return said("EXERCISED", on)
 
 
 def recorded(terms: dict, dates: list[date], asof: date) -> Optional[dict]:

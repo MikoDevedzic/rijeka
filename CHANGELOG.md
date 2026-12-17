@@ -35,6 +35,8 @@ No ticket's price moves but a swaption's, European or Bermudan, where its volati
 - **An expired swaption is the swap delivered, or nothing.** The desk records whether it was exercised, from the trade's CONFIRM
   tab; with nothing recorded it is presumed from that day's market, and says so. A sold one had the holder's sign, and one
   nobody would exercise was still a swap (`settlement/exercise.py`, `POST /api/trade-events/exercise/{id}`).
+- **The desk's word is kept.** Every statement about an exercise or a touched barrier, its correction and its removal stay in a log on the trade,
+  and a booking or an edit of the terms can no longer write such a record or wipe one (`settlement/desk_record.py`).
 - **A swaption's volatility is read between the surface's points**, where the nearest point was taken whole. A booked option's
   value no longer jumps on the day it comes nearer to the next one.
 - **A settlement is not a loss in a netting set under margin.** In the month a margined currency forward settled, its exposure read

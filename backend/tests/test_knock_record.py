@@ -30,7 +30,7 @@ def test_a_touch_is_recorded_with_its_date_its_level_and_who_said_so():
     again = _rec(t, when=date(2026, 11, 5))                              # a correction replaces the record whole
     assert again["knock_date"] == "2026-11-05" and "knock_level" not in again
     cleared = _rec(t, knocked=None)
-    assert cleared == _terms()
+    assert [x["knocked"] for x in cleared.pop("knock_log")] == [True, None] and cleared == _terms()      # the record is gone, what was said is not
 
 
 def test_never_touched_is_said_only_once_the_option_has_expired():

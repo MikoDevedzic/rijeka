@@ -6,7 +6,7 @@ such an option settled on a provisional amount. This is the writer: what may be 
 record on them. Built for a digital asset's options, which are the ones the settlement rule settles.
 
 The record is `knocked` (true or false), `knock_date` (the day the level traded), `knock_level` (the price seen,
-optional) and `knock_recorded` (who and when). It is not a term both parties signed, so the signed record of the
+optional) and `knock_recorded` (who and when), and `knock_log` every statement made (settlement/desk_record.py). It is not a term both parties signed, so the signed record of the
 confirmation does not cover it and does not change with it.
 
 Nothing here touches a database. api/routes/currencies.py applies it."""
@@ -15,6 +15,8 @@ from __future__ import annotations
 import math
 from datetime import date, datetime
 from typing import Optional
+
+from settlement.desk_record import logged
 
 KNOCK_STYLES = ("BARRIER", "DOUBLE_BARRIER", "TOUCH")
 OPEN_STATUSES = ("PENDING", "CONFIRMED")
@@ -38,18 +40,21 @@ def record(terms: dict, *, instrument_type: str, status: str, knocked: Optional[
         raise ValueError("the trade's terms carry no expiration date") from None
     for k in _KEYS:
         t.pop(k, None)
-    if knocked is None:
-        return t
     stamp = {"at": now.isoformat(timespec="seconds"), "by": str(by)}
+
+    def said(**what) -> dict:
+        return {**logged(t, "knock_log", {"knocked": knocked, **what, **stamp}), **({} if knocked is None else {"knocked": knocked, **what, "knock_recorded": stamp})}
+    if knocked is None:
+        return said() if (terms or {}).get("knocked") is not None else t
     if knocked is False:
         if today < expiry:
             raise ValueError(f"'never touched' is said once the option has expired ({expiry}); until then it can still be touched")
-        return {**t, "knocked": False, "knock_date": expiry.isoformat(), "knock_recorded": stamp}
+        return said(knock_date=expiry.isoformat())
     if when is None:
         raise ValueError("a touch needs the date the level traded")
     if not (trade_date <= when <= min(today, expiry)):
         raise ValueError(f"the level traded between the trade date ({trade_date}) and {min(today, expiry)}, the earlier of today and the expiry")
-    out = {**t, "knocked": True, "knock_date": when.isoformat(), "knock_recorded": stamp}
+    what = {"knock_date": when.isoformat()}
     if level is not None:
         try:
             x = float(level)
@@ -57,8 +62,8 @@ def record(terms: dict, *, instrument_type: str, status: str, knocked: Optional[
             raise ValueError("the level is a price") from None
         if not (math.isfinite(x) and 0 < x < 1e12):
             raise ValueError("the level is a price")
-        out["knock_level"] = x
-    return out
+        what["knock_level"] = x
+    return said(**what)
 
 
 def after_touch(fields: dict, spec, direction: str):

@@ -249,6 +249,13 @@ class BookingRequest(BaseModel):
             raise ValueError("effective_date must be on or before maturity_date")
         return self
 
+    @field_validator("terms")
+    @classmethod
+    def no_record_of_the_desks(cls, v):
+        """A new trade has no touch or exercise on record: each has a route that checks it (settlement/desk_record.py)."""
+        from settlement.desk_record import kept
+        return kept(v)
+
     @model_validator(mode="after")
     def settlement_source_is_bookable(self):
         """A digital-asset trade names its pair's feed source or a desk source, at that source's time

@@ -47,7 +47,14 @@ def test_the_sign_the_presumption_and_the_record(client, auth_a, auth_b, ids):
     v = _price(client, auth_a, sold["id"])
     assert v["npv"] == 0.0 and v["exercise"]["recorded"] is True
     assert _price(client, auth_a, sold["id"], "2026-11-01").get("exercise") is None, "the day before, it was an option"
+    # an edit of the terms neither writes a record nor loses one; a booking carries none
+    terms = r.json()["trade"]["terms"]
+    forged = {**terms, "exercise": {"outcome": "EXERCISED", "on": "2026-11-02", "recorded": {"at": "x", "by": "another"}}, "exercise_log": []}
+    assert client.put(f"/api/trades/{sold['id']}", json={"terms": forged}, headers=auth_a).status_code == 200
+    seq = client.post(url, json={"outcome": "LAPSED"}, headers=auth_a).json()["trade"]
+    assert seq["terms"]["exercise"] == terms["exercise"] and len(seq["terms"]["exercise_log"]) == 1
     r = client.post(url, json={"outcome": None}, headers=auth_a)
+    assert [x["outcome"] for x in r.json()["trade"]["terms"]["exercise_log"]] == ["LAPSED", None]
     assert "exercise" not in r.json()["trade"]["terms"]
     assert _price(client, auth_a, sold["id"])["npv"] == pytest.approx(s["npv"], abs=0.01)
     swap = client.post(f"/api/trade-events/exercise/{ids['a'].get('trade') or uuid.uuid4()}", json={"outcome": "LAPSED"}, headers=auth_a)

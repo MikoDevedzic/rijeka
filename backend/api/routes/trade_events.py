@@ -601,14 +601,17 @@ def record_exercise(trade_id: UUID, body: ExerciseBody, db: Session = Depends(ge
     trade = db.query(Trade).filter(Trade.id == trade_id, Trade.user_id == user_id).with_for_update().first()
     if trade is None:
         raise HTTPException(status_code=404, detail="Trade not found")
-    now = datetime.now(timezone.utc)
+    _refuse_while_anchoring(db, trade, "recording its exercise")
+    now, was = datetime.now(timezone.utc), dict(trade.terms or {})
     try:
-        trade.terms = EX.record(trade.terms or {}, instrument_type=trade.instrument_type, status=trade.status, outcome=body.outcome, on=body.on,
+        terms = EX.record(was, instrument_type=trade.instrument_type, status=trade.status, outcome=body.outcome, on=body.on,
                                 dates=EX.exercise_dates(trade, _trade_legs(db, user, trade), date.today()), today=date.today(), by=str(user_id), now=now)
     except ValueError as e:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(e))
-    trade.version_seq = (trade.version_seq or 0) + 1
+    if terms != was:                    # said again as it stands: nothing to write
+        trade.terms = terms
+        trade.version_seq = (trade.version_seq or 0) + 1
     db.commit()
     db.refresh(trade)
     invalidate_trade_cache()
