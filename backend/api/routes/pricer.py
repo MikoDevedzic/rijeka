@@ -1086,7 +1086,7 @@ class SwaptionRequest(BaseModel):
     expiry_y:       float         = 1.0        # option expiry in years
     tenor_y:        float         = 5.0        # underlying swap tenor in years
     strike:         Optional[float] = None     # if None → ATM (= forward rate)
-    # normal vol in bp. None: the desk's market gives it (the nearest point of the currency's ATM swaption grid, the
+    # normal vol in bp. None: the desk's market gives it (the currency's ATM swaption surface at the option's expiry and tenor, the
     # rule a booked option is revalued on; the desk default where the currency has no surface) and the answer says
     # which. Until 0.57.0 an absent vol was a fixed 86.5 bp, whatever the expiry, the tenor or the day's surface.
     vol_bp:         Optional[float] = Field(default=None, gt=0.0, le=5000.0)

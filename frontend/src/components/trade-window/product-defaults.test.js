@@ -124,7 +124,8 @@ describe('a swaption\'s vol on the ticket', () => {
   })
   it('says in a few words where an untouched vol comes from', () => {
     expect(volSourceWords(surface)).toBe('surface 1Y×5Y · 2026-11-18')
-    expect(volSourceWords({ ...surface, tier: 'NEAREST', point: '7Yx9Y' })).toBe('nearest point 7Y×9Y · 2026-11-18')
+    expect(volSourceWords({ ...surface, tier: 'INTERP', point: '1Y-2Yx5Y' })).toBe('between 1Y–2Y×5Y · 2026-11-18')
+    expect(volSourceWords({ ...surface, tier: 'INTERP', point: '1Yx5Y', held: true })).toBe('held at the edge, 1Y×5Y · 2026-11-18')
     expect(volSourceWords({ vol_bp: 85, tier: 'DEFAULT', point: null, asof: null, currency: 'EUR' })).toBe('desk default · no EUR swaption surface')
     expect(volSourceWords(null)).toBe('from the swaption surface')
   })

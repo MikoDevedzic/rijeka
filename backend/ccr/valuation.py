@@ -94,7 +94,7 @@ class NettingSet:
                         # The market's vol for each strip is the one its ticket prices at (the surface at the strike and
                         # the remaining life), reported beside the vol the paths' model implies; the strip is valued on
                         # the paths at the model's own variance (ccr/options.py value_caplets), not at either.
-                        # (Here: the at-the-money vol of the nearest quoted maturity, a label for the set's report. A
+                        # (Here: the at-the-money vol at the strip's length, a label for the set's report. A
                         # ticket's own run sets the strike's vol as its price reads it: api/routes/xva.py _trade_paths.)
                         tenor_y = max(0.25, years(sched[0][0], sched[-1][1]))
                         vol, src = O.cap_vol_bp(db, uid, tenor_y)

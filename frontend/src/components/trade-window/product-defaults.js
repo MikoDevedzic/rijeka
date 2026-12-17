@@ -172,8 +172,8 @@ export const CCY_CURVE = {
 // A swaption ticket's normal vol in bp: { bp, typed, shown, problem }.
 // - `typed`: a number was typed in the field; `bp` is then that number, and it is what the request sends.
 // - Untouched, `bp` is null: the request sends no vol and the engine reads the desk's market for the option on the
-//   ticket (the nearest point of the currency's ATM swaption grid, or the desk default with no surface), naming the
-//   point in its answer. The ticket never sends the number it shows: a field that still held the vol of the
+//   ticket (the currency's ATM swaption surface, read between its points, or the desk default with no surface),
+//   naming the points in its answer. The ticket never sends the number it shows: a field that still held the vol of the
 //   expiry chosen a moment ago would have priced the new option at it, as if typed (the independent reviewer and
 //   the model validator, 18 November 2026).
 // - `shown`: what the field shows while untouched: state.volDefault, the answer of GET /api/price/swaption/vol for
@@ -197,8 +197,8 @@ export function swaptionVol(state = {}) {
 export function volSourceWords(d) {
   if (!d) return 'from the swaption surface'
   if (d.tier === 'DEFAULT') return `desk default · no ${d.currency || ''} swaption surface`.replace('  ', ' ')
-  const point = String(d.point || '').replace('x', '×')
-  return `${d.tier === 'QUOTED' ? 'surface' : 'nearest point'} ${point}${d.asof ? ' · ' + d.asof : ''}`
+  const point = String(d.point || '').replace('x', '×').replaceAll('-', '–')
+  return `${d.tier === 'QUOTED' ? 'surface' : d.held ? 'held at the edge,' : 'between'} ${point}${d.asof ? ' · ' + d.asof : ''}`
 }
 
 // RATES_CAP / RATES_FLOOR / RATES_COLLAR: the cap-like bodies. Strikes in %.

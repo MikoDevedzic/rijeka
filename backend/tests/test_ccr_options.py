@@ -88,8 +88,8 @@ def test_vol_lookups_fall_back_and_read_the_grid():
     class M:
         def quotes(self, cid):
             return [{"tenor": "1Yx5Y", "rate": 80.0}, {"tenor": "5Yx5Y", "rate": 95.0}, {"tenor": "2Yx10Y", "rate": 70.0}] if cid == "USD_SWVOL_ATM" else None
-    assert O.swaption_vol_bp(M(), "USD", 2.0, 5.0)[0] == 80.0        # nearest in log distance to 1Yx5Y / 5Yx5Y: 2Y is closer to 1Y
-    assert O.swaption_vol_bp(M(), "USD", 2.0, 9.0)[0] == 70.0
+    assert O.swaption_vol_bp(M(), "USD", 2.0, 5.0)[0] == 70.0        # the two-year row has one quote, held along the tenor
+    assert O.swaption_vol_bp(M(), "USD", 1.5, 5.0)[0] == pytest.approx((0.5 * (80.0 ** 2 * 1.0 + 70.0 ** 2 * 2.0) / 1.5) ** 0.5)
     assert O.swaption_vol_bp(M(), "EUR", 2.0, 5.0) == (O.DEFAULT_VOL_BP, "desk default (no ATM swaption surface)")
     assert O.swaption_vol_bp(None, "USD", 1.0, 1.0)[0] == O.DEFAULT_VOL_BP
 
@@ -109,35 +109,56 @@ def test_swaption_terms_from_trade_and_legs():
 
 
 def test_the_vol_a_swaption_reads_says_where_it_came_from():
-    """0.57.0: one lookup for the ticket's default, the booked option's revaluation and the exposure run's reported
-    vol. On a grid point it is QUOTED; off it, the NEAREST point in log expiry plus log tenor, named; with no
-    surface for the currency, the desk DEFAULT. The grid's edges are flat: a three-month expiry reads the one-year
-    row and a ten-year expiry the last one."""
+    """One lookup for the ticket's default, the booked option's revaluation and the exposure run's reported vol. On a grid
+    point it is QUOTED and the quote itself; off it, INTERP between the points either side, named; with no surface for
+    the currency, the desk DEFAULT. Beyond the grid the edge is held."""
     from datetime import date
 
     class M:
         def quotes(self, cid):
-            return [{"tenor": "1Yx5Y", "rate": 80.0}, {"tenor": "5Yx5Y", "rate": 95.0}, {"tenor": "7Yx9Y", "rate": 70.0}] if cid == "USD_SWVOL_ATM" else None
+            return [{"tenor": "1Yx5Y", "rate": 80.0}, {"tenor": "5Yx5Y", "rate": 95.0}, {"tenor": "1Yx10Y", "rate": 70.0}, {"tenor": "5Yx10Y", "rate": 90.0}] if cid == "USD_SWVOL_ATM" else None
 
         def snapshot_date(self, cid):
             return date(2026, 11, 18)
     on = O.swaption_vol_point(M(), "USD", 1.0, 5.0)
-    assert on == {"vol_bp": 80.0, "tier": "QUOTED", "point": "1Yx5Y", "asof": "2026-11-18", "source": "USD_SWVOL_ATM nearest point"}
+    assert on == {"vol_bp": 80.0, "tier": "QUOTED", "point": "1Yx5Y", "held": False, "asof": "2026-11-18", "source": "USD_SWVOL_ATM"}
     # a year by the calendar is the one-year point whatever the trade date: 365 days, 366 across a 29 February, 367 or
     # 368 after a weekend's roll; five years is 1,826 or 1,827 days; a swap of five years is 1,826 / 365 as the P&L asks
     for days in (364, 365, 366, 367, 368):
-        assert O.swaption_vol_point(M(), "USD", days / 365, 5.0)["tier"] == "QUOTED", days
+        got = O.swaption_vol_point(M(), "USD", days / 365, 5.0)
+        assert (got["tier"], got["vol_bp"]) == ("QUOTED", 80.0), days
     assert O.swaption_vol_point(M(), "USD", 1826 / 365, 1826 / 365.25)["tier"] == "QUOTED"
-    assert O.swaption_vol_point(M(), "USD", 11 / 12, 5.0)["tier"] == "NEAREST"                     # a month short is not on it
+    mid = O.swaption_vol_point(M(), "USD", 3.0, 7.5)                                               # the middle of both axes
+    assert (mid["tier"], mid["point"], mid["held"]) == ("INTERP", "1Y-5Yx5Y-10Y", False)
+    assert mid["vol_bp"] == pytest.approx(((0.5 * 75.0 ** 2 * 1.0 + 0.5 * 92.5 ** 2 * 5.0) / 3.0) ** 0.5)
     near = O.swaption_vol_point(M(), "USD", 92 / 365, 5.0)                                         # three months: below the grid
-    assert (near["vol_bp"], near["tier"], near["point"]) == (80.0, "NEAREST", "1Yx5Y")
-    far = O.swaption_vol_point(M(), "USD", 10.0, 10.0)                                             # beyond it
-    assert (far["vol_bp"], far["tier"], far["point"]) == (70.0, "NEAREST", "7Yx9Y")
+    assert (near["vol_bp"], near["tier"], near["point"], near["held"]) == (80.0, "INTERP", "1Yx5Y", True)
+    far = O.swaption_vol_point(M(), "USD", 10.0, 12.0)                                             # beyond it
+    assert (far["vol_bp"], far["tier"], far["point"], far["held"]) == (90.0, "INTERP", "5Yx10Y", True)
     none = O.swaption_vol_point(M(), "EUR", 1.0, 5.0)
-    assert none == {"vol_bp": O.DEFAULT_VOL_BP, "tier": "DEFAULT", "point": None, "asof": None, "source": "desk default (no ATM swaption surface)"}
+    assert none == {"vol_bp": O.DEFAULT_VOL_BP, "tier": "DEFAULT", "point": None, "held": False, "asof": None, "source": "desk default (no ATM swaption surface)"}
     assert O.swaption_vol_point(None, "USD", 1.0, 5.0)["tier"] == "DEFAULT"
     # the pair the engines already read is the same answer
-    assert O.swaption_vol_bp(M(), "USD", 2.0, 5.0) == (80.0, "USD_SWVOL_ATM nearest point")
+    assert O.swaption_vol_bp(M(), "USD", 1.0, 5.0) == (80.0, "USD_SWVOL_ATM")
+
+
+def test_the_vol_of_an_ageing_option_moves_without_a_jump():
+    """Day by day from five years to one the vol moves by no more than the surface's slope; read at the nearest point it
+    stood still for years and then jumped the whole 15 bp in one day."""
+    class M:
+        def quotes(self, cid):
+            return [{"tenor": "1Yx5Y", "rate": 80.0}, {"tenor": "5Yx5Y", "rate": 95.0}]
+    v = [O.swaption_vol_bp(M(), "USD", d / 365, 5.0)[0] for d in range(1825, 364, -1)]
+    assert v[0] == 95.0 and v[-1] == 80.0
+    steps = np.abs(np.diff(v))
+    assert steps.max() < 0.4, "at a quoted point the calendar's five days are one quote, and the step there is the largest"
+
+
+def test_a_caps_reported_vol_lies_between_the_quoted_maturities():
+    rows = [SimpleNamespace(cap_tenor_y=3, flat_vol_bp=90.0), SimpleNamespace(cap_tenor_y=5, flat_vol_bp=100.0)]
+    db = SimpleNamespace(execute=lambda *a, **k: SimpleNamespace(all=lambda: rows))
+    assert O.cap_vol_bp(db, "u", 4.5) == (97.5, "cap vol surface 3Y to 5Y ATM")
+    assert O.cap_vol_bp(db, "u", 5.01) == (100.0, "cap vol surface 5Y ATM") and O.cap_vol_bp(db, "u", 8.0)[0] == 100.0
 
 
 

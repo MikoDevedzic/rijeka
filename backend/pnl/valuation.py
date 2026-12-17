@@ -178,7 +178,7 @@ def _value_swaption(db: Session, user: dict, trade, val_date: date, mkt: Market)
     The booking carries the underlying swap's legs; expiry, strike and payer/receiver are read the way
     the exposure engine reads them (ccr/options.swaption_terms: trade.terms first, else the forward start
     of the fixed leg, its rate and its direction; terms.side BUY/SELL, long when absent), and the vol is
-    the nearest point of the day's {CCY}_SWVOL_ATM grid. Until 2026-11 P&L, VaR, stress and the ladder
+    the day's {CCY}_SWVOL_ATM surface, read between its points. Until 2026-11 P&L, VaR, stress and the ladder
     valued a booked swaption as its underlying swap: no option value, a full swap delta, no vega. Once exercised it
     is the swap delivered, from our side, and once lapsed nothing (settlement/exercise.py). None only where the
     booking cannot be read as an option: the swap pricer then says why."""

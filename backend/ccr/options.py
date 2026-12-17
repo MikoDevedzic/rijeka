@@ -28,7 +28,7 @@ from ccr.simulate import Paths, bond, bond_at, growth
 
 log = logging.getLogger("rijeka.ccr")
 DEFAULT_VOL_BP = 85.0
-ON_POINT = 0.02            # swaption_vol_point: how near a grid point, in |ln expiry| + |ln tenor|, is "on" it
+ON_POINT_DAYS = 5         # swaption_vol_point: how near a quoted expiry or tenor is on it (a calendar year is 365 to 368 days)
 SWAPTIONS = ("IR_SWAPTION", "SWAPTION")
 # a cap, a floor and a collar: one floating leg with no participation in the rate and the options on it (valued as
 # that leg is: its caplets and floorlets, value_caplets)
@@ -62,45 +62,76 @@ def _parse_axb(t: str) -> Optional[tuple[float, float]]:
 
 def swaption_vol_point(mkt, ccy: str, expiry_y: float, tenor_y: float) -> dict:
     """The ATM normal vol the desk's market gives a swaption of this expiry and tenor, and where it came from:
-    {vol_bp, tier, point, source, asof}. The rule is the nearest point of the {CCY}_SWVOL_ATM grid, nearest in the
-    log of the expiry plus the log of the tenor (a 3M expiry reads the 1Y row, a 10Y the 7Y: the grid's edges, flat).
-    `tier`: QUOTED when the option sits on a grid point, NEAREST when it does not, DEFAULT when the currency has no
-    surface and the desk's default stands in (85 bp). "On a point" is within ON_POINT of it in that distance, two
-    per cent: a year by the calendar is 365 to 368 days over 365, and five years 1,826 or 1,827 over 1,825, so
-    an exact comparison called a one-year option QUOTED on some trade dates and NEAREST on others for the same
-    vol (the model validator's sweep, 18 November 2026). The vol is the point's either way; only the word differs. One rule for the ticket's default, the booked option's
-    revaluation (pnl/valuation.py) and the reported market vol of the exposure run (ccr/valuation.py)."""
+    {vol_bp, tier, point, held, source, asof}.
+
+    Read off the {CCY}_SWVOL_ATM grid between its points (since 17 December 2026): along the swap's tenor on the
+    straight line of the vols, then along the expiry on the straight line of the total variance, vol^2 x expiry, which
+    is the vol that keeps the rate's variance growing evenly between two quoted expiries. Outside the grid the edge is
+    held flat. Until then the nearest point was read whole: an option of a year and five months took the one-year vol
+    and one of a year and a half the two-year, so a booked option jumped by the step between two points (4.6 bp on
+    the demo's surface) on the day it aged past the middle.
+
+    `tier`: QUOTED on a grid point, whose vol it then is exactly; INTERP between points or beyond them; DEFAULT when the
+    currency has no surface and the desk's default stands in (85 bp). "On a point" is within ON_POINT_DAYS of it on both
+    axes: a one-year expiry by the calendar is 365 to 368 days over 365 and is the one-year quote on every trade date.
+    `point` names it: "1Yx5Y", or the points either side, "1Y-2Yx5Y"; `held` is true beyond an edge. One rule for the
+    ticket's default, the booked option's revaluation (pnl/valuation.py), the Bermudan's fit and the reported market vol
+    of the exposure run (ccr/valuation.py)."""
     cid = f"{ccy}_SWVOL_ATM"
     q = mkt.quotes(cid) if mkt is not None else None
-    best, bd, at = None, None, None
+    grid: dict[float, dict[float, float]] = {}                  # expiry: {tenor: vol}; a row may miss a tenor
     for x in q or []:
         p = _parse_axb(x.get("tenor")); r = x.get("rate")
-        if p is None or r is None:
-            continue
-        d = abs(math.log(max(p[0], 1 / 12) / max(expiry_y, 1 / 12))) + abs(math.log(max(p[1], 0.25) / max(tenor_y, 0.25)))
-        if bd is None or d < bd:
-            best, bd, at = float(r), d, p
-    if best is None:
-        return {"vol_bp": DEFAULT_VOL_BP, "tier": "DEFAULT", "point": None, "asof": None,
+        if p is not None and r is not None:
+            grid.setdefault(p[0], {})[p[1]] = float(r)
+    if not grid:
+        return {"vol_bp": DEFAULT_VOL_BP, "tier": "DEFAULT", "point": None, "held": False, "asof": None,
                 "source": "desk default (no ATM swaption surface)"}
     asof = None
     try:
         asof = mkt.snapshot_date(cid)
     except Exception:              # noqa: BLE001
         asof = None
-    g = lambda v: f"{v:g}"         # noqa: E731
-    return {"vol_bp": best, "tier": "QUOTED" if bd < ON_POINT else "NEAREST", "point": f"{g(at[0])}Yx{g(at[1])}Y",
-            "asof": asof.isoformat() if asof is not None else None, "source": f"{ccy}_SWVOL_ATM nearest point"}
+    (e0, e1, we, held_e) = _between(sorted(grid), expiry_y)
+    ends, tenors, held = [], [], held_e
+    for e in (e0, e1):
+        t0, t1, wt, held_t = _between(sorted(grid[e]), tenor_y)
+        ends.append(grid[e][t0] + wt * (grid[e][t1] - grid[e][t0]))
+        tenors += [t0, t1]
+        held = held or held_t
+    if e0 == e1:
+        vol = ends[0]
+    else:                                                       # in expiry: the total variance on the line
+        T = e0 + we * (e1 - e0)
+        vol = math.sqrt(((1.0 - we) * ends[0] ** 2 * e0 + we * ends[1] ** 2 * e1) / T)
+    g = lambda lo, hi: f"{lo:g}Y" if lo == hi else f"{lo:g}Y-{hi:g}Y"         # noqa: E731
+    on = e0 == e1 and len(set(tenors)) == 1 and not held
+    return {"vol_bp": vol, "tier": "QUOTED" if on else "INTERP", "point": f"{g(e0, e1)}x{g(min(tenors), max(tenors))}", "held": held,
+            "asof": asof.isoformat() if asof is not None else None, "source": f"{ccy}_SWVOL_ATM" + ("" if on else " interpolated")}
+
+
+def _between(axis: list[float], y: float) -> tuple[float, float, float, bool]:
+    """The two quoted values either side of `y`, how far between them it lies, and whether it is beyond the axis's end
+    (then both are the end). Within ON_POINT_DAYS of a quote it is the quote."""
+    near = min(axis, key=lambda a: abs(a - y))
+    if abs(near - y) * 365.0 <= ON_POINT_DAYS + 1e-6:
+        return near, near, 0.0, False
+    if y <= axis[0] or y >= axis[-1]:
+        end = axis[0] if y <= axis[0] else axis[-1]
+        return end, end, 0.0, True
+    lo, hi = max(a for a in axis if a < y), min(a for a in axis if a > y)
+    return lo, hi, (y - lo) / (hi - lo), False
 
 
 def swaption_vol_bp(mkt, ccy: str, expiry_y: float, tenor_y: float) -> tuple[float, str]:
-    """Nearest ATM normal vol on the (expiry, tenor) grid of {CCY}_SWVOL_ATM, in bp (swaption_vol_point's)."""
+    """The ATM normal vol of {CCY}_SWVOL_ATM at this expiry and tenor, in bp, and its source (swaption_vol_point's)."""
     p = swaption_vol_point(mkt, ccy, expiry_y, tenor_y)
     return p["vol_bp"], p["source"]
 
 
 def cap_vol_bp(db, uid: str, tenor_y: float) -> tuple[float, str]:
-    """ATM flat vol for the nearest cap tenor from the cap vol table, in bp."""
+    """The at-the-money flat vol of a cap of this length from the cap vol table, in bp: on the straight line between two
+    quoted maturities and flat beyond them, as the pricer reads it (pricing.cap_floor.lookup_cap_vol)."""
     try:
         from sqlalchemy import text
         rows = db.execute(text("SELECT cap_tenor_y, flat_vol_bp FROM cap_vol_surface WHERE user_id = :u AND is_atm "
@@ -114,8 +145,9 @@ def cap_vol_bp(db, uid: str, tenor_y: float) -> tuple[float, str]:
         rows = []
     if not rows:
         return DEFAULT_VOL_BP, "desk default (no cap vol surface)"
-    r = min(rows, key=lambda r: abs(float(r.cap_tenor_y) - tenor_y))
-    return float(r.flat_vol_bp), f"cap vol surface {float(r.cap_tenor_y):g}Y ATM"
+    quoted = {float(r.cap_tenor_y): float(r.flat_vol_bp) for r in rows}
+    lo, hi, w, _ = _between(sorted(quoted), tenor_y)
+    return quoted[lo] + w * (quoted[hi] - quoted[lo]), f"cap vol surface {lo:g}Y" + (f" to {hi:g}Y" if hi != lo else "") + " ATM"
 
 
 # ── embedded caps and floors on a swap leg ──────────────────────────────────

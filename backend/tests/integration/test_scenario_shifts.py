@@ -195,7 +195,7 @@ def test_a_shift_out_of_bounds_is_refused(client, auth_a, extra):
 
 def test_a_swaption_with_no_vol_in_its_request_prices_at_the_surfaces_point_and_says_so(client, auth_a):
     """0.57.0. Until then an absent vol was 86.5 bp whatever the expiry, the tenor or the day's surface. Now it is the
-    nearest point of the desk's ATM swaption grid (the vol a booked option is revalued at), named in the answer; the
+    desk's ATM swaption surface at the option's expiry and tenor (the vol a booked option is revalued at), named in the answer; the
     ticket shows the same number before PRICE from GET /api/price/swaption/vol. A vol in the request is still the
     vol, and MANUAL."""
     from market_data import demo_feed as f
@@ -206,16 +206,17 @@ def test_a_swaption_with_no_vol_in_its_request_prices_at_the_surfaces_point_and_
     read = _post(client, auth_a, "/api/price/swaption", {**bare, "effective_date": EFF, "maturity_date": MAT})
     grid = f.atm_normal_vol_bp(1, 5)                                         # the stack's surface, on its 1Yx5Y point
     assert read["vol_bp"] == pytest.approx(grid, abs=1e-9) and read["vol_tier"] == "QUOTED"
-    assert read["vol_source"]["point"] == "1Yx5Y" and read["vol_source"]["asof"] and read["vol_source"]["source"] == "USD_SWVOL_ATM nearest point"
+    assert read["vol_source"]["point"] == "1Yx5Y" and read["vol_source"]["asof"] and read["vol_source"]["source"] == "USD_SWVOL_ATM"
     assert read["npv"] == pytest.approx(typed["npv"] * grid / 86.5, rel=1e-6)   # at the money the price is proportional to the vol
 
     r = client.get("/api/price/swaption/vol", params={"curve_id": "USD_SOFR", "expiry_y": 1.0, "tenor_y": 5.0, "valuation_date": ASOF}, headers=auth_a)
     assert r.status_code == 200, r.text[:200]
     shown = r.json()
     assert shown["vol_bp"] == read["vol_bp"] and shown["tier"] == "QUOTED" and shown["point"] == "1Yx5Y" and shown["currency"] == "USD"
-    # off the grid: three months of 92 days on a four-year swap is the nearest point's, and says which
+    # off the grid: three months of 92 days on a four-year swap is the one-year edge between its 3Y and 5Y quotes
     off = client.get("/api/price/swaption/vol", params={"curve_id": "USD_SOFR", "expiry_y": 92 / 365, "tenor_y": 4.0, "valuation_date": ASOF}, headers=auth_a).json()
-    assert off["tier"] == "NEAREST" and off["point"] in ("1Yx3Y", "1Yx5Y") and off["vol_bp"] in (f.atm_normal_vol_bp(1, 3), f.atm_normal_vol_bp(1, 5))
+    assert off["tier"] == "INTERP" and off["point"] == "1Yx3Y-5Y" and off["held"] is True
+    assert off["vol_bp"] == pytest.approx((f.atm_normal_vol_bp(1, 3) + f.atm_normal_vol_bp(1, 5)) / 2, abs=1e-9)
     # a currency with no surface: the desk default, said
     eur = client.get("/api/price/swaption/vol", params={"curve_id": "EUR_ESTR", "expiry_y": 1.0, "tenor_y": 5.0, "valuation_date": ASOF}, headers=auth_a).json()
     assert eur["tier"] == "DEFAULT" and eur["vol_bp"] == 85.0 and eur["point"] is None
