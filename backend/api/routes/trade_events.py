@@ -559,3 +559,60 @@ def cancel_trade(
         payload=payload,
         idempotency_key=idempotency_key,
     )
+
+
+# -- A swaption's exercise ------------------------------------------------
+
+class ExerciseBody(BaseModel):
+    outcome: Optional[str] = None       # EXERCISED, LAPSED, or null: take the record off
+    on:      Optional[date] = None      # which of a Bermudan's dates; a European is exercised on its expiry
+
+
+@router.get("/exercise/{trade_id}")
+def read_exercise(trade_id: UUID, db: Session = Depends(get_db), user: dict = Depends(verify_token)):
+    """What the desk may record on this swaption and what it is read as until then (settlement/exercise.py): its
+    exercise dates, those that have come, and the outcome (null while it can still be exercised and none is recorded)."""
+    from pnl.market import Market
+    from pnl.valuation import _trade_legs
+    from settlement import exercise as EX
+    trade = db.query(Trade).filter(Trade.id == trade_id, Trade.user_id == user.get("sub")).first()
+    if trade is None:
+        raise HTTPException(status_code=404, detail="Trade not found")
+    if str(trade.instrument_type or "").upper() != "IR_SWAPTION":
+        raise HTTPException(status_code=422, detail="an exercise is recorded on a swaption")
+    today = date.today()
+    legs = _trade_legs(db, user, trade)
+    dates = EX.exercise_dates(trade, legs, today)
+    o = EX.of_trade(db, user, trade, legs, today, Market(db, user["sub"], today))
+    return {"trade_id": str(trade.id), "dates": [d.isoformat() for d in dates], "come": [d.isoformat() for d in dates if d <= today],
+            "side": "SOLD" if str((trade.terms or {}).get("side", "BUY")).upper() in ("SELL", "SHORT", "WRITE") else "BOUGHT",
+            "ccy": trade.notional_ccy or "USD", "exercise": EX.view(o) if o else None}
+
+
+@router.post("/exercise/{trade_id}")
+def record_exercise(trade_id: UUID, body: ExerciseBody, db: Session = Depends(get_db), user: dict = Depends(verify_token)):
+    """Record that a swaption was exercised (a Bermudan: on which date) or lapsed, or take the record off. The
+    valuation, the risk and the exposure read it. The signed record does not cover it and does not change; the other
+    side's booking is theirs to record."""
+    from datetime import timezone
+    from pnl.valuation import _trade_legs
+    from settlement import exercise as EX
+    user_id = _check_write_role(user)
+    trade = db.query(Trade).filter(Trade.id == trade_id, Trade.user_id == user_id).with_for_update().first()
+    if trade is None:
+        raise HTTPException(status_code=404, detail="Trade not found")
+    _refuse_while_anchoring(db, trade, "recording its exercise")
+    now, was = datetime.now(timezone.utc), dict(trade.terms or {})
+    try:
+        terms = EX.record(was, instrument_type=trade.instrument_type, status=trade.status, outcome=body.outcome, on=body.on,
+                                dates=EX.exercise_dates(trade, _trade_legs(db, user, trade), date.today()), today=date.today(), by=str(user_id), now=now)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(e))
+    if terms != was:                    # said again as it stands: nothing to write
+        trade.terms = terms
+        trade.version_seq = (trade.version_seq or 0) + 1
+    db.commit()
+    db.refresh(trade)
+    invalidate_trade_cache()
+    return {"trade": _serialize_trade(trade)}

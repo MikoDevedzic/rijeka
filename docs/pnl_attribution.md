@@ -50,6 +50,7 @@ Sign-off (`pnl_signoffs`): the trader reviews the attribution and signs with a c
 
 ## Limits, stated
 
+- A swaption on its expiry becomes the swap delivered or nothing (`settlement/exercise.py`): the day's change of value from it is in the passage of time.
 - Cap and floor vols are not yet a step; a cap's vol P&L lands in RESIDUAL (FX, digital-asset and swaption surfaces have their VOL step).
 - A mirror booking without legs has no mark and is listed as not explained.
 - Amendments are explained as market moves on the new terms; the amendment's own effect is not separated yet.

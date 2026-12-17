@@ -110,13 +110,15 @@ function premiumRows(o, letterOf) {
     ...(payer && receiver ? [['Premium paid', `By ${letterOf(payer)} to ${letterOf(receiver)}`, 'word']] : [])]
 }
 /** A swaption's own block (record v3). */
-function swaptionRows(o, letterOf) {
+function swaptionRows(o, letterOf, tradeDate) {
+  // the record holds a Bermudan's dates as years of 365 days from the trade date; the paper says the dates
+  const dateAt = (y) => { const d = new Date(`${String(tradeDate).slice(0, 10)}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + Math.round(Number(y) * 365)); return Number.isNaN(d.getTime()) ? null : longDate(d.toISOString().slice(0, 10)) }
   const times = Array.isArray(o.exercise_schedule_y) && o.exercise_schedule_y.length ? o.exercise_schedule_y : null
   return [
     ['Option', o.right === 'RECEIVER' ? 'Receiver swaption: the right to receive the fixed rate' : 'Payer swaption: the right to pay the fixed rate', 'word'],
     ['Exercise', words(String(o.exercise_style || '').toLowerCase()), 'word'],
     ['Expiry date', longDate(o.expiry_date), 'fig'],
-    ...(o.exercise_style === 'BERMUDAN' ? [['Exercise times', times ? `${times.join(', ')} years from the trade date` : 'On the expiry date only', 'word']] : []),
+    ...(o.exercise_style === 'BERMUDAN' ? [['Exercise dates', !times ? 'On the expiry date only' : tradeDate && times.every(y => Number.isFinite(Number(y))) ? `Any one of ${times.map(dateAt).join(', ')}` : `${times.join(', ')} years from the trade date`, 'word']] : []),
     ['Strike', pct(o.strike), 'fig'],
     ['Settlement', words(String(o.settlement || '').toLowerCase()), 'word'],
     ...premiumRows(o, letterOf),
@@ -148,7 +150,7 @@ export function paperOf(proof, names = {}) {
   const blocks = []
   if (prod) blocks.push({ title: 'Terms', rows: rowsOf(prod).map(r => (r[0] === 'Payout currency' && /^(BASE|QUOTE)$/.test(r[1])
     ? [r[0], (r[1] === 'BASE' ? prod.base_currency : prod.quote_currency) || r[1], 'fig'] : r)) })
-  if (swaption) blocks.push({ title: `Option · ${letterOf(opt.buyer)} buys from ${letterOf(opt.seller)}`, rows: swaptionRows(opt, letterOf) })
+  if (swaption) blocks.push({ title: `Option · ${letterOf(opt.buyer)} buys from ${letterOf(opt.seller)}`, rows: swaptionRows(opt, letterOf, t.trade_date) })
   // an option written on a leg is printed as an option: its kind, who buys it, its strike
   const optionBlocks = (l) => (Array.isArray(l.embedded_options) ? l.embedded_options : []).filter(o => o && typeof o === 'object')
     .map(o => ({ title: `${words(optionWord(o.type))} · ${letterOf(o.buyer)} buys from ${letterOf(o.seller)}`, rows: strikeRows(o) }))

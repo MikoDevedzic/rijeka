@@ -98,14 +98,13 @@ def test_the_value_on_a_path_is_the_tickets_pricer_at_that_date(style):
 
 @pytest.mark.parametrize("style", ["BARRIER", "DOUBLE_BARRIER", "TOUCH", "AMERICAN"])
 def test_a_style_that_reads_the_path_is_the_tickets_pricer_on_the_paths_that_have_not_knocked(style):
-    """A barrier, a corridor and a touch on a path that has not touched, and an American (run as its European on the
-    paths, a stated lower bound): the ticket's pricer at that date. Reverted to the expiry's reading these fail."""
+    """A barrier, a corridor and a touch on a path that has not touched, and an American on a path that has not been
+    exercised: the ticket's pricer at that date. Reverted to the expiry's reading these fail."""
     spec = SPECS[style]
     inp = _inp(spec)
     nz: dict = {}
     fx_xva.simulate_option_paths(inp, n_paths=100, seed=3, noise_out=nz)
     V, _, x = fx_xva._option_values(inp, nz["steps"], nz["dt"], nz["f_t"] / F0, nz["step_vols"], nz["clock"], 3)
-    as_priced = ExoticSpec("EUROPEAN", spec.option_type, strike=spec.strike) if style == "AMERICAN" else spec
     from pricing.fx_exotic import value_on_paths
     dt, seen, differs = nz["dt"], 0, 0
     scale = N if style != "TOUCH" else 1.0
@@ -129,8 +128,9 @@ def test_a_style_that_reads_the_path_is_the_tickets_pricer_on_the_paths_that_hav
             s_p = float(nz["s_t"][p, k])
             if x["knocked"][p, k + 1] or (style != "AMERICAN" and not (0.97 < s_p < 1.26)):      # the pricer refuses a spot at or beyond a level
                 continue
-            q = price_exotic(as_priced, base_notional=N, spot=s_p, forward=float(nz["f_t"][p, k]), df_quote=df, t_expiry=tau, vol=VOL, direction="BUY")
-            assert V[p, k] == pytest.approx(q.npv, rel=3e-3 if style in ("BARRIER", "DOUBLE_BARRIER") else 3e-5, abs=1e-6), (style, k, p)
+            q = price_exotic(spec, base_notional=N, spot=s_p, forward=float(nz["f_t"][p, k]), df_quote=df, t_expiry=tau, vol=VOL, direction="BUY")
+            assert V[p, k] == pytest.approx(q.npv, rel=3e-3 if style in ("BARRIER", "DOUBLE_BARRIER") else 3e-5,
+                                           abs=5e-5 * N if style == "AMERICAN" else 1e-6), (style, k, p)    # an American: two lattices
     assert seen > 50 and differs > 0.8 * seen, "the reading at the expiry, which this replaced, gives other figures on these paths"
 
 

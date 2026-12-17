@@ -59,7 +59,7 @@ export default function RatesScenario({ product, productKey, state, result, payl
   const stale = !!(payload && form && form !== JSON.stringify(payload))
   const endpoint = typeof product?.pricing?.endpoint === 'function' ? product.pricing.endpoint(state) : product?.pricing?.endpoint
   const ids = useMemo(() => curveIds(payload), [payload])
-  const idKey = ids.join(','), swvolId = kind === 'swaption' && !bermudan ? `${ccy}_SWVOL_ATM` : null          // a Bermudan's vol is the tree's σ: no surface is read for it
+  const idKey = ids.join(','), swvolId = kind === 'swaption' && !bermudan ? `${ccy}_SWVOL_ATM` : null          // a Bermudan reads the surface at several dates: no one point of it to drag
   const hz = useMemo(() => horizon(productKey, payload), [productKey, payload])
 
   // the saved quotes of each curve the trade is priced on, and of the swaption surface
@@ -82,8 +82,8 @@ export default function RatesScenario({ product, productKey, state, result, payl
     ...ids.map(id => ({ key: id, kind: 'curve', name: id.replace(/_/g, ' '), color: 'var(--rf-ir)', unit: 'bp', bound: CURVE_BOUND_BP, slide: 200, step: 5, d: 0,
       sub: snaps[id] ? `saved ${snaps[id].valuation_date}` : snaps[id] === undefined ? 'reading the saved quotes…' : 'no quotes read: flat only',
       points: curvePoints(snaps[id]?.quotes, hz.through), quotes: curveQuotes(snaps[id]?.quotes) })),
-    ...(option ? [{ key: 'vol', kind: 'vol', name: bermudan ? `${ccy} HULL-WHITE σ` : `${ccy} ${kind === 'swaption' ? 'SWAPTION' : 'CAP'} VOL`, color: 'var(--rf-vol)', unit: 'bp', bound: VOL_BOUND_BP, slide: 30, step: 0.5, d: 1,
-      sub: bermudan ? 'the tree\'s own vol · one number' : volPts.length ? 'normal vol · at the money' : 'no surface read: flat only',
+    ...(option ? [{ key: 'vol', kind: 'vol', name: `${ccy} ${kind === 'swaption' ? 'SWAPTION' : 'CAP'} VOL`, color: 'var(--rf-vol)', unit: 'bp', bound: VOL_BOUND_BP, slide: 30, step: 0.5, d: 1,
+      sub: bermudan ? 'at every exercise date · moved together' : volPts.length ? 'normal vol · at the money' : 'no surface read: flat only',
       points: volPts }] : []),
   ], [ids, snaps, hz.through, hz.tenor, option, bermudan, kind, ccy, volPts, swvolId])
   const cur = factors.find(f => f.key === held.sel && held.scope === scope) || factors[0]
@@ -139,7 +139,7 @@ export default function RatesScenario({ product, productKey, state, result, payl
   }
   const firsts = factors.map(first), firstTotal = firsts.some(v => v == null) ? null : firsts.reduce((a, b) => a + b, 0)
   const volShift = volF ? volAt(shocks.vol || NO_SHOCK) : 0
-  // (before the market's answer is back: a European swaption's typed vol, or with none typed the vol its price read off the surface; a Bermudan's σ as the ticket's own price reports it, never the surface's)
+  // (before the market's answer is back: a European swaption's typed vol, or with none typed the vol its price read off the surface; a Bermudan's is the surface's at its first date, as its price reports it)
   const tradeVol = market?.vol ?? (bermudan ? (Number.isFinite(Number(result?.vol_bp)) ? Number(result.vol_bp) : null) : kind === 'swaption' ? (payload.vol_bp != null ? Number(payload.vol_bp) : (Number.isFinite(Number(result?.vol_bp)) ? Number(result.vol_bp) : null)) : null)
 
   // ── the left column ──
@@ -166,7 +166,7 @@ export default function RatesScenario({ product, productKey, state, result, payl
     <div style={XVA_LEFT} data-testid="scn-left">
       <div style={{ ...secHdr, marginTop: 4 }}>CURVES THAT PRICE THIS TRADE<Note inline>Every market input the price was built from, each in the colour of its risk factor. Select one to shock it flat, point by point, or by dragging on the chart.</Note></div>
       {factors.map(curveBtn)}
-      <div style={secHdr}>FLAT SHOCK · {cur.kind === 'vol' ? (bermudan ? 'BP OF THE MODEL\'S σ' : 'BP OF NORMAL VOL') : 'BASIS POINTS'}</div>
+      <div style={secHdr}>FLAT SHOCK · {cur.kind === 'vol' ? 'BP OF NORMAL VOL' : 'BASIS POINTS'}</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 84px', gap: 10, alignItems: 'center' }}>
         <input type="range" data-testid="scn-flat" aria-label={`Flat shock, ${cur.name}`} min={-cur.slide} max={cur.slide} step={cur.step} value={Math.max(-cur.slide, Math.min(cur.slide, shock.flat))}
           onChange={e => setFlat(Number(e.target.value))} style={{ width: '100%', accentColor: 'var(--text)' }} />
@@ -198,9 +198,9 @@ export default function RatesScenario({ product, productKey, state, result, payl
 
   // ── the right column: the selected curve, the result, the scenario's value, the ladder ──
   const isVol = cur.kind === 'vol'
-  const chartTitle = isVol ? (bermudan ? `HULL-WHITE σ · ${ccy}` : `VOL SURFACE · ${ccy} ${kind === 'swaption' ? 'SWAPTIONS' : 'CAPS AND FLOORS'}`) : `${cur.name} · QUOTED RATE % A YEAR`
+  const chartTitle = isVol ? (`VOL SURFACE · ${ccy} ${kind === 'swaption' ? 'SWAPTIONS' : 'CAPS AND FLOORS'}`) : `${cur.name} · QUOTED RATE % A YEAR`
   const chartSays = isVol && bermudan
-    ? 'The volatility of the short rate in the Hull-White model the tree is built on, from the stored calibration: one number, in basis points. A shock moves it flat and the tree is built again; the vega beside it is the value of one basis point of it. The swaption surface is not moved: that would mean calibrating the model again.'
+    ? 'A Bermudan is priced on a Hull-White model fitted to the swaption surface at each of its exercise dates. A shock moves those vols together and the model is fitted again; the vega beside it is the value of one basis point of it.'
     : isVol
     ? `The surface as it is saved: normal vol in basis points, at the money, by ${kind === 'swaption' ? 'expiry' : 'maturity'}. Drag a point up or down to shock it; the trade is repriced at the vol it priced at, moved by the shock at its own ${kind === 'swaption' ? 'expiry' : 'maturity'}.`
     : `The curve's quotes at its main tenors, up to the trade's last date and the two after it; those beyond cannot reach this trade. Drag one up or down to shock it: the quotes around it follow on the line to the next tenor, the curve is built again and the trade repriced on it.`
@@ -213,7 +213,7 @@ export default function RatesScenario({ product, productKey, state, result, payl
   const strikeOf = kind === 'cap' ? (result?.cap_rate ?? payload.cap_rate) : kind === 'floor' ? (result?.floor_rate ?? payload.floor_rate) : null
   const own2 = kind === 'swaption' ? { t: hz.tenor, label: 'THE SWAP' }
     : strikeOf != null && Number.isFinite(Number(result?.atm_forward)) ? { t: (Number(strikeOf) - Number(result.atm_forward)) * 1e4, label: 'THE STRIKE' } : null
-  const noPoints = <div data-testid="scn-no-points" style={{ padding: isVol && bermudan ? '4px 0 10px' : '36px 0', color: 'var(--text-dim)', fontSize: 12.5, lineHeight: 1.5 }}>{isVol && bermudan ? `A Bermudan is priced on the Hull-White tree. Its vol is the model's σ, one number${tradeVol == null ? '' : ` (${tradeVol.toFixed(1)} bp at the market${volShift ? `, ${(tradeVol + volShift).toFixed(1)} bp under this scenario` : ''})`}: there is no curve of it to draw, and it is shocked flat, on the left. The swaption surface is not moved.` : isVol ? `No vol surface could be read for ${ccy}: the vol the trade priced at is shocked flat.` : `No saved quotes could be read for ${cur.name}: the curve is shocked flat.`}</div>
+  const noPoints = <div data-testid="scn-no-points" style={{ padding: isVol && bermudan ? '4px 0 10px' : '36px 0', color: 'var(--text-dim)', fontSize: 12.5, lineHeight: 1.5 }}>{isVol && bermudan ? `A Bermudan reads the surface at each of its exercise dates${tradeVol == null ? '' : `; at the first date the vol is ${tradeVol.toFixed(1)} bp${volShift ? `, ${(tradeVol + volShift).toFixed(1)} bp under this scenario` : ''}`}. Its vols are shocked together, flat, on the left.` : isVol ? `No vol surface could be read for ${ccy}: the vol the trade priced at is shocked flat.` : `No saved quotes could be read for ${cur.name}: the curve is shocked flat.`}</div>
   const legend = (
     <CurveLegend testId="scn-legend" items={[
       { mark: 'dash', color: 'var(--text-dim)', text: isShocked(shock) ? (isVol ? 'ATM AT THE MARKET' : 'AT THE MARKET') : (isVol ? 'ATM' : 'THE QUOTES') },
@@ -257,7 +257,7 @@ export default function RatesScenario({ product, productKey, state, result, payl
       </div>
       <div style={{ ...rRow, paddingTop: 7 }} data-testid="scn-shock">
         <div style={{ ...rName, padding: '0 8px 7px 0' }}>SHOCK</div>
-        {factors.map(c => <div key={c.key} style={rSmall}>{c.kind === 'vol' && isShocked(shocks.vol) ? `${plus(volShift, 2)} bp ${bermudan ? 'of σ' : 'at the trade'}` : shockSaid(shocks[c.key], ` ${c.unit}`)}</div>)}
+        {factors.map(c => <div key={c.key} style={rSmall}>{c.kind === 'vol' && isShocked(shocks.vol) ? `${plus(volShift, 2)} bp ${bermudan ? 'at every date' : 'at the trade'}` : shockSaid(shocks[c.key], ` ${c.unit}`)}</div>)}
         {factors.length > 1 && <div style={rSmall}>—</div>}<div style={{ ...rSmall, ...rTot }}>—</div>
       </div>
       <div style={rRow} data-testid="scn-change">
@@ -266,7 +266,7 @@ export default function RatesScenario({ product, productKey, state, result, payl
         {factors.length > 1 && money(cross, 'cross')}{money(total, 'total')}
       </div>
       <div style={rRow} data-testid="scn-first">
-        <div style={{ ...rName, padding: '0 8px 7px 0' }}>SENSITIVITY × SHOCK<Note inline>IR01 × the curve's flat shock{option ? (bermudan ? ', VEGA × the shock of the model\'s σ' : ', VEGA × the vol shock at the trade') : ''}: the ticket's own risk figures, to first order. The line above is the engine's price on the curve built again from the moved quotes. The two differ by the trade's curvature, by the discounting, which the ticket's IR01 holds still, and because a quote moved a basis point is not a zero rate moved a basis point. A curve shocked point by point has no single figure to multiply, and shows a dash.</Note></div>
+        <div style={{ ...rName, padding: '0 8px 7px 0' }}>SENSITIVITY × SHOCK<Note inline>IR01 × the curve's flat shock{option ? (bermudan ? ', VEGA × the shock of its vols' : ', VEGA × the vol shock at the trade') : ''}: the ticket's own risk figures, to first order. The line above is the engine's price on the curve built again from the moved quotes. The two differ by the trade's curvature, by the discounting, which the ticket's IR01 holds still, and because a quote moved a basis point is not a zero rate moved a basis point. A curve shocked point by point has no single figure to multiply, and shows a dash.</Note></div>
         {factors.map((c, i) => money(firsts[i], c.kind === 'vol' ? 'vol' : c.key, rSmall))}
         {factors.length > 1 && <div style={rSmall}>—</div>}{money(firstTotal, 'total', rSmall)}
       </div>
@@ -314,7 +314,7 @@ export default function RatesScenario({ product, productKey, state, result, payl
             <Tile label={`NPV · ${ccy}`} value={fmt(all?.npv)} color={tone(all?.npv)} sub={`at the market ${fmt(market?.npv)}`} testId="scn-npv" raw={all?.npv} />
             <Tile label={`CHANGE · ${ccy}`} value={signedChange(total)} color={tone(total)} testId="scn-change-total" raw={total} />
             <Tile label="IR01 · A BP" value={signedChange(all?.ir01)} sub={market?.ir01 == null ? undefined : `at the market ${signedChange(market.ir01)}`} testId="scn-ir01" raw={all?.ir01} />
-            {option && <Tile label={bermudan ? 'σ · BP' : 'VOL · BP'} value={tradeVol == null ? '—' : (tradeVol + volShift).toFixed(1)} sub={tradeVol == null ? 'each leg at its own strike' : `at the market ${tradeVol.toFixed(1)}`} testId="scn-vol" raw={tradeVol == null ? '' : tradeVol + volShift} />}
+            {option && <Tile label="VOL · BP" value={tradeVol == null ? '—' : (tradeVol + volShift).toFixed(1)} sub={tradeVol == null ? 'each leg at its own strike' : `at the market ${tradeVol.toFixed(1)}`} testId="scn-vol" raw={tradeVol == null ? '' : tradeVol + volShift} />}
           </div>
           {ladderBlock}
         </div>

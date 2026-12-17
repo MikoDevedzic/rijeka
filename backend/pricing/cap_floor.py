@@ -60,11 +60,27 @@ def bachelier_put(F: float, K: float, T: float, sigma: float) -> float:
 
 
 def option_time(valuation_date: date, start: date, end: date) -> float:
-    """Option time of a SOFR caplet in years: from the valuation date to the middle of its
-    accrual period (the in-arrears convention this module states), on ACT/365F. A normal vol
-    is quoted per 365-day year, so time must be too; measuring it on ACT/360 overstated the
-    variance by 365/360 (≈ +0.7% of an at-the-money premium) until 2026-11."""
-    return max((start - valuation_date).days + 0.5 * (end - start).days, 0.0) / 365.0
+    """Option time of a caplet on a rate that compounds through its period, in years on ACT/365F.
+
+    The rate is known a little more each day of its period, so its volatility falls away through the period. With
+    the fall a straight line from the period's start to its end (Lyashenko and Mercurio, Looking forward to
+    backward-looking rates, 2019, section 6.3) the variance of the period's rate, seen from the valuation date, is
+    that of a rate fixed at
+
+        T = max(ts, 0) + (te − max(ts, 0))³ / (te − ts)² / 3
+
+    with ts and te the times to the period's start and end. Before the period starts this is the start plus a third
+    of the period; inside it, what is left of the same integral; after it, nothing. QuantLib's pricer of a cap on
+    the compounded rate uses the same formula on the period's first and last fixing dates, a day or so shorter.
+
+    Until 15 December 2026 the time ran to the middle of the period (start plus a half), which priced the reference
+    caps and floor 0.7% to 3.2% of premium above this. A normal vol is quoted per 365-day year, so time is on
+    ACT/365F; measuring it on ACT/360 overstated the variance by 365/360 until 2026-11."""
+    ts, te = (start - valuation_date).days, (end - valuation_date).days
+    if te <= 0 or te <= ts:
+        return 0.0
+    t0 = max(ts, 0)
+    return (t0 + (te - t0) ** 3 / (te - ts) ** 2 / 3.0) / 365.0
 
 
 # ── Caplet schedule ───────────────────────────────────────────────────────────
@@ -341,7 +357,7 @@ def price_cap(
         F   = fwd_rates[i]
         df  = dfs[i]
         tau = cp['tau']
-        T   = option_time(valuation_date, cp['start_date'], cp['end_date'])   # T_mid: midpoint of accrual period (the market's convention)
+        T   = option_time(valuation_date, cp['start_date'], cp['end_date'])   # the start plus a third of the period (option_time)
         pv  = notional * tau * df * bachelier_call(F, cap_rate, T, sigma)
         npv += pv
         caplets.append({
@@ -437,7 +453,7 @@ def price_floor(
     npv, caplets = 0.0, []
     for i, cp in enumerate(sched):
         F  = fwd_rates[i]; df = dfs[i]; tau = cp['tau']
-        T  = option_time(valuation_date, cp['start_date'], cp['end_date'])   # T_mid: midpoint (the market's convention)
+        T  = option_time(valuation_date, cp['start_date'], cp['end_date'])   # the start plus a third of the period (option_time)
         pv = notional * tau * df * bachelier_put(F, floor_rate, T, sigma)
         npv += pv
         caplets.append({'period':cp['period'],
@@ -625,6 +641,7 @@ def _price_strip_core(
     vol_override_bp,
     vol_shift_bp=0.0,
     vol_atm_forward=None,
+    forward_of=None,
 ):
     """
     Shared core for caplet and floorlet strip pricing.
@@ -634,6 +651,14 @@ def _price_strip_core(
     vol each period is priced at, read or handed in; `vol_atm_forward` is the at-the-money forward the strike's place
     on the surface is read at (the unmoved curve's), so a moved curve does not move the trade along the smile.
     Neither set is the strip as it always was.
+
+    `forward_of(period, shift)` is the period's rate as the floating leg projects it (pricing/ir_swap.py), which knows a
+    period under way: what has fixed, compounded with the forward over what is left. Without it the forward is read
+    off the curve from the period's start, and the curve's discount factor is one for every date up to the valuation
+    date, so a period under way would be given a rate as if nothing had accrued in it. `shift` moves only the part
+    of the rate the curve still projects, and the strip's sensitivity to rates is read with it: a basis point on the
+    curve moves a period two-thirds elapsed, whose elapsed part has its fixing, by about a third of a basis point, and a
+    period that has fixed by none.
     """
     # Parse direction from the JSONB object
     if not isinstance(strike_schedule_obj, dict):
@@ -649,7 +674,8 @@ def _price_strip_core(
     strike_entries = strike_schedule_obj.get("schedule")
 
     # Pre-compute forward rates, DFs, and accruals for each future period
-    fwds, dfs_disc, taus, strikes, notionals, periods_live = [], [], [], [], [], []
+    fwds, fwds_up, dfs_disc, taus, strikes, notionals, periods_live = [], [], [], [], [], [], []
+    bump = 0.0001  # 1bp
     for p in periods:
         if p.payment_date < valuation_date:
             continue  # past-dated — skip
@@ -657,6 +683,10 @@ def _price_strip_core(
         df_e = forecast_curve.df(p.period_end)
         tau  = float(p.dcf)
         fwd  = (df_s / df_e - 1.0) / tau if tau > 0 and df_e > 1e-10 else 0.0
+        fwd_up = fwd + bump
+        if forward_of is not None:
+            fwd, fwd_up = float(forward_of(p)), float(forward_of(p, bump))
+        fwds_up.append(fwd_up)
         K    = _resolve_strike_at(strike_entries, p.period_start, default_strike)
         N    = _resolve_notional_at(notional_schedule, p.period_start, default_notional)
         fwds.append(fwd)
@@ -718,11 +748,11 @@ def _price_strip_core(
 
         if is_floor:
             payoff_unit = bachelier_put(F, K, T, sigma)
-            payoff_ir   = bachelier_put(F + bump, K, T, sigma)
+            payoff_ir   = bachelier_put(fwds_up[i], K, T, sigma)
             payoff_vega = bachelier_put(F, K, T, sigma + bump)
         else:
             payoff_unit = bachelier_call(F, K, T, sigma)
-            payoff_ir   = bachelier_call(F + bump, K, T, sigma)
+            payoff_ir   = bachelier_call(fwds_up[i], K, T, sigma)
             payoff_vega = bachelier_call(F, K, T, sigma + bump)
 
         pv_caplet      = N * tau * df * payoff_unit
@@ -779,6 +809,7 @@ def price_caplet_strip_over_periods(
     vol_override_bp=None,
     vol_shift_bp=0.0,
     vol_atm_forward=None,
+    forward_of=None,
 ):
     """Price a strip of Bachelier call caplets aligned to swap periods.
     Returns StripResult with SIGNED npv (direction from strike_schedule_obj)."""
@@ -790,7 +821,7 @@ def price_caplet_strip_over_periods(
         surface_rows=surface_rows, swap_tenor_y=swap_tenor_y,
         is_floor=False, fallback_vol_bp=fallback_vol_bp,
         vol_override_bp=vol_override_bp,
-        vol_shift_bp=vol_shift_bp, vol_atm_forward=vol_atm_forward,
+        vol_shift_bp=vol_shift_bp, vol_atm_forward=vol_atm_forward, forward_of=forward_of,
     )
 
 
@@ -809,6 +840,7 @@ def price_floorlet_strip_over_periods(
     vol_override_bp=None,
     vol_shift_bp=0.0,
     vol_atm_forward=None,
+    forward_of=None,
 ):
     """Price a strip of Bachelier put floorlets aligned to swap periods.
     The vol is read at the strike's signed distance from the money, where a cap at that strike is (lookup_cap_vol).
@@ -821,5 +853,5 @@ def price_floorlet_strip_over_periods(
         surface_rows=surface_rows, swap_tenor_y=swap_tenor_y,
         is_floor=True, fallback_vol_bp=fallback_vol_bp,
         vol_override_bp=vol_override_bp,
-        vol_shift_bp=vol_shift_bp, vol_atm_forward=vol_atm_forward,
+        vol_shift_bp=vol_shift_bp, vol_atm_forward=vol_atm_forward, forward_of=forward_of,
     )

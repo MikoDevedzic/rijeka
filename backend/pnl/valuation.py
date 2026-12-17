@@ -178,9 +178,10 @@ def _value_swaption(db: Session, user: dict, trade, val_date: date, mkt: Market)
     The booking carries the underlying swap's legs; expiry, strike and payer/receiver are read the way
     the exposure engine reads them (ccr/options.swaption_terms: trade.terms first, else the forward start
     of the fixed leg, its rate and its direction; terms.side BUY/SELL, long when absent), and the vol is
-    the nearest point of the day's {CCY}_SWVOL_ATM grid. Until 2026-11 P&L, VaR, stress and the ladder
-    valued a booked swaption as its underlying swap: no option value, a full swap delta, no vega. Past
-    expiry it is the underlying swap (physical settlement): None hands it back to the swap pricer."""
+    the day's {CCY}_SWVOL_ATM surface, read between its points. Until 2026-11 P&L, VaR, stress and the ladder
+    valued a booked swaption as its underlying swap: no option value, a full swap delta, no vega. Once exercised it
+    is the swap delivered, from our side, and once lapsed nothing (settlement/exercise.py). None only where the
+    booking cannot be read as an option: the swap pricer then says why."""
     from ccr.options import swaption_terms, swaption_vol_bp
     from api.routes.pricer import _build_curve
     from pricing.swaption import price_swaption
@@ -190,10 +191,33 @@ def _value_swaption(db: Session, user: dict, trade, val_date: date, mkt: Market)
         return None
     terms = swaption_terms(trade, legs, val_date)
     expiry = terms["expiry"]
-    if expiry is None or expiry <= val_date:
+    from settlement import exercise as EX
+    o = EX.of_trade(db, user, trade, legs, val_date, mkt)
+    if o is not None:
+        ccy = str(fixed.get("currency") or trade.notional_ccy or "USD").upper()
+        swap = EX.delivered_trade(trade, legs, o["on"], val_date) if o["outcome"] == "EXERCISED" else None
+        if swap is None or not swap._legs:
+            return {"npv": 0.0, "ccy": ccy, "ir01": 0.0, "ir01_disc": None, "spot01": None, "theta": 0.0, "asof": {}, "fallback": [], "model": EX.words(o), "exercise": EX.view(o)}
+        return {**value(db, user, swap, val_date, mkt), "model": EX.words(o), "exercise": EX.view(o)}
+    from pricing.bermudan import booked_dates
+    dates = booked_dates(dict(getattr(trade, "terms", None) or {}), getattr(trade, "trade_date", None), expiry)
+    ahead = [d for d in dates or [] if d > val_date]
+    if len(dates or []) < 2 or not ahead:
+        ahead = []
+    if expiry is None or (expiry <= val_date and not ahead):
         return None
     start = date.fromisoformat(str(fixed["effective_date"])[:10])
     mat = date.fromisoformat(str(fixed["maturity_date"])[:10])
+    freq = str(fixed.get("payment_frequency") or "ANNUAL").upper()
+    period_y = {"ANNUAL": 1.0, "SEMI_ANNUAL": 0.5, "SEMIANNUAL": 0.5, "QUARTERLY": 0.25, "MONTHLY": 1 / 12}.get(freq, 1.0)
+    if ahead:
+        from pricing.bermudan import that_count
+        from pricing.swaption import swap_pay_dates
+        ahead = that_count(ahead, start, ([start] + swap_pay_dates(start, mat, period_y))[-2])
+        if ahead == [expiry]:                       # no date adds anything to the expiry: the European
+            ahead = []
+        if not ahead and expiry <= val_date:
+            return None
     ccy = str(fixed.get("currency") or trade.notional_ccy or "USD").upper()
     cid = fixed.get("discount_curve_id") or trade.discount_curve_id or "USD_SOFR"
     fallback = [] if mkt.quotes(cid) else [cid]
@@ -201,9 +225,23 @@ def _value_swaption(db: Session, user: dict, trade, val_date: date, mkt: Market)
     expiry_y = (expiry - val_date).days / 365.0
     tenor_y = max((mat - start).days / 365.25, 0.25)
     vol_bp, vol_src = swaption_vol_bp(mkt, ccy, expiry_y, tenor_y)
-    freq = str(fixed.get("payment_frequency") or "ANNUAL").upper()
-    period_y = {"ANNUAL": 1.0, "SEMI_ANNUAL": 0.5, "SEMIANNUAL": 0.5, "QUARTERLY": 0.25, "MONTHLY": 1 / 12}.get(freq, 1.0)
     notional = float(fixed.get("notional") or trade.notional or 0.0)
+    if ahead:
+        # A Bermudan, on the function its ticket is priced by (pricing/bermudan.py): the desk's mean reversion, and σ
+        # fitted to this market's vols at its own exercise dates, so a move of the surface moves it. A date that has
+        # passed with no exercise recorded on it is read as not exercised (settlement/exercise.py).
+        from ccr.calibration import mean_reversion
+        from pricing.bermudan import price_bermudan, remaining_tenors
+        vols = [swaption_vol_bp(mkt, ccy, e, t)[0] for e, t in remaining_tenors(ahead, start, mat, val_date)]
+        a = mean_reversion(db, user["sub"])
+        # a moved market (a ladder's bump, one of VaR's days, a stress) is asked for its value only: its own sensitivities
+        # would be read by nobody and are four fifths of the work
+        risk = not getattr(mkt, "moved", False)
+        b = price_bermudan(notional, terms["K"], terms["is_payer"], expiry, start, mat, ahead, a, curve, val_date, period_y, vols_bp=vols, greeks=risk)
+        s = terms["sign"]
+        own = {k: s * b[k] if risk else None for k in ("ir01", "theta", "vega")}
+        return {"npv": s * b["npv"], "ccy": ccy, "ir01_disc": None, "spot01": None, **own, "asof": {cid: mkt.snapshot_date(cid)} if hasattr(mkt, "snapshot_date") else {}, "fallback": fallback,
+                "model": f"Hull-White a={a:.4f} σ={b['sigma'] * 1e4:.1f}bp fitted to {len(ahead)} Europeans, {'bought' if s > 0 else 'sold'} Bermudan, next exercise {ahead[0]}"}
 
     def npv(c):
         r = price_swaption(notional, expiry_y, tenor_y, terms["K"], vol_bp, terms["is_payer"], c, period_y, val_date,

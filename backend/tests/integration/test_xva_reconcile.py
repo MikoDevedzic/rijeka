@@ -230,14 +230,14 @@ def test_an_instrument_the_engine_does_not_know_is_refused_in_its_own_words(clie
 
 
 def test_the_run_says_what_it_did_that_the_figures_do_not(client, auth_a, ids):
-    """0.60.1. A Bermudan swaption is run on the paths as its European, and a swap of two floating legs is worth nothing
+    """0.60.1. A Bermudan booked with no list of dates is run on the paths as its European, and a swap of two floating legs is worth nothing
     on any path (both legs off the one curve of the currency): the answer says each, and a plain swap says neither."""
     plain = _ticket(client, auth_a, trade=B.swap(ids["a"], "RC-PLAIN"))
     assert plain["basis"]["run_as"] is None and plain["basis"]["one_curve"] is False and plain["basis"]["note"] is None
     eu = B.swaption(ids["a"], "RC-EU")
-    berm = dict(eu, structure="BERMUDAN")
+    berm = dict(eu, structure="BERMUDAN", terms={**eu["terms"], "exercise_type": "BERMUDAN"})          # booked with no list of dates
     e, b = _ticket(client, auth_a, trade=eu), _ticket(client, auth_a, trade=berm)
-    assert e["basis"]["run_as"] is None and b["basis"]["run_as"] == "EUROPEAN" and "as its European" in b["basis"]["note"]
+    assert e["basis"]["run_as"] is None and b["basis"]["run_as"] == "EUROPEAN" and "booked with no exercise dates" in b["basis"]["note"]
     for k in FOUR:
         assert b["xva"][k] == e["xva"][k], k                    # which is what "run as its European" means
     basis = B.swap(ids["a"], "RC-BASIS")
@@ -247,3 +247,134 @@ def test_the_run_says_what_it_did_that_the_figures_do_not(client, auth_a, ids):
     assert bs["basis"]["one_curve"] is True and "worth nothing on every path" in bs["basis"]["note"]
     assert all(abs(bs["xva"][k]) < 0.005 for k in FOUR) and bs["xva"]["kva"] < 0
     assert max(abs(x) for x in bs["ee"] + bs["ene"]) < 0.005
+
+
+def test_a_bermudan_is_exercised_on_its_dates_by_the_ticket_the_netting_set_and_the_signed_record(client, auth_a, ids, empty_cp):
+    """0.69.0. One list of dates from the price to the signature: the swap left at each is what exercise delivers, so
+    the option is worth more than its European and the run exercises it date by date."""
+    import uuid
+    from datetime import date
+    from pricing.bermudan import booked_dates, schedule_years
+    asked = {"notional": 10_000_000, "expiry_y": 1.0, "tenor_y": 5.0, "strike": 0.04, "is_payer": True, "pay_freq_y": 1.0, "curve_id": "USD_SOFR",
+             "valuation_date": B.TRADE_DATE, "effective_date": "2027-11-04", "maturity_date": "2032-11-04"}
+    _free()
+    e = client.post("/api/price/swaption", json=asked, headers=auth_a).json()
+    r = client.post("/api/price/swaption", json={**asked, "structure": "BERMUDAN"}, headers=auth_a)
+    assert r.status_code == 200, r.text[:400]
+    b = r.json()
+    dates = [date.fromisoformat(d) for d in b["exercise_dates"]]
+    assert len(dates) == 5 and b["n_exercise_dates"] == 5 and b["npv"] > b["european_npv"] > 0 and b["early_exercise_premium"] > 0
+    assert b["vega"] > 0 and b["ir01"] > 0 and b["theta"] is not None
+    assert b["european_npv"] == pytest.approx(e["npv"], rel=0.10)                 # the same option on the fitted model and on Bachelier at its own vol
+    # the same dates sent back are the same price; the model's vols moved a basis point are its vega
+    same = client.post("/api/price/swaption", json={**asked, "structure": "BERMUDAN", "exercise_dates": b["exercise_dates"]}, headers=auth_a).json()
+    assert same["npv"] == b["npv"]
+    up = client.post("/api/price/swaption", json={**asked, "structure": "BERMUDAN", "vol_shift_bp": 1.0}, headers=auth_a).json()
+    assert up["npv"] - b["npv"] == pytest.approx(b["vega"], rel=0.02)
+    bad = client.post("/api/price/swaption", json={**asked, "structure": "BERMUDAN", "exercise_dates": ["2020-01-02"]}, headers=auth_a)
+    assert bad.status_code == 422
+
+    eu = B.swaption(ids["a"], f"RC-BERM-{uuid.uuid4().hex[:6]}")
+    trade = date.fromisoformat(B.TRADE_DATE)
+    berm = dict(eu, structure="BERMUDAN", terms={**eu["terms"], "exercise_type": "BERMUDAN", "exercise_schedule_y": schedule_years(dates, trade)})
+    assert booked_dates(berm["terms"], trade, date(2027, 11, 2)) == [date(2027, 11, 2)] + dates[1:]
+    net = _alone(client, auth_a, berm, empty_cp)
+    tk = _ticket(client, auth_a, trade=berm, valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"])
+    alone = _ticket(client, auth_a, trade=eu, valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"])
+    assert tk["basis"]["run_as"] is None and len(tk["basis"]["options"][0]["exercise_dates"]) == 5
+    for k in FOUR:
+        assert tk["xva"][k] == pytest.approx(net["incremental"][k], rel=2e-3, abs=1.0), k
+    assert tk["ee"][0] > 1.1 * alone["ee"][0] and tk["xva"]["cva"] < alone["xva"]["cva"]
+
+    r = client.post("/api/book/trade", json=berm, headers=auth_a)
+    assert r.status_code == 201, r.text[:400]
+    tid = r.json()["trade"]["id"]
+    assert client.post(f"/api/chain/confirm/{tid}", headers=auth_a).status_code == 201
+    o = client.post(f"/api/chain/verify/{tid}", headers=auth_a).json()["canonical"]["option"]
+    assert o["exercise_style"] == "BERMUDAN" and [float(y) for y in o["exercise_schedule_y"]] == berm["terms"]["exercise_schedule_y"]
+
+
+def test_a_margined_bermudan_is_one_calculation_on_the_ticket_in_the_set_and_in_the_capital_report(client, auth_a, ids, monkeypatch):
+    """Under a margin agreement the value a margin period back is the option's own, in the rate's state then
+    (ccr.valuation.lagged_set), wherever the trade is run; and what a Bermudan adds to a swap is a difference of two
+    runs that go back the same way."""
+    import uuid
+    from datetime import date
+    from pricing.bermudan import exercise_dates, schedule_years
+    r = client.post("/api/counterparties/", json={"name": f"RC-VMIM-{uuid.uuid4().hex[:8]}", "csa_type": "NO_CSA"}, headers=auth_a)
+    cp = r.json()["id"]
+    try:
+        assert client.put(f"/api/counterparties/{cp}", json={"csa_type": "VM_IM", "csa_threshold_m": 0, "csa_mta_k": 0}, headers=auth_a).status_code == 200
+        eu = B.swaption(ids["a"], f"RC-VMIM-{uuid.uuid4().hex[:6]}")
+        trade = date.fromisoformat(B.TRADE_DATE)
+        fixed = next(lg for lg in eu["legs"] if lg["leg_type"] == "FIXED")
+        dates = exercise_dates(date.fromisoformat(eu["terms"]["expiry_date"]), date.fromisoformat(str(fixed["effective_date"])), date.fromisoformat(str(fixed["maturity_date"])))
+        berm = dict(eu, structure="BERMUDAN", terms={**eu["terms"], "exercise_type": "BERMUDAN", "exercise_schedule_y": schedule_years(dates, trade)})
+
+        def added(t):
+            _free()
+            r = client.post("/api/xva/incremental", json={"counterparty_id": cp, "trade": t, "n_paths": 1000}, headers=auth_a)
+            assert r.status_code == 200, r.text[:400]
+            return r.json()
+        net = added(berm)
+        assert net["csa"]["collateralised"] and net["csa"]["im_exchanged"]
+        tk = _ticket(client, auth_a, trade=berm, valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"],
+                     csa={"preset": "BILATERAL", "threshold_cp": 0, "threshold_own": 0, "mta": 0, "mpor_days": net["csa"]["mpor_days"], "im_exchanged": True})
+        for k in ("mva", "cva", "fca"):
+            assert tk["xva"][k] == pytest.approx(net["incremental"][k], rel=0.01, abs=2.0), (k, tk["xva"][k], net["incremental"][k])
+        assert tk["xva"]["mva"] < 0
+        # beside a swap: what the option adds to the margin is no more than it costs alone, and neither run fails
+        sw = B.swap(ids["a"], f"RC-VMIM-SW-{uuid.uuid4().hex[:6]}")
+        sw["counterparty_id"] = cp
+        r = client.post("/api/book/trade", json=sw, headers=auth_a)
+        assert r.status_code == 201, r.text[:300]
+        import ccr.report
+        import ccr.valuation
+        real, ways = ccr.valuation.lagged_set, []
+
+        def watched(ns, *a, **k):
+            f = real(ns, *a, **k)
+            ways.append((any(it.get("exercises") for it in ns.items), f is not None))
+            return f
+        monkeypatch.setattr(ccr.report, "lagged_set", watched)
+        monkeypatch.setattr(ccr.valuation, "lagged_set", watched)
+        beside = added(berm)
+        assert beside["other_trades"] == 1 and beside["incremental"]["mva"] >= net["incremental"]["mva"] * 1.02
+        assert (True, True) in ways and (False, True) in ways, "the set without the Bermudan goes back the same way"
+        assert all(exact for _, exact in ways)
+        # a fee still to come is known money: it moves no margin, and one we are owed leaves the margined exposure be
+        fee = {"type": "UPFRONT", "direction": "RECEIVE", "currency": "USD", "amount": 500000, "date": "2028-06-19"}
+        owed = _ticket(client, auth_a, trade=berm, fees=[fee], valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"],
+                       csa={"preset": "BILATERAL", "threshold_cp": 0, "threshold_own": 0, "mta": 0, "mpor_days": net["csa"]["mpor_days"], "im_exchanged": True})
+        assert owed["fees"]["pv"] > 400000
+        assert owed["xva"]["mva"] == pytest.approx(tk["xva"]["mva"], rel=1e-3) and owed["xva"]["cva"] == pytest.approx(tk["xva"]["cva"], rel=0.05)
+        del ways[:]
+        # the credit report of the counterparty, and the capital grid, take the same road
+        g = client.post("/api/capital/trade", json={"counterparty_id": cp, "trade": berm, "n_paths": 1000}, headers=auth_a)
+        assert g.status_code == 200, g.text[:300]
+        assert (True, True) in ways and (False, True) in ways and all(exact for _, exact in ways)
+    finally:
+        # the swap booked above keeps its counterparty from being deleted: the stack's database is thrown away
+        client.put(f"/api/counterparties/{cp}", json={"csa_type": "NO_CSA"}, headers=auth_a)
+
+
+def test_a_margined_european_swaption_and_a_cap_are_one_calculation_on_the_ticket_and_in_the_set(client, auth_a, ids):
+    """The other rates options go back by the rate as a Bermudan does, on both routes."""
+    import uuid
+    r = client.post("/api/counterparties/", json={"name": f"RC-VMIM-{uuid.uuid4().hex[:8]}", "csa_type": "NO_CSA"}, headers=auth_a)
+    cp = r.json()["id"]
+    try:
+        assert client.put(f"/api/counterparties/{cp}", json={"csa_type": "VM_IM", "csa_threshold_m": 0, "csa_mta_k": 0}, headers=auth_a).status_code == 200
+        for t in (B.swaption(ids["a"], f"RC-VMIM-{uuid.uuid4().hex[:6]}"), B.cap(ids["a"], f"RC-VMIM-{uuid.uuid4().hex[:6]}")):
+            _free()
+            r = client.post("/api/xva/incremental", json={"counterparty_id": cp, "trade": t, "n_paths": 1000}, headers=auth_a)
+            assert r.status_code == 200, r.text[:400]
+            net = r.json()
+            assert net["csa"]["collateralised"] and net["csa"]["im_exchanged"]
+            tk = _ticket(client, auth_a, trade=t, valuation_date=net["asof"], cp_cds_bp=net["cp_cds_bp"], lgd=net["lgd"],
+                         csa={"preset": "BILATERAL", "threshold_cp": 0, "threshold_own": 0, "mta": 0, "mpor_days": net["csa"]["mpor_days"], "im_exchanged": True})
+            for k in ("mva", "cva", "fca"):
+                assert tk["xva"][k] == pytest.approx(net["incremental"][k], rel=0.01, abs=2.0), (t["instrument_type"], k)
+            assert tk["xva"]["mva"] < 0
+    finally:
+        client.delete(f"/api/counterparties/{cp}", headers=auth_a)

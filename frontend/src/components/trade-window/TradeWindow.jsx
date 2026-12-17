@@ -46,7 +46,7 @@ import XvaPanel      from './xva-panel'
 import RatesScenario from './RatesScenario'
 // Sprint 12 item 3: CONFIRM tab panel + lifecycle client
 import { ConfirmPanel } from './ConfirmPanel'
-import { executeBooking, buildBookingBody, buildLegs, confirmTrade, cancelTrade, confirmTradeOnChain, bookPackage, confirmPackageOnChain, getAttestation, verifyTradeOnChain, getProofPack, terminateOnChain, partialTerminate, amendTerms, amendable, recordKnock, INDEX_CURVE, leverageText } from './booking'
+import { executeBooking, buildBookingBody, buildLegs, confirmTrade, cancelTrade, confirmTradeOnChain, bookPackage, confirmPackageOnChain, getAttestation, verifyTradeOnChain, getProofPack, terminateOnChain, partialTerminate, amendTerms, amendable, recordKnock, recordExercise, INDEX_CURVE, leverageText } from './booking'
 import { scheduleState, TENOR_Y, EXPIRY_Y, EXPIRY_DATE, swaptionExpiry, capStrike, tenorOfDates } from './product-defaults'
 // Sprint 13 follow-up — lifecycle cache refresh
 import { useTradesStore, shortUti } from '../../store/useTradesStore'
@@ -201,6 +201,7 @@ function viewProductState(trade, legs = []) {
       expiryDate: iso(t.expiry_date) || undefined,
       // the swap it delivers, as its legs were booked (the option's pricer and the ticket's note read these, not a rule)
       underStart: iso(fixed?.effective_date) || undefined, underEnd: iso(fixed?.maturity_date) || undefined,
+      exerciseScheduleY: Array.isArray(t.exercise_schedule_y) ? t.exercise_schedule_y : undefined,      // a Bermudan's dates, as booked
       volBp:  t.vol_bp != null ? String(t.vol_bp) : undefined,
       strike: pctStr(t.strike ?? fixed?.fixed_rate) ?? '',
     })
@@ -787,8 +788,9 @@ export default function TradeWindow({ onClose, onBook, onViewTrade, initialProdu
         if (!current()) return
         if (isCurrency) { setFxQuote(booked); return }
         let data = booked
-        // past its expiry a booked swaption is the swap it delivered: the booked legs' value stands, no option is priced
-        if (productKey === 'IR_SWAPTION' && state.effDate && state.matDate && !swaptionExpiry(state).expired) {
+        // exercised, a booked swaption is the swap it delivered, and lapsed it is nothing: the API says which
+        // (`exercise`) and no option is priced
+        if (productKey === 'IR_SWAPTION' && !booked.exercise && state.effDate && state.matDate && !swaptionExpiry(state).expired) {
           try {
             const opt = await post(product.pricing.endpoint, { ...product.pricing.buildPayload(state), curves })
             data = { ...opt, legs: booked.legs, curve_mode: booked.curve_mode, trade_id: booked.trade_id }
@@ -1138,11 +1140,11 @@ export default function TradeWindow({ onClose, onBook, onViewTrade, initialProdu
   // for what it has become, so the ticket is opened again on it, as after a partial termination.
   const [knockBusy, setKnockBusy] = useState(false)
   const [knockErr, setKnockErr] = useState('')
-  const handleKnock = useCallback(async (body) => {
+  const recordOutcome = useCallback(async (send, body) => {
     if (!bookedTrade?.id || knockBusy) return false
     setKnockBusy(true); setKnockErr('')
     try {
-      const r = await recordKnock(bookedTrade.id, body)
+      const r = await send(bookedTrade.id, body)
       await useTradesStore.getState().fetchTrades()
       useTabStore.getState().refreshTrade(r.trade.id, r.trade)
       useBookingStore.getState().open(r.trade, { tab: '◆ CONFIRM' })
@@ -1155,6 +1157,9 @@ export default function TradeWindow({ onClose, onBook, onViewTrade, initialProdu
       setKnockBusy(false)
     }
   }, [bookedTrade, knockBusy, onClose])
+  const handleKnock = useCallback((body) => recordOutcome(recordKnock, body), [recordOutcome])
+  // a swaption's exercise is recorded the same way (ConfirmPanel → ExerciseRecord)
+  const handleExercise = useCallback((body) => recordOutcome(recordExercise, body), [recordOutcome])
 
   const handleDownloadProof = useCallback(async () => {
     if (!bookedTrade?.id) return
@@ -1585,6 +1590,7 @@ export default function TradeWindow({ onClose, onBook, onViewTrade, initialProdu
             amendErr={amendErr}
             amendDone={amendDone}
             onKnock={handleKnock}
+            onExercise={handleExercise}
             knockBusy={knockBusy}
             knockErr={knockErr}
             verifying={verifying}

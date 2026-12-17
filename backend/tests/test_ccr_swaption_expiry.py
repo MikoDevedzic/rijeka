@@ -14,7 +14,7 @@ import pytest
 
 from ccr import calibration as C
 from ccr import options as O
-from ccr.simulate import account, bond, bond_at, ou_bridge, rate_between, rate_shift, simulate, spot_between
+from ccr.simulate import account, account_at, bond, bond_at, inside_weights, interest_moments, rate_between, rate_shift, simulate, spot_between, step_interest
 from ccr.valuation import NettingSet, flows_per_step, leg_schedule, value_swap
 from pricing.bermudan_swaption import price_european_swaption_hw1f_jamshidian as bond_options
 from pricing.bermudan_swaption import price_european_swaption_hw1f_terms as on_cash_flows
@@ -24,6 +24,16 @@ ASOF = date(2026, 11, 23)
 KEY = "RATES:USD_SOFR"
 A_, SIG = 0.03, 0.008
 FX = {"USD": 1.0}
+
+
+def ou_bridge(a: float, sig: float, d: int, D: int) -> dict:
+    """The coefficients of an Ornstein-Uhlenbeck state on day d of a step of D days, given the states at both ends:
+    mean = lo·decay_d + c_d·(hi − lo·decay_D), variance var (what is left over is normal with it)."""
+    h = 1.0 / 365.0
+    v = lambda n: sig ** 2 * (1 - math.exp(-2 * a * n * h)) / (2 * a)
+    c_d = math.exp(-a * (D - d) * h) * v(d) / v(D)
+    return {"d": d, "D": D, "decay_d": math.exp(-a * d * h), "decay_D": math.exp(-a * D * h), "c_d": c_d, "v_d": v(d), "v_D": v(D),
+            "var": v(d) - c_d * c_d * v(D), "decay_1": math.exp(-a * h), "s_1": math.sqrt(v(1))}
 
 
 def paths(months, n=100000, seed=3, measure="RISK_NEUTRAL", drift_mode="forward", **kw):
@@ -48,7 +58,7 @@ def swap_at(item, p, j):
 
 
 def years(d):
-    return (d - ASOF).days / 365.25
+    return (d - ASOF).days / 365
 
 
 # ── the price ────────────────────────────────────────────────────────────────
@@ -58,7 +68,7 @@ PAY, TAU, K_ = [2.0, 3.0, 4.0, 5.0, 6.0], [1.0139, 1.0167, 1.0139, 1.0139, 1.013
 
 
 @pytest.mark.parametrize("payer", [True, False])
-@pytest.mark.parametrize("start", [None, 1.0 + 2 / 365.25, 1.25])
+@pytest.mark.parametrize("start", [None, 1.0 + 2 / 365, 1.25])
 def test_the_price_on_cash_flows_is_the_sum_of_bond_options_where_the_swap_is_a_par_bond(payer, start):
     """Two derivations of one price: options on the bonds (Jamshidian, with a put on the bond to the start where the
     swap starts late) and the swap's cash flows term by term."""
@@ -84,7 +94,7 @@ def test_the_validators_own_integration_of_the_payoff_gives_the_same_price():
     start 78,305.92; each period to its own end 77,707.33; coupons paid after the period's end 77,625.02). Here the
     same integration, by quadrature, against the closed form, on a swap with a late start and a late payment."""
     terms = [(-K_ * t, [(q, 1)]) for q, t in zip(PAY, TAU)]
-    T0, lag = 1.0 + 2 / 365.25, 2 / 365.25
+    T0, lag = 1.0 + 2 / 365, 2 / 365
     ends = [T0 + k for k in range(1, 6)]
     for s_, e_ in zip([T0] + ends[:-1], ends):
         terms += [(1.0, [(s_, 1), (e_ + lag, 1), (e_, -1)]), (-1.0, [(e_ + lag, 1)])]
@@ -107,11 +117,11 @@ def test_the_validators_own_integration_of_the_payoff_gives_the_same_price():
 
 def test_a_payer_less_a_receiver_is_the_forward_swap_and_a_late_start_is_worth_less_to_the_payer():
     terms = lambda T0: [(-K_ * t, [(q, 1)]) for q, t in zip(PAY, TAU)] + [(1.0, [(T0, 1)]), (-1.0, [(PAY[-1], 1)])]    # noqa: E731
-    for T0 in (1.0, 1.0 + 2 / 365.25):
+    for T0 in (1.0, 1.0 + 2 / 365):
         pay, rec = on_cash_flows(terms(T0), True, 1.0, A_, SIG, P0), on_cash_flows(terms(T0), False, 1.0, A_, SIG, P0)
         swap = P0(T0) - P0(PAY[-1]) - K_ * sum(t * P0(q) for q, t in zip(PAY, TAU))
         assert pay["npv"] - rec["npv"] == pytest.approx(swap, abs=1e-12)
-    assert on_cash_flows(terms(1.0 + 2 / 365.25), True, 1.0, A_, SIG, P0)["npv"] < on_cash_flows(terms(1.0), True, 1.0, A_, SIG, P0)["npv"]
+    assert on_cash_flows(terms(1.0 + 2 / 365), True, 1.0, A_, SIG, P0)["npv"] < on_cash_flows(terms(1.0), True, 1.0, A_, SIG, P0)["npv"]
 
 
 def test_the_cash_flows_are_the_swap_the_paths_deliver():
@@ -127,7 +137,7 @@ def test_the_cash_flows_are_the_swap_the_paths_deliver():
             # each at its own vol: apart by the convexity of a coupon paid after its period's end, which the price
             # counts and the swap on the paths does not (a few units on ten million; the model validator, 4 to 7)
             assert float(np.abs(vp - vr - swap_at(pay, p, i)).max()) < 1e-6 * 10e6
-        rec["_hw_vol"] = {id(p): O.hw_implied_vol(pay, p)}               # at one vol the identity is exact: N·A·(F − K) is the swap
+        rec["_hw_vol"] = {p.key: O.hw_implied_vol(pay, p)}               # at one vol the identity is exact: N·A·(F − K) is the swap
         for i in (0, 5, 11):
             vp, vr = O.value_swaption(pay, p, i, FX, swap_at), O.value_swaption(rec, p, i, FX, swap_at)
             assert float(np.abs(vp - vr - swap_at(pay, p, i)).max()) < 1e-4
@@ -166,12 +176,41 @@ def test_a_rates_state_inside_a_step_has_the_paths_own_law():
     resid = x_e - (lo * k["decay_d"] + k["c_d"] * (hi - lo * k["decay_D"]))
     assert resid.var() == pytest.approx(k["var"], rel=4 * math.sqrt(2 / n))
     assert abs(np.corrcoef(resid, lo)[0, 1]) < 4 / math.sqrt(n) and abs(np.corrcoef(resid, hi)[0, 1]) < 4 / math.sqrt(n)
-    step_on = hi - x_e * math.exp(-A_ * (D - 9) / 365.25)                # what is left of the step is new
+    step_on = hi - x_e * math.exp(-A_ * (D - 9) / 365)                # what is left of the step is new
     assert abs(np.corrcoef(step_on, x_e)[0, 1]) < 4 / math.sqrt(n)
-    assert step_on.var() == pytest.approx(v((D - 9) / 365.25), rel=4 * math.sqrt(2 / n))
+    assert step_on.var() == pytest.approx(v((D - 9) / 365), rel=4 * math.sqrt(2 / n))
+    # and it belongs with the interest the step earned: what is left of the two given both ends moves together, as a bridge and
+    # its own integral do (0.866 at mid-step), and the whole agrees with the closed-form weights
+    move, whole = step_interest(p, KEY, 2)
+    W = inside_weights(A_, SIG, 9 / 365, D / 365)
+    left = x_e - lo * k["decay_d"] - W["x"][0] * move - W["x"][1] * whole
+    assert left.var() == pytest.approx(W["cov"][0], rel=4 * math.sqrt(2 / n))
+    assert abs(np.corrcoef(left, whole)[0, 1]) < 4 / math.sqrt(n) and abs(np.corrcoef(left, move)[0, 1]) < 4 / math.sqrt(n)
     q = paths(3, n=200000)
     T2 = years(p.grid[1] + timedelta(days=20))
     assert np.array_equal(rate_between(q, KEY, T2), rate_between(p, KEY, T2)) and np.array_equal(rate_between(q, KEY, T), x_e)   # any order
+
+
+def test_the_interest_of_a_step_is_the_rates_integral_and_every_bond_stays_a_martingale():
+    """The joint law of a Hull-White rate and its integral: a walk a hundred times finer, integrated, has the moments the
+    closed forms say; on the paths 1/A and P(t, T)/A average to the curve, on the grid, between its dates and a margin period back."""
+    h, m, n = 1 / 12, 400, 60_000
+    z = np.random.default_rng(8).standard_normal((n, m))
+    a, dt = 0.4, h / m                                                 # a strong pull, so that it shows
+    x = integral = np.zeros(n)
+    for j in range(m):
+        new = x * math.exp(-a * dt) + SIG * math.sqrt((1 - math.exp(-2 * a * dt)) / (2 * a)) * z[:, j]
+        integral = integral + (x + new) / 2 * dt; x = new
+    v, c, w = interest_moments(a, SIG, h)
+    tol = 5 * math.sqrt(2 / n)
+    assert x.var() == pytest.approx(v, rel=tol) and integral.var() == pytest.approx(w, rel=tol) and np.mean(x * integral) == pytest.approx(c, rel=tol)
+    assert interest_moments(0.05, SIG, 0.0199)[2] == pytest.approx(interest_moments(0.05, SIG, 0.0201)[2] * (0.0199 / 0.0201) ** 3, rel=1e-4)      # the series meets the closed form
+    p = paths(25, n=100_000)
+    for T in (float(p.t[1]), 0.4, 1.0 - 0.04, float(p.t[18]), 1.77):
+        d = 1.0 / account_at(p, KEY, T)
+        assert abs(d.mean() / p.p0[KEY](T) - 1.0) < 4 * d.std() / math.sqrt(p.n_paths) + 1e-6, T
+        y = d * bond_at(p, KEY, T, rate_between(p, KEY, round(T * 365) / 365), 7.0)
+        assert abs(y.mean() / p.p0[KEY](7.0) - 1.0) < 4 * y.std() / math.sqrt(p.n_paths) / p.p0[KEY](7.0) + 2e-5, T
 
 
 def test_a_bond_from_the_grids_state_is_the_grids_bond():
@@ -205,7 +244,9 @@ def test_a_rate_and_a_spot_move_together_inside_a_step_and_the_spot_is_the_one_i
     r_res = rate_between(both, KEY, T) - rate_shift(both, KEY, T) - (lo * k["decay_d"] + k["c_d"] * (hi - lo * k["decay_D"]))
     s_lo, s_hi = np.log(both.s[skey][:, 0]), np.log(both.s[skey][:, 1])
     s_res = np.log(spot_between(both, skey, T)) - (s_lo + (D // 2) / D * (s_hi - s_lo))
-    assert np.corrcoef(r_res, s_res)[0, 1] == pytest.approx(0.5, abs=0.03)
+    # what is left of the rate is now drawn given the step's interest too, which is its own draw: the two still move together, by
+    # the part of the rate's day-to-day path the interest does not settle (half of it at mid-step: √(1/4) of 0.5)
+    assert np.corrcoef(r_res, s_res)[0, 1] > 0.08
     # the spot's level inside a step does not depend on a rate having one: its draw comes first
     alone = simulate(C.Calibration("REAL_WORLD", {skey: f[skey]}, np.eye(1), [skey], drift_mode="zero"), {}, {skey: 1.165}, {skey: (0.04, 0.02)}, ASOF, 2,
                      n_paths=40000, seed=4)

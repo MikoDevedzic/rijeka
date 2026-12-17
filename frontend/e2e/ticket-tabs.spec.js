@@ -93,7 +93,7 @@ test('a cap\'s DETAILS offers no swap schedule; an amortizing swap says where it
   expectClean(problems)
 })
 
-test('the XVA tab says what the run did that the figures do not: a Bermudan as its European, a basis swap with nothing on the paths, an American option as its European', async ({ app, problems }) => {
+test('the XVA tab says what the run did that the figures do not: a basis swap with nothing on the paths, an American option exercised early; a Bermudan is run as one', async ({ app, problems }) => {
   const bank = (win) => win.locator('select').filter({ has: app.locator('option', { hasText: 'RIJEKA DEMO BANK AG' }) }).first().selectOption({ label: 'RIJEKA DEMO BANK AG' })
   const run = async (win, route) => {
     await win.getByRole('button', { name: 'XVA', exact: true }).click()
@@ -108,8 +108,9 @@ test('the XVA tab says what the run did that the figures do not: a Bermudan as i
   await expect(win.getByTestId('swaption-underlying')).toBeVisible()
   await price(app, win, '/api/price/swaption')
   let out = await run(win, '/api/xva/simulate')
-  expect(out.basis.run_as).toBe('EUROPEAN')
-  await expect(win.getByTestId('xva-basis')).toContainText('a Bermudan, run as its European: exercised at the expiry only')
+  expect(out.basis.run_as, 'exercised on the paths, date by date').not.toBe('EUROPEAN')
+  await expect(win.getByTestId('xva-basis')).not.toContainText('European')
+  expect(out.xva.cva).toBeLessThan(0)
 
   // a basis swap: two floating legs off one curve
   win = await ticket(app, 'RATES', 'IR SWAP')
@@ -128,7 +129,7 @@ test('the XVA tab says what the run did that the figures do not: a Bermudan as i
   await bank(win)
   await price(app, win, '/api/currency/option/price')
   await run(win, '/api/xva/currency-option')
-  await expect(win.getByText('AMERICAN, run on the paths as its European (a lower bound)')).toBeVisible()
+  await expect(win.getByText('AMERICAN, exercised on the paths when it is worth it')).toBeVisible()
   await win.screenshot({ path: `${SHOTS}/xva-american-words.png` })
   expectClean(problems)
 })

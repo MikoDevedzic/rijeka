@@ -9,7 +9,7 @@ import { useChatStore, selectUnreadTotal, badge } from '../../store/useChatStore
 import { usePhone } from '../../lib/phone'
 import { GUEST_HOME } from '../../lib/guest'
 
-const OFF = ['/login', '/signup', '/confirm', '/reset', '/terms', '/privacy', '/messenger']
+const OFF = ['/login', '/signup', '/confirm', '/reset', '/terms', '/privacy', '/messenger', '/evidence']      // /evidence: an open page with a bar of its own
 
 export default function PhoneNav() {
   const phone = usePhone()

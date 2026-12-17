@@ -110,7 +110,7 @@ def test_route_runs_the_set_with_and_without_the_trade_on_the_same_engine(monkey
     user = {"sub": str(uid), "user_metadata": {"role": "trader"}}
     body = X.IncrementalXvaRequest(counterparty_id=str(cpid), n_paths=500, trade=_swap_body())
     out = X.incremental_xva(body, db=DB(), user=user)
-    assert seen == [["TRD-1"], ["TRD-1", "THIS TRADE"]], "live trades only, then with the hypothetical appended"
+    assert seen == [["TRD-1", "THIS TRADE"], ["TRD-1"]], "the live trades with the hypothetical appended, whose way back over the margin period the live trades alone then take"
     assert out["mode"] == "INCREMENTAL" and out["other_trades"] == 1 and out["n_paths"] == 500
     assert out["without"]["total"] == pytest.approx(-103.0) and out["with"]["total"] == pytest.approx(-206.0)
     assert out["incremental"]["cva"] == pytest.approx(-100.0) and out["incremental"]["total"] == pytest.approx(-103.0)

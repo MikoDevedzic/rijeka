@@ -432,7 +432,9 @@ describe('what a rates run valued (basisLine)', () => {
     expect(basisLine({ kind: 'TRADE', valued_as: 'SWAP', options: [{ kind: 'CAP' }] })).toBe("the trade's own schedule, its caps on the paths")
     // what the run did that the figures do not say (0.60.1)
     expect(basisLine({ kind: 'TRADE', valued_as: 'SWAPTION', run_as: 'EUROPEAN', options: [{ expiry: '2027-11-19', vol_bp: 94.9, vol_used_bp: 71.46 }] }))
-      .toBe("the option to 2027-11-19, then its swap · σ 71.5bp, the paths' own (market 94.9bp) · a Bermudan, run as its European: exercised at the expiry only")
+      .toBe("the option to 2027-11-19, then its swap · σ 71.5bp, the paths' own (market 94.9bp) · a Bermudan with no dates of its own: exercised at the expiry only")
+    expect(basisLine({ kind: 'TRADE', valued_as: 'SWAPTION', run_as: null, options: [{ expiry: '2027-11-19', vol_bp: 94.9, vol_used_bp: 71.5, exercise_dates: ['2027-11-19', '2028-11-17', '2029-11-19'] }] }))
+      .toBe("the option, exercised on the paths at 3 dates, 2027-11-19 to 2029-11-19, then what is left of its swap · σ 71.5bp, the paths' own (market 94.9bp)")
     expect(basisLine({ kind: 'TRADE', valued_as: 'SWAP', one_curve: true, options: [] })).toBe("the trade's own schedule · both legs off one curve: no exposure on the paths, capital only")
     expect(basisLine({ kind: 'TRADE', valued_as: 'SWAP', one_curve: false, run_as: null, options: [] })).toBe("the trade's own schedule")
     expect(basisLine({ kind: 'TRADE', valued_as: 'SWAP', one_curve: 'yes', options: [] })).toBe("the trade's own schedule")      // only the answer's own true

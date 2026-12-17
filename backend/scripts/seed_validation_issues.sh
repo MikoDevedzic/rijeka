@@ -16,7 +16,7 @@ while IFS='|' read -r name mod st; do
 done <<'ROWS'
 IRS / OIS|pricing/ir_swap.py|QuantLib on every commit (44 comparisons). Re-validation wanted on the period-end vs payment-date discounting item (methodology §3).
 European swaption|pricing/swaption.py|QuantLib on every commit (33 comparisons). Open for independent replication, including off-market strikes via SABR.
-Cap / floor / collar|pricing/cap_floor.py, pricing/cap_vol_strip.py|0.1% at matched vol. Open for independent replication of the caplet strip and the collar.
+Cap / floor / collar|pricing/cap_floor.py|0.1% at matched vol. Open for independent replication of the caplet strip and the collar.
 SABR surface (β=0 normal)|pricing/sabr.py|Internal fit diagnostics only. First independent validator wanted: refit the quoted smiles and compare parameters and RMSE.
 Bermudan swaption (HW1F trinomial tree)|pricing/bermudan_swaption.py|Gate vs Bachelier (0.5% ATM, 1% wings). First independent validator wanted: tree convergence, early-exercise boundary, comparison with another implementation.
 HW1F calibration for exposure|pricing/calibration.py|Jamshidian check 0.01%. First independent validator wanted: calibrated (a, σ) against another library on the 5Y column.

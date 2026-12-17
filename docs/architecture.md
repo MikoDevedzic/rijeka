@@ -98,7 +98,7 @@ options on the paths), `pnl/` (marks, attribution, XVA P&L), `collateral/` (the 
 yields derived from them, the ticket's collateral onto a CSA, the book's collateral page; `docs/collateral.md`), `chain/` (canonical record, EIP-712
 signing, attestation, keys, lifecycle guard, Telegram), `settlement/` (the fixings store and the one settlement rule), `market_data/` (the synthetic rates generator, the demo feed, the venue adapter
 `deribit.py` for digital-asset vols and forwards, policy path, calendar), `news/`, `prometheus/` (read-only assistant and book brief), `methodology/` (Excel
-replications), `activity/` (what each account does, by day; below), `health/` (the problems people hit, kept and told to the operator; below). `scheduler.py` runs the batches in-process (digital-asset marks every 10 minutes; digital-asset fixings, news,
+replications), `evidence/` (evidence cards: a claim about a calculation, its level of evidence and a run of its check, defined in code and computed; no route and no table; a coverage matrix by product and measure beside them, and a page at `/evidence`, open to everyone with no account (it stands outside the sign-in guard and its content comes from no API), that reads one generated, committed file, `scripts/build_evidence.py`, which also measures what the work found (`evidence/findings.py`); `docs/evidence_cards.md`). Beside the backend, `proofs/` is a Lean 4 project of its own (Mathlib its one dependency, pinned in `proofs/lake-manifest.json`): three identities the pricer must satisfy under stated conditions, proved and compiled by the `proofs` workflow (`.github/workflows/proofs.yml`, the Lean project's own GitHub action) when they change; not one of `main`'s required checks, not imported by the engine, not on the hosted API, `activity/` (what each account does, by day; below), `health/` (the problems people hit, kept and told to the operator; below). `scheduler.py` runs the batches in-process (digital-asset marks every 10 minutes; digital-asset fixings, news,
 summaries and spots every 30 minutes; demo market data, end-of-day P&L, market risk and counterparty
 credit every 2 hours) and moves the `release` branch after a deploy.
 The vol regimes' parameters (six per asset) are dated constants in `pricing/vol_regimes.py`, fitted by
@@ -166,6 +166,17 @@ its level traded (the day, the level seen), that it never did (once expired), or
 `knock_recorded`), which the settlement rule and the valuations read; it is not a signed term, so the record of
 the confirmation is untouched and no chain route is involved. No event is written: the events table allows a
 fixed list of types, and a new one is a migration.
+
+**What the desk said, kept.** The touch above and the exercise below have one writer each. A booking or an edit of the terms can
+neither write one nor lose one, and every statement, a correction and a removal included, stays in a log beside the record
+(`knock_log`, `exercise_log`; `settlement/desk_record.py`).
+
+**A swaption's exercise.** `POST /api/trade-events/exercise/{id}` records that the holder exercised, on which of the
+exercise dates, or that the option lapsed, or takes the record off; `GET` on the same path answers with what the trade
+is read as today and why (`settlement/exercise.py`). It is written to the trade's `terms` (`exercise`: the outcome, the
+day, when and by whom), like a touch: not a signed term, no event, no chain route, no table. P&L, risk, the ticket and
+the exposure engine read it through one function; with nothing recorded they presume the outcome from the market saved
+for the last exercise date and say so.
 
 A proof pack (`GET /api/chain/proof/{id}`) carries `canonical` (what was signed), `trade_hash` and the
 attestation. For a leg of a package `canonical` is the package record and `trade_hash` its hash, and the
@@ -278,8 +289,8 @@ status, and no settlement event is written (the P&L explain shows the amount lea
 that is a separate change because it writes into every account each day.
 
 A swaption ticket's vol (0.57.0) is the desk's market's: `GET /api/price/swaption/vol` (signed-in; a curve id of
-the pricer's own list, an expiry and a tenor in years) answers the nearest point of the currency's `{CCY}_SWVOL_ATM`
-snapshot with its tier, point and date (`ccr/options.py` `swaption_vol_point`, the one lookup the P&L's revaluation
+the pricer's own list, an expiry and a tenor in years) reads the currency's `{CCY}_SWVOL_ATM`
+snapshot between its points and answers with its tier, point and date (`ccr/options.py` `swaption_vol_point`, the one lookup the P&L's revaluation
 and the exposure run also read), and `POST /api/price/swaption` with no `vol_bp` prices at the same number. No new
 table, job or setting.
 
@@ -294,8 +305,8 @@ the swap pricer's on it, which is how a booked one is valued; with no leg the ro
 tenor. `/api/price/swaption` takes `side` too. `LegPreview` and the par solve take each leg's calendar
 (`payment_calendar`, `fixed_calendar`, `float_calendar`), which was booked and not priced; a dozen such requests
 follow a shock (the market, each shocked curve alone, all together, a ladder), a quarter of a second after the
-last change. No new route, table or setting. A Bermudan swaption's `vol_shift_bp` moves the Hull-White σ its tree
-is built on.
+last change. No new route, table or setting. A Bermudan swaption's `vol_shift_bp` moves the
+surface's vol at each of its exercise dates, and its Hull-White σ is fitted to them again.
 
 A single currency or digital-asset trade is priced under a scenario by the engine. An option of any style goes to
 `POST /api/currency/option/scenario` (0.44.0; a European option since 0.47.0): the option's terms and a list of at

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
 import ErrorBoundary    from './components/ErrorBoundary'
 import Loading          from './components/common/Loading'
 import NewVersionBar from './components/common/NewVersionBar'
@@ -58,6 +58,7 @@ const LegalEntities     = lazy(() => import('./components/onboarding/LegalEntiti
 const Counterparties    = lazy(() => import('./components/onboarding/Counterparties'))
 const Methodology       = lazy(() => import('./components/docs/Methodology'))
 const Roadmap           = lazy(() => import('./components/docs/Roadmap'))
+const Evidence          = lazy(() => import('./components/docs/evidence/Evidence'))
 const Terms             = named(() => import('./components/docs/Legal'), 'Terms')
 const Privacy           = named(() => import('./components/docs/Legal'), 'Privacy')
 const Users             = lazy(() => import('./components/admin/Users'))
@@ -146,6 +147,27 @@ function AdminOnly({ children }) {
   return children
 }
 
+// A page anyone may read with no account: its content is a file of the app's and what it shows is in the repository
+// (the app's own count of a page viewed is the one call made). Its bar says where
+// the desk is: a visitor's way in, or the way back for someone who is signed in.
+function OpenPage({ children }) {
+  const { session } = useAuthStore()
+  const inside = session && !session.is_guest
+  return (
+    <div className="legal open-page" data-no-shortcuts>
+      <header className="legal-head">
+        <Link to={inside ? '/command-center' : '/login'} className="legal-brand">RIJEKA</Link>
+        <nav>
+          <Link to={inside ? '/command-center' : '/login'}>{inside ? 'THE DESK' : 'TRY THE DESK'}</Link>
+          <a href="/methodology/rijeka_methodology.pdf" target="_blank" rel="noopener noreferrer">METHODOLOGY</a>
+          <a className="wide-only" href="https://github.com/MikoDevedzic/rijeka" target="_blank" rel="noopener noreferrer">GITHUB</a>
+        </nav>
+      </header>
+      <main><Suspense fallback={<Loading />}>{children}</Suspense></main>
+    </div>
+  )
+}
+
 // The Modules page is for whoever may switch the firm's modules: an admin, or the user GET /api/modules marks
 // can_edit (the owner of a sandbox workspace). On a reload the answer is still on its way, so wait for it
 // rather than send away someone who is allowed in.
@@ -199,6 +221,8 @@ export default function App() {
         <Route path="/reset"   element={<ResetPage />} />
         <Route path="/terms"   element={<Terms />} />
         <Route path="/privacy" element={<Privacy />} />
+        {/* evidence by product and measure, and the cards: open to everyone, with no account (docs/evidence_cards.md) */}
+        <Route path="/evidence" element={<OpenPage><Evidence /></OpenPage>} />
         <Route element={<AuthGuard />}>
           <Route path="/command-center" element={<CommandCenter />} />
           {/* The messenger in its own window, to put on another screen. */}

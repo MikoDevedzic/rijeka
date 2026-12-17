@@ -26,7 +26,7 @@
 import { withFees } from './fees'
 import { toRateSchedule, toNotionalSchedule, toSpreadSchedule } from './schedule_translator'
 import { getSessionMaybe } from '../../lib/session'
-import { scheduleTerms, scheduleLegTerms, scheduleTradeTerms, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, swaptionExpiry, swaptionUnderlying, swaptionVol, capStrike, capVol } from './product-defaults'
+import { scheduleTerms, scheduleLegTerms, scheduleTradeTerms, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, swaptionExpiry, swaptionUnderlying, swaptionExerciseDates, exerciseYears, swaptionVol, capStrike, capVol } from './product-defaults'
 
 // Unified-window product key → the instrument_type the backend stores and the
 // engines match on (ccr/options.py, pnl/valuation.py, pricing/ir_swap.py).
@@ -364,7 +364,7 @@ export function buildSwaptionBookingBody(state, direction, extras = {}) {
   const strike    = swaptionStrike(state, extras)
   const structure = state.structure || 'EUROPEAN'
   // the vol typed; else the vol the price being booked was struck at; else the surface's as the ticket showed it.
-  // A Bermudan's is the model's σ its tree priced at, whatever stands in the field (the tree reads no other).
+  // A Bermudan's is the surface's at its first date, whatever stands in the field (its model is fitted to the surface).
   const vol       = swaptionVol(state)
   if (vol.problem && structure !== 'BERMUDAN') throw new Error(vol.problem)
   const volBp     = vol.typed && structure !== 'BERMUDAN' ? vol.bp : (extras.priced?.vol_bp ?? vol.shown ?? NaN)
@@ -376,9 +376,8 @@ export function buildSwaptionBookingBody(state, direction, extras = {}) {
     expiry_date: ex.date,
     expiry_tenor: ex.tenor,              // null when the expiry was typed as a date
     exercise_type: structure,
-    ...(structure === 'BERMUDAN' && Array.isArray(state.exerciseScheduleY) && state.exerciseScheduleY.length
-      ? { exercise_schedule_y: state.exerciseScheduleY.map(Number).filter(t => Number.isFinite(t) && t > 0).sort((a, b) => a - b) }
-      : {}),
+    // the dates it may be exercised on, as its signed record states them
+    ...(structure === 'BERMUDAN' ? { exercise_schedule_y: exerciseYears(swaptionExerciseDates(state), state.tradeDate) } : {}),
     strike,
     vol_bp: isFinite(volBp) ? volBp : null,
     // the premium is what the desk enters (typed here, or a PREMIUM fee: fees.withFees), never the model's value put
@@ -801,6 +800,10 @@ export function partialTerminate(tradeId, body, sig = {}) {
 /** The desk's record that a digital-asset option's barrier was touched ({knocked: true, on, level?}), never was
  *  ({knocked: false}, once expired), or neither ({knocked: null}). The settlement and the valuation read it. */
 export function recordKnock(tradeId, body) { return _authedJson('/api/currency/knock/' + tradeId, 'POST', body) }
+/** What the desk may record on a swaption that has reached an exercise date, and what it is read as until then. */
+export function exerciseState(tradeId) { return _authed('/api/trade-events/exercise/' + tradeId) }
+/** The desk's record: {outcome: 'EXERCISED', on}, {outcome: 'LAPSED'}, or {outcome: null} to take it off. */
+export function recordExercise(tradeId, body) { return _authedJson('/api/trade-events/exercise/' + tradeId, 'POST', body) }
 export function terminateRequest(tradeId) { return _authed('/api/chain/terminate-request/' + tradeId) }
 export function terminateOnChain(tradeId, sig = {}, reason = null) {
   return _authedJson('/api/chain/terminate/' + tradeId, 'POST', { ...sig, reason }, { 'Idempotency-Key': crypto.randomUUID() })

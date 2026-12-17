@@ -32,6 +32,7 @@ import { getProofPack } from './booking'
 import PartialTermination from './PartialTermination'
 import AmendTerms from './AmendTerms'
 import KnockRecord from './KnockRecord'
+import ExerciseRecord from './ExerciseRecord'
 import ConfirmMark from '../brand/ConfirmMark'
 import { seedOf } from '../brand/mark'
 
@@ -250,6 +251,7 @@ function ConfirmBody({
   amendErr = '',
   amendDone = null,
   onKnock = null,         // (body) => Promise<boolean>: record a barrier touched, never touched, or neither (KnockRecord.jsx)
+  onExercise = null,      // (body) => Promise<boolean>: record a swaption exercised, lapsed, or neither (ExerciseRecord.jsx)
   knockBusy = false,
   knockErr = '',
   pkg = null,             // the package this trade is a leg of: { tradeId, structure, n, legs: [trade, ...] } (fx-legs.js packageOf)
@@ -359,6 +361,7 @@ function ConfirmBody({
               busy={amendBusy} error={amendErr} done={amendDone} onLoad={onAmendable} onSubmit={onAmend} />
           )}
           {status === 'CONFIRMED' && <KnockRecord trade={bookedTrade} busy={knockBusy} error={knockErr} onSubmit={onKnock} />}
+          {status === 'CONFIRMED' && <ExerciseRecord trade={bookedTrade} busy={knockBusy} error={knockErr} onSubmit={onExercise} />}
         </div>
       </div>
     )
@@ -471,6 +474,7 @@ function ConfirmBody({
           <AmendTerms trade={bookedTrade} pkg={pkg} busy={amendBusy} error={amendErr} done={amendDone} onLoad={onAmendable} onSubmit={onAmend} />
         )}
         {!anchoring && !confirming && <KnockRecord trade={bookedTrade} busy={knockBusy} error={knockErr} onSubmit={onKnock} />}
+        {!anchoring && !confirming && <ExerciseRecord trade={bookedTrade} busy={knockBusy} error={knockErr} onSubmit={onExercise} />}
 
         {anchoring && (
           <div style={{ padding: 12, background: 'var(--panel)', border: '1px solid rgba(233,151,90,0.4)', borderRadius: 2, maxWidth: 560 }}>

@@ -5,7 +5,7 @@ shared valuation (pnl/valuation.value, which P&L, full-revaluation VaR, stress a
 all call) used to send it to the swap pricer, so an at-the-money payer showed close to zero value, a
 full swap delta and no vega. It now prices the option: expiry at the fixed leg's forward start, strike
 its rate, payer if we pay fixed (ccr/options.swaption_terms, as the exposure engine reads it), vol the
-nearest point of the day's {CCY}_SWVOL_ATM grid. Checked against QuantLib's Bachelier engine."""
+day's {CCY}_SWVOL_ATM surface at its expiry and tenor. Checked against QuantLib's Bachelier engine."""
 from __future__ import annotations
 
 from datetime import date
@@ -88,3 +88,17 @@ def test_desk_default_vol_when_the_grid_is_missing_and_it_says_so():
     v = value(None, {"sub": "u"}, _trade(0.035, True), VAL, Mkt(None))
     assert "desk default" in v["model"]
     assert abs(v["npv"] - _ql_price(0.035, True, 85.0)[0]) < 1e-6 * N
+
+
+@pytest.mark.parametrize("days", [400, 548, 700, 1000, 1400, 1800])
+def test_between_two_quoted_expiries_the_vol_is_quantlibs_variance_curve(days):
+    """QuantLib's BlackVarianceCurve runs the total variance on a straight line between two quoted expiries, as the desk's
+    lookup does; its vol at the option's expiry prices the option in QuantLib's Bachelier engine to the cent."""
+    from datetime import timedelta
+    from ccr.options import swaption_vol_bp
+    quoted = {1: 94.9, 2: 90.3, 3: 86.9, 5: 82.1}
+    m = Mkt([{"tenor": f"{e}Yx5Y", "rate": v} for e, v in quoted.items()])
+    set_eval(VAL)
+    c = ql.BlackVarianceCurve(qd(VAL), [qd(VAL + timedelta(days=365 * e)) for e in quoted], [v / 1e4 for v in quoted.values()], ql.Actual365Fixed())
+    theirs = c.blackVol(qd(VAL + timedelta(days=days)), 0.0) * 1e4
+    assert swaption_vol_bp(m, "USD", days / 365, 5.0)[0] == pytest.approx(theirs, abs=1e-9)

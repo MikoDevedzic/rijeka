@@ -25,13 +25,16 @@ export function ndf({ S, rq, rc, days, N, K } = {}) {
 }
 
 // §10, the first line of the waterfall with the exposure held flat:
-//   h = s / LGD,  Q(t) = exp(−h·t),  CVA = LGD · Σ_i EE · (Q(t_{i−1}) − Q(t_i)) · exp(−r·t_i), monthly
+//   h = the rate at which the counterparty's CDS is fair,  Q(t) = exp(−h·t),  CVA = LGD · Σ_i EE · (Q(t_{i−1}) − Q(t_i)) · exp(−r·t_i), monthly
 // Spread in basis points, LGD and the rate in %. The grid is monthly, so the life is a whole number of months:
 // `months` is what was summed over, and the chance of default is over the same months. Null unless the exposure,
 // the spread, the LGD (at most 100 %) and the years (a month at least, 30 at most) are above zero and the rate is a number.
 export function cvaLine({ ee, s, lgd, yrs, r } = {}) {
   if (![ee, s, lgd, yrs, r].every(Number.isFinite) || !(ee > 0 && s > 0 && lgd > 0 && lgd <= 100 && yrs > 0 && yrs <= 30)) return null
-  const h = s / 10000 / (lgd / 100), n = Math.round(yrs * 12)
+  // the engine's closed form (pricing/credit.py flat_hazard): quarterly premiums on ACT/360, half a quarter accrued on a default
+  const L = lgd / 100, c = s / 10000 * 365 / 360 / 4, top = L - c / 2
+  if (!(top > 0)) return null
+  const h = 4 * Math.log((top + c * Math.exp(-r / 800)) / top), n = Math.round(yrs * 12)
   if (n < 1) return null
   let sum = 0
   for (let i = 1; i <= n; i++) sum += ee * (Math.exp(-h * (i - 1) / 12) - Math.exp(-h * i / 12)) * Math.exp(-r / 100 * i / 12)

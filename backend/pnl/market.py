@@ -50,9 +50,13 @@ class Market:
     def spot(self, pair: str) -> Optional[float]:
         return self.single(f"{pair}_SPOT", "SPOT")
 
+    moved = False
+
     # ── overrides (new Market, same cache) ──────────────────────────────────
     def override(self, curve_id: str, quotes: list[dict]) -> Market:
-        return Market(self.db, self.user_id, self.as_of, {**self.overrides, curve_id: quotes}, self._cache)
+        m = Market(self.db, self.user_id, self.as_of, {**self.overrides, curve_id: quotes}, self._cache)
+        m.moved = True                     # a bump, one of VaR's days, a step of the explain: a trade is asked for its value on it, not its risk
+        return m
 
     def with_single(self, curve_id: str, tenor: str, rate: float) -> Market:
         return self.override(curve_id, [{"tenor": tenor, "rate": rate, "quote_type": "SPOT" if tenor == "SPOT" else "FLAT", "enabled": True}])

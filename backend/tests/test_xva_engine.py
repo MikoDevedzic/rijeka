@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from pricing.csa import CSA
+from tests.cds_by_hand import hazard
 from pricing.xva_engine import (
     WaterfallParams, run_waterfall, lagged_values, collateral_held,
     interp_spread, model_im, IM_CONFIDENCE,
@@ -63,14 +64,15 @@ def legacy_waterfall(paths, p0_grid, P: WaterfallParams, im_0):
     ftp_flat = P.ftp_bp / 1e4
     cva = dva = fca = fba = kva = mva = 0.0
     qcp = qow = 1.0
+    zero = -math.log(p0_grid[T]) / (T * DT)
+    h_cp = hazard(P.cp_cds_bp, P.lgd, rate=zero)            # the CDS fitted, not spread / LGD (16 December 2026)
+    h_ow = hazard(P.own_cds_bp, P.own_lgd, rate=zero)
     for i in range(T):
         t = (i + 1) * DT; disc = p0_grid[i + 1]
-        cp_s = interp_spread(P.cp_cds_curve, P.cp_cds_bp, t)
-        ow_s = interp_spread(P.own_cds_curve, P.own_cds_bp, t)
         ftp_t = interp_spread(P.ftp_curve, P.ftp_bp, t) if P.ftp_curve else ftp_flat
-        basis_t = max(ftp_t - ow_s, 0.0)                       # 0.49.0: the benefit is on the funding basis, not a share of the spread
-        nqcp = math.exp(-(cp_s / P.lgd) * t)
-        nqow = math.exp(-(ow_s / P.own_lgd) * t)
+        basis_t = max(ftp_t - P.own_lgd * h_ow, 0.0)           # 0.49.0: the benefit is on what funding costs above what DVA credits
+        nqcp = math.exp(-h_cp * t)
+        nqow = math.exp(-h_ow * t)
         alive = 0.5 * (qcp * qow + nqcp * nqow)                # 0.49.0: funding while both are alive
         # 0.50.0, first to default: a party's default counts while the other survives to the middle of the step
         cva += P.lgd * ee[i] * (qcp - nqcp) * 0.5 * (qow + nqow) * disc * P.wwr_multiplier

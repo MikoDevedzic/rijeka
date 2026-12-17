@@ -221,7 +221,7 @@ def capital_trade(body: CapitalTradeRequest, db: Session = Depends(get_db), user
 
     from ccr.capital_report import prepare_set
 
-    def prepare(trades):
+    def prepare(trades, st=st):
         try:
             return prepare_set(db, user, cp, trades, asof, mkt, st, tpl, notes)
         except HTTPException:
@@ -230,7 +230,11 @@ def capital_trade(body: CapitalTradeRequest, db: Session = Depends(get_db), user
             db.rollback()
             raise internal(422, "The credit engine could not value this set", e)
 
-    S_with, S_without, S_alone = prepare(with_trades), prepare(without), prepare(alone)
+    S_with = prepare(with_trades)
+    # the set without the trade goes back over the margin period the way the set with it does: what the trade adds is their
+    # difference. The trade alone goes back its own way, so its figure does not depend on what else the counterparty holds
+    S_without = prepare(without, {**st, "exact_lag": bool((S_with or {}).get("exact_lag"))})
+    S_alone = prepare(alone)
     if S_with is None or S_with.get("empty"):
         reasons = "; ".join(f"{x.get('trade_ref')}: {x.get('reason')}" for x in (S_with or {}).get("ns").skipped) if S_with else ""
         raise HTTPException(status_code=422, detail=f"The trade cannot be valued on the exposure paths yet. {reasons}".strip())

@@ -19,7 +19,8 @@ import numpy as np
 
 from ccr import options as O
 from ccr.calibration import CURVE_OF
-from ccr.simulate import Paths, bond, growth
+from ccr.simulate import Paths, bond, bond_at, growth, states_at
+from pricing.bermudan import ROLL_DAYS
 from pnl.valuation import _currency_terms
 
 log = logging.getLogger("rijeka.ccr")
@@ -29,7 +30,7 @@ FX_OPTIONS = ("FX_OPTION", "CRYPTO_OPTION")      # one model: the digital asset'
 
 
 def years(asof: date, d: date) -> float:
-    return (d - asof).days / 365.25
+    return (d - asof).days / 365.0
 
 
 def leg_schedule(leg: dict, asof: date):
@@ -72,8 +73,16 @@ class NettingSet:
                         lg.setdefault("effective_date", None); lg.setdefault("maturity_date", None)
                         lg["effective_date"] = lg["effective_date"] or str(t.effective_date); lg["maturity_date"] = lg["maturity_date"] or str(t.maturity_date)
                     if itype in O.SWAPTIONS:
-                        self.items.append(self._swaption(t, legs, ccy, mkt)); self.currencies.add(ccy)
-                        continue
+                        from settlement import exercise as EX
+                        o = EX.of_trade(db, user, t, legs, asof, mkt)
+                        if o is None:
+                            self.items.append(self._swaption(t, legs, ccy, mkt)); self.currencies.add(ccy)
+                            continue
+                        # exercised: the swap delivered, from our side, with no option left in it; lapsed: nothing
+                        legs = EX.delivered_legs(t, legs, o["on"], asof) if o["outcome"] == "EXERCISED" else []
+                        if not legs:
+                            self.skipped.append({"trade_ref": t.trade_ref, "reason": EX.words(o)})
+                            continue
                     scheds = [(lg, leg_schedule(lg, asof)) for lg in legs]
                     item = {"trade": t, "kind": "SWAP", "ccy": ccy, "legs": scheds, "maturity": max(s[-1][1] for _, s in scheds if s), "caplets": []}
                     for lg, sched in scheds:
@@ -85,7 +94,7 @@ class NettingSet:
                         # The market's vol for each strip is the one its ticket prices at (the surface at the strike and
                         # the remaining life), reported beside the vol the paths' model implies; the strip is valued on
                         # the paths at the model's own variance (ccr/options.py value_caplets), not at either.
-                        # (Here: the at-the-money vol of the nearest quoted maturity, a label for the set's report. A
+                        # (Here: the at-the-money vol at the strip's length, a label for the set's report. A
                         # ticket's own run sets the strike's vol as its price reads it: api/routes/xva.py _trade_paths.)
                         tenor_y = max(0.25, years(sched[0][0], sched[-1][1]))
                         vol, src = O.cap_vol_bp(db, uid, tenor_y)
@@ -105,6 +114,10 @@ class NettingSet:
                     if base in CURVE_OF:
                         self.currencies.add(base)
                 elif itype in FX_OPTIONS:
+                    over = self._over(t)
+                    if over:
+                        self.skipped.append({"trade_ref": t.trade_ref, "reason": over})
+                        continue
                     self.items.append(self._fx_option(t, mkt)); self.pairs.add(self.items[-1]["pair"]); self.currencies.add(self.items[-1]["quote"])
                     if self.items[-1]["base"] in CURVE_OF:
                         self.currencies.add(self.items[-1]["base"])
@@ -115,7 +128,10 @@ class NettingSet:
         self.max_maturity = max([it["maturity"] for it in self.items], default=asof)
 
     def _swaption(self, t, legs: list[dict], ccy: str, mkt) -> dict:
-        """A European swaption as an item: the underlying's legs re-dated to start at expiry, struck at K."""
+        """A swaption as an item: the underlying's legs re-dated to start at expiry, struck at K. A Bermudan carries its
+        exercise dates still to come (`exercises`); one booked with no dates is exercised on its expiry alone, as its
+        signed record says. A date that has passed with no exercise recorded on it is read as not exercised (an option
+        exercised, or past its last date, does not come here: settlement/exercise.py)."""
         terms = O.swaption_terms(t, legs, self.asof)
         expiry = terms["expiry"]
         if expiry is None:
@@ -140,8 +156,29 @@ class NettingSet:
         N = max(float(lg.get("notional") or 0.0) for lg in under)
         self.options.append({"trade_ref": t.trade_ref, "kind": "PAYER SWAPTION" if terms["is_payer"] else "RECEIVER SWAPTION", "strike": terms["K"],
                              "expiry": expiry.isoformat(), "vol_bp": vol, "vol_source": src, "side": "LONG" if terms["sign"] > 0 else "SHORT"})
-        return {"trade": t, "kind": "SWAPTION", "ccy": ccy, "legs": scheds, "fixed_sched": fixed_sched, "start": start, "maturity": maturity,
+        from pricing.bermudan import booked_dates, that_count
+        dates = booked_dates(dict(getattr(t, "terms", None) or {}), getattr(t, "trade_date", None) or self.asof, expiry)
+        ahead = that_count([d for d in dates or [] if d > self.asof], start, fixed_sched[-1][0]) if len(dates or []) > 1 else []
+        if ahead == [expiry]:                               # no date adds anything to the expiry: the European
+            ahead = []
+        if ahead:
+            self.options[-1]["exercise_dates"] = [d.isoformat() for d in ahead]
+        return {"trade": t, "kind": "SWAPTION", "exercises": ahead or None, "ccy": ccy, "legs": scheds, "fixed_sched": fixed_sched, "start": start, "maturity": maturity,
                 "expiry": expiry, "K": terms["K"], "is_payer": terms["is_payer"], "N": N, "vol": vol / 1e4, "sign": terms["sign"]}
+
+    def _touched(self, t):
+        """What the desk's record of a touched barrier makes of the option (settlement.knock.after_touch), or None. Until
+        17 December 2026 this engine did not read the record: an option recorded as knocked out was simulated alive."""
+        from api.routes.currencies import spec_from
+        from settlement.knock import after_touch
+        _, terms = _currency_terms(t)
+        sf = terms.get("style_fields") or {}
+        return after_touch(sf, spec_from(sf, terms["option_type"], terms["K"]), str(terms.get("direction", "BUY")))
+
+    def _over(self, t) -> Optional[str]:
+        """Why an option recorded as touched has nothing left in it, in words, or None."""
+        became = self._touched(t)
+        return became[2] if became and became[0] == "fixed" and not became[1] else None
 
     def _fx_option(self, t, mkt) -> dict:
         """A European FX option as an item: the strike, expiry and settlement from the terms, the vol from the
@@ -153,6 +190,10 @@ class NettingSet:
         S = mkt.spot(pair) if mkt is not None else None
         T_e = max(years(self.asof, terms["expiry"]), 1 / 365)
         spec = spec_from(terms.get("style_fields") or {}, terms["option_type"], terms["K"])
+        became, record = self._touched(t), (terms.get("style_fields") or {}).get("knocked")
+        if became and became[0] == "vanilla":
+            from pricing.fx_exotic import ExoticSpec
+            spec, record = ExoticSpec("EUROPEAN", spec.option_type, strike=spec.strike), None       # knocked in: the plain option
         if spec.strike is None and spec.style != "TOUCH":
             spec.strike = S or 1.0
         K = spec.strike if spec.strike is not None else (S or 1.0)
@@ -173,7 +214,7 @@ class NettingSet:
         pillars = parse_surface(mkt.quotes(f"{pair}_VOL")) if mkt is not None else None
         return {"trade": t, "kind": "FX_OPTION", "ccy": quote, "pair": pair, "base": base, "quote": quote, "terms": terms, "K": K, "spec": spec,
                 "option_type": spec.option_type, "expiry": terms["expiry"], "settle": terms["settle"], "N": terms["notional"], "vol": vol,
-                "sign": sign, "maturity": terms["settle"], "pillars": pillars or None}
+                "sign": sign, "maturity": terms["settle"], "pillars": pillars or None, "knocked": record}
 
     @property
     def months(self) -> int:
@@ -190,16 +231,16 @@ def _bond_once(seen: dict, paths: Paths, key: str, i: int, T: float) -> np.ndarr
 _grid_bond, _grid_bond_once = bond, _bond_once
 
 
-def value_swap(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], at: Optional[float] = None) -> np.ndarray:
+def value_swap(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], at: Optional[float] = None, x: Optional[np.ndarray] = None) -> np.ndarray:
     """The swap's value on every path at grid date i; or, with `at` (years from as-of), at that time inside a
-    step, from the state the path passed through there (ccr.simulate.rate_between): what a swaption's holder
-    looks at on the expiry when the expiry is not a grid date."""
+    step, from the state the path passed through there (`x`, or ccr.simulate.rate_between): what a swaption's holder
+    looks at on the expiry when the expiry is not a grid date, and a swap's value a margin period back."""
     asof = paths.grid[0]; t_i = float(paths.t[i])
     key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"
     if at is not None:
-        from ccr.simulate import bond_at, rate_between
+        from ccr.simulate import rate_between
         t_i = float(at)
-        x_at = rate_between(paths, key, t_i)
+        x_at = rate_between(paths, key, t_i) if x is None else x
         bond = lambda _p, _k, _i, T: bond_at(paths, key, t_i, x_at, T)             # noqa: E731  this call's bonds, from that state
         _bond_once = lambda seen, _p, _k, _i, T: seen[T] if T in seen else seen.setdefault(T, bond_at(paths, key, t_i, x_at, T))   # noqa: E731
     else:
@@ -246,6 +287,17 @@ def value_swap(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], at
     return v * fx_to_usd.get(item["ccy"], 1.0)
 
 
+def forward_settles_at(item: dict, paths: Paths, fx_to_usd: dict[str, float], flat_base: dict[str, float]) -> np.ndarray:
+    """What a forward settles at on each path, from our side in USD: the spot on its settlement date against its rate."""
+    from ccr.simulate import spot_between
+    terms, T = item["terms"], years(paths.grid[0], item["maturity"])
+    S_T = spot_between(paths, f"SPOT:{item['pair']}", T)
+    # no rate agreed: value_forward reads each date's own forward as the strike, and nothing is owed on average
+    K = terms["K"] if terms.get("K") is not None else float(S_T.mean())
+    sign = 1.0 if str(terms.get("direction", "BUY")).upper() == "BUY" else -1.0
+    return sign * terms["notional"] * (S_T - K) * fx_to_usd.get(item["quote"], 1.0)
+
+
 def value_forward(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float], flat_base: dict[str, float]) -> np.ndarray:
     asof = paths.grid[0]; t_i = float(paths.t[i]); T = years(asof, item["maturity"])
     if T <= t_i + 1e-9:
@@ -265,17 +317,32 @@ def value_forward(item: dict, paths: Paths, i: int, fx_to_usd: dict[str, float],
     return sign * terms["notional"] * (F - K) * dfq * fx_to_usd.get(item["quote"], 1.0)
 
 
-def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float]) -> np.ndarray:
+def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], lag_y: Optional[float] = None, flat_base: Optional[dict[str, float]] = None) -> np.ndarray:
     """Net trade flow we pay in (t_{i−1}, t_i] on each path, shape (paths, T+1), as the jump it makes in our value
     (paying a coupon raises V, receiving one lowers it). Fixed coupons, float spreads and, since 0.51.0, the
     floating coupon itself: a period carries its accrued interest in V until it is paid, so V jumps at the payment.
     The floating amount is the path's own, N·(growth over the period − 1), as value_swap has it. (One number per
     step from today's curve nets to almost nothing against the fixed coupon and left the margined exposure about
     5 % high on average and 25 to 45 % at payment dates: the model validator, 17 November 2026.) The exposure step
-    uses it so a payment between grid points is margined, not smeared into the margin period of risk by the bridge."""
+    uses it so a payment between grid points is margined, not smeared into the margin period of risk by the bridge.
+    With `lag_y` each payment is put on the first grid date that stands a margin period or more after it: summed, the
+    payments made by a margin period before each grid date (lagged_set).
+
+    A currency or digital-asset trade pays too, and until 17 December 2026 none of it was here: a forward's and an
+    option's settlement, and the payout of a one-touch paid at the hit, left the value and were read as falls of the
+    market over the margin period. `flat_base` is the base currencies' flat rates, as netted_paths has them."""
     asof = paths.grid[0]
     out = np.zeros((paths.n_paths, len(paths.grid)))
     for it in ns.items:
+        if it["kind"] == "FX_OPTION":
+            out += O.fx_option_flows(it, paths, fx_to_usd, flat_base or {}, lag_y)
+            continue
+        if it["kind"] == "FORWARD":
+            T = years(asof, it["maturity"])
+            j = next((j for j in range(1, len(paths.t)) if T + (lag_y or 0.0) <= float(paths.t[j]) + 1e-9), None)
+            if T > 0 and j is not None:
+                out[:, j] -= forward_settles_at(it, paths, fx_to_usd, flat_base or {})
+            continue
         if it["kind"] not in ("SWAP", "SWAPTION"):
             continue
         k = fx_to_usd.get(it["ccy"], 1.0)
@@ -285,7 +352,10 @@ def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float]) ->
         # 0.52.0 a swaption had no flows here, so a margined run drew the exercised swap's coupons as market moves,
         # the error 0.51.0 mended for a swap: the model validator, 17 November 2026.)
         weight = 1.0
-        if it["kind"] == "SWAPTION":
+        taken = None
+        if it["kind"] == "SWAPTION" and it.get("exercises"):
+            taken = O.bermudan_exercised(it, paths)            # a payment is made on the paths whose exercise delivered its period
+        elif it["kind"] == "SWAPTION":
             t_exp = years(asof, it["expiry"])
             i_exp = min((j for j in range(len(paths.t)) if float(paths.t[j]) >= t_exp - 1e-9), default=None)
             if i_exp is None:
@@ -301,9 +371,12 @@ def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float]) ->
                 tp = years(asof, pay)
                 if tp <= 0:
                     continue
-                step = next((i for i in range(1, len(paths.t)) if float(paths.t[i - 1]) < tp <= float(paths.t[i]) + 1e-9), None)
+                step = next((i for i in range(1, len(paths.t)) if (tp if lag_y is None else tp + lag_y) <= float(paths.t[i]) + 1e-9), None)
                 if step is None:
                     continue
+                if taken is not None:
+                    by = [j for j, d in enumerate(it["exercises"]) if (ps - d).days >= -ROLL_DAYS]
+                    weight = float(it.get("sign", 1.0)) * np.isin(taken, by).astype(float)
                 if fixed:
                     amt = N * float(lg.get("fixed_rate") or 0.0) * tau
                 else:
@@ -311,7 +384,7 @@ def flows_per_step(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float]) ->
                 out[:, step] += pay_sign * amt * k * weight
         # what the leg's caps and floors pay, on the path (a cap, a floor, a collar; a capped leg of a swap)
         if it["kind"] == "SWAP" and it.get("caplets"):
-            out += O.caplet_flows(it, paths, fx_to_usd)
+            out += O.caplet_flows(it, paths, fx_to_usd, lag_y)
     return out
 
 
@@ -340,3 +413,68 @@ def netted_paths(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], flat
                 named = {"IR_CAP": "CAP", "INTEREST_RATE_CAP": "CAP", "IR_FLOOR": "FLOOR", "INTEREST_RATE_FLOOR": "FLOOR", "IR_COLLAR": "COLLAR", "INTEREST_RATE_COLLAR": "COLLAR"}.get(itype, it["kind"])
                 today.append({"trade_ref": it["trade"].trade_ref, "kind": named, "mtm_usd": float(v.mean()), "maturity": it["maturity"].isoformat()})
     return V, today
+
+
+def rate_goes_back(ns: NettingSet) -> bool:
+    """Whether a set's value a margin period back is read off the rate's state then (lagged_set): it holds nothing but
+    rates trades. (Until 17 December 2026 a set of swaps alone kept the bridge between its values: within 3 % of a
+    simulation in continuous time with a year to run, and a tenth off in a swap's last quarter, where the interest of
+    the running coupon is most of what moves.)"""
+    return bool(ns.items) and all(it["kind"] in ("SWAP", "SWAPTION") for it in ns.items)
+
+
+def lagged_set(ns: NettingSet, paths: Paths, fx_to_usd: dict[str, float], exact: Optional[bool] = None):
+    """What the set was worth a margin period before every grid date, on the path that led there: the waterfall's
+    `lag_values` (pricing.xva_engine.run_waterfall) for a set of rates trades, or None.
+
+    The waterfall's own bridge runs between two VALUES, with one variance for all the paths. A swap moves by nearly
+    the same amount for a basis point on every path, so it serves a swap. An option does not: out of the money it
+    hardly moves, in the money it moves as the swap, and the 99th percentile is made by the paths where it moves most.
+    With one variance a swaption's initial margin stood 9 to 15 % below a lattice's (16 December 2026). Here the RATE is
+    taken a margin period back, between the two grid states it passed through, and every trade is valued in that
+    state with the time it then had left: the option if it was still held, the swap if it had been exercised. What
+    had been paid by then is taken out (`flows_per_step` with the lag), so a payment is not a move.
+
+    For a set of swaps, swaptions, caps and floors. One that also holds a currency or a digital-asset trade keeps the
+    bridge: the trades of a set must all be read at one state, and those have no value between grid dates here. `exact` is the
+    answer given for another set: what a trade adds is a difference of two runs, and both must go back the same way."""
+    if not (rate_goes_back(ns) if exact is None else exact):
+        return None
+    keys = {it["ccy"]: f"RATES:{CURVE_OF.get(it['ccy'], it['ccy'] + '_OIS')}" for it in ns.items}
+
+    done: dict[tuple, tuple] = {}                  # a report asks for one set under several regimes: one valuation for a margin period and a seed
+
+    def lag_values(lag_y: float, rng, noise_out=None) -> np.ndarray:
+        asked = (lag_y, str(rng.bit_generator.state))
+        if asked in done:
+            out, draw = done[asked]
+            if noise_out is not None:
+                noise_out[:] = draw[0]
+            return out.copy()
+        n, T = paths.n_paths, len(paths.t) - 1
+        out = np.zeros((n, T))
+        # the part of a day left over is drawn here (states_at), each currency's rate with the others' as the paths' shocks are
+        order = list(dict.fromkeys(keys.values()))
+        draw = rng.standard_normal((len(order), n, T))
+        if len(order) > 1:
+            at = [paths.calib.order.index(k) for k in order]
+            draw = np.einsum("mk,knt->mnt", np.linalg.cholesky(paths.calib.corr[np.ix_(at, at)] + 1e-10 * np.eye(len(at))), draw)
+        if noise_out is not None:
+            noise_out[:] = draw[0]
+        for i in range(1, T + 1):
+            t = max(float(paths.t[i]) - max(lag_y, 0.0), 0.0)
+            x = {k: states_at(paths, k, t, draw[m, :, i - 1]) for m, k in enumerate(order)}
+            for it in ns.items:
+                state = x[keys[it["ccy"]]]
+                if it["kind"] == "SWAP":
+                    out[:, i - 1] += value_swap(it, paths, i, fx_to_usd, at=t, x=state)
+                    if it.get("caplets"):
+                        out[:, i - 1] += O.value_caplets(it, paths, i, fx_to_usd, at=t, x=state)
+                else:
+                    swap_at = lambda item, p, j, at=t, x=state: value_swap(item, p, j, fx_to_usd, at=at, x=x)       # noqa: E731
+                    out[:, i - 1] += O.value_swaption(it, paths, i, fx_to_usd, swap_at, at=t, x=state)
+        # the payments' jumps made by then, turned as the waterfall's `settled` is: the value with its cash still in it
+        out = out - np.cumsum(flows_per_step(ns, paths, fx_to_usd, max(lag_y, 0.0)), axis=1)[:, 1:]
+        done[asked] = (out, draw)
+        return out.copy()
+    return lag_values

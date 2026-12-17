@@ -49,9 +49,14 @@ def _project_float_rate(
     fixings:        Optional[Dict[Any, Any]] = None,
     fixing_lookup=None,
     leg:            Optional[Dict[str, Any]] = None,
+    shift:          float = 0.0,
 ) -> float:
     """
     Forward rate for a coupon period, correct for periods already under way.
+
+    `shift` is added to the part of the rate the curve still projects and to none that has fixed: a period ahead
+    takes all of it, a period under way takes it on what is left, a period that has ended and has its fixing takes
+    none. It is how a caplet's sensitivity to the curve is measured on a period that is partly known.
 
     Curve.df() returns 1.0 for any date on or before the valuation date. So
     projecting a seasoned period straight from period_start measures the
@@ -79,7 +84,7 @@ def _project_float_rate(
         horizon = valuation_date + timedelta(days=30)
         df_h    = fc.df(horizon)
         tau_h   = float(calc_dcf(day_count, valuation_date, horizon))
-        return (1.0 / df_h - 1.0) / tau_h if (df_h > 1e-10 and tau_h > 0) else 0.0
+        return ((1.0 / df_h - 1.0) / tau_h if (df_h > 1e-10 and tau_h > 0) else 0.0) + shift
 
     # Period under way. Project the remaining stub over its own accrual factor.
     # With a fixing (the simple rate realised over the elapsed days), compound it with
@@ -92,7 +97,7 @@ def _project_float_rate(
         tau_rem = float(calc_dcf(day_count, valuation_date, p.period_end))
         if tau_rem <= 0 or df2 <= 1e-10:
             return realised if realised is not None else 0.0
-        fwd_rem = (fc.df(valuation_date) / df2 - 1.0) / tau_rem
+        fwd_rem = (fc.df(valuation_date) / df2 - 1.0) / tau_rem + shift
         if realised is None:
             return fwd_rem
         tau_elapsed = max(tau - tau_rem, 0.0)
@@ -101,7 +106,7 @@ def _project_float_rate(
     # Ordinary forward-starting period
     df1 = fc.df(p.period_start)
     df2 = fc.df(p.period_end)
-    return (df1 / df2 - 1.0) / tau if df2 > 1e-10 else 0.0
+    return ((df1 / df2 - 1.0) / tau if df2 > 1e-10 else 0.0) + shift
 
 
 @dataclass
@@ -504,6 +509,10 @@ def price_leg(
                     cashflow_type=cf_type,
                 ))
 
+        # the option is on the rate the leg itself projects: a period under way keeps what has fixed in it
+        _strip_fc = forecast_curve or discount_curve
+        _strip_forward = lambda p, shift=0.0: _project_float_rate(_strip_fc, p, float(p.dcf), valuation_date, day_count, fixings, fixing_lookup, leg, shift)
+
         for opt in embedded_opts:
             opt_type  = str(opt.get("type", "")).upper()
             direction_opt = str(opt.get("direction", "")).upper()
@@ -540,6 +549,7 @@ def price_leg(
                     valuation_date=valuation_date,
                     surface_rows=vol_surface_rows,
                     swap_tenor_y=swap_tenor_y,
+                    forward_of=_strip_forward,
                     **_vol_terms,
                 )
                 option_strips.append((opt_type, strip))
@@ -563,6 +573,7 @@ def price_leg(
                     valuation_date=valuation_date,
                     surface_rows=vol_surface_rows,
                     swap_tenor_y=swap_tenor_y,
+                    forward_of=_strip_forward,
                     **_vol_terms,
                 )
                 option_strips.append((opt_type, strip))

@@ -501,3 +501,24 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   two screens could show different days for the same leg. Give the rule one function and have each reader pass it
   the leg. The write-up also said the ladder's total was the same: the days were counted and are; the fixing 01
   depends on how they are split and moves by 0.004 %. Say unchanged of the quantity the test compares.
+- **A rule that refuses is tested with what slips past it (15 Dec 2026, the evidence cards).** The card model's
+  rules each had a test of the input the rule was written for, and all passed. The review found what they let
+  through: a metric the card names and no check returns any more (fewer cases measured, still passing), a
+  tolerance of infinity, a standard error of infinity, a "version" that was any digit, the other forms of a
+  barred word, and an honest sentence the rule refused. For every rule that says no, try the empty, the
+  not-a-number, the unbounded, the renamed and the near-miss spelling, and one honest input it must let through.
+
+- **A proved statement is read against the trade most often done (15 Dec 2026, the proved cards).** The first card
+  said a floating leg is worth the fall in the discount factor and named a payment lag among things that put "most"
+  swaps outside it. The standard dollar SOFR swap has that lag: the usual trade is outside the theorem, by about a
+  basis point of notional on a long leg. Before writing what a proof covers, take the product a desk books every
+  day and say first whether it is inside; and say "must satisfy under these conditions", not "relies on".
+- **A label derived from a list says only that the list is not empty.** The coverage matrix called a cell
+  benchmarked when one part of its figure was (CVA and not DVA, the valuation along paths and not the exposure).
+  Where a summary word is derived, a cell that reaches part of its figure says which part, on the summary itself
+  and not only in the detail. And a gate in the browser hides a page; say so, and never call hidden data private.
+- A figure with no check is not a gap in the paperwork: of the eleven that had none, checking them found three faults.
+  Say "not yet checked" in plain words on the day it is found, then check it, before building anything on it.
+- A change to a word, a tier name or an equation's number breaks the journeys that quote it: search `frontend/e2e` for
+  the old one before the run, not after. And run nothing heavy beside the journeys: two timed out next to a speed test.
+- Read a test run's whole summary. A filter on the last lines hid a failed file behind "946 passed".

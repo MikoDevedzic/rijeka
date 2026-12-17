@@ -37,7 +37,7 @@ def test_cap_minus_floor_is_the_forward_swaplet_strip_today():
     key = "RATES:USD_SOFR"
     exp = 0.0
     for (ps, pe, pay, tau) in sched:
-        Ts, Te, Tp = (ps - ASOF).days / 365.25, (pe - ASOF).days / 365.25, (pay - ASOF).days / 365.25
+        Ts, Te, Tp = (ps - ASOF).days / 365, (pe - ASOF).days / 365, (pay - ASOF).days / 365
         f = (bond(p, key, 0, Ts) / bond(p, key, 0, Te) - 1.0) / tau
         exp += 10e6 * tau * float(bond(p, key, 0, Tp)[0]) * (float(f[0]) - 0.04)
     assert abs(float(v.mean()) - exp) < 1e-6 * 10e6
@@ -74,7 +74,7 @@ def test_payer_minus_receiver_equals_the_forward_swap_and_exercise_follows_money
     fwd = value_swap(pay, p, 0, fx)                                 # the underlying payer swap, forward starting, struck at K
     assert float(vp.mean()) > 0 and float(vr.mean()) > 0
     assert abs(float((vp - vr - fwd).mean())) < 2e-3 * 25e6          # put-call parity on the annuity (schedule rounding only)
-    i_exp = min(j for j in range(len(p.t)) if float(p.t[j]) >= (pay["expiry"] - ASOF).days / 365.25 - 1e-9)
+    i_exp = min(j for j in range(len(p.t)) if float(p.t[j]) >= (pay["expiry"] - ASOF).days / 365 - 1e-9)
     after = O.value_swaption(pay, p, i_exp + 3, fx, swap_at)
     itm = swap_at(pay, p, i_exp) > 0
     assert np.all(after[~itm] == 0.0) and np.all(after[itm] == swap_at(pay, p, i_exp + 3)[itm])
@@ -88,8 +88,8 @@ def test_vol_lookups_fall_back_and_read_the_grid():
     class M:
         def quotes(self, cid):
             return [{"tenor": "1Yx5Y", "rate": 80.0}, {"tenor": "5Yx5Y", "rate": 95.0}, {"tenor": "2Yx10Y", "rate": 70.0}] if cid == "USD_SWVOL_ATM" else None
-    assert O.swaption_vol_bp(M(), "USD", 2.0, 5.0)[0] == 80.0        # nearest in log distance to 1Yx5Y / 5Yx5Y: 2Y is closer to 1Y
-    assert O.swaption_vol_bp(M(), "USD", 2.0, 9.0)[0] == 70.0
+    assert O.swaption_vol_bp(M(), "USD", 2.0, 5.0)[0] == 70.0        # the two-year row has one quote, held along the tenor
+    assert O.swaption_vol_bp(M(), "USD", 1.5, 5.0)[0] == pytest.approx((0.5 * (80.0 ** 2 * 1.0 + 70.0 ** 2 * 2.0) / 1.5) ** 0.5)
     assert O.swaption_vol_bp(M(), "EUR", 2.0, 5.0) == (O.DEFAULT_VOL_BP, "desk default (no ATM swaption surface)")
     assert O.swaption_vol_bp(None, "USD", 1.0, 1.0)[0] == O.DEFAULT_VOL_BP
 
@@ -109,35 +109,56 @@ def test_swaption_terms_from_trade_and_legs():
 
 
 def test_the_vol_a_swaption_reads_says_where_it_came_from():
-    """0.57.0: one lookup for the ticket's default, the booked option's revaluation and the exposure run's reported
-    vol. On a grid point it is QUOTED; off it, the NEAREST point in log expiry plus log tenor, named; with no
-    surface for the currency, the desk DEFAULT. The grid's edges are flat: a three-month expiry reads the one-year
-    row and a ten-year expiry the last one."""
+    """One lookup for the ticket's default, the booked option's revaluation and the exposure run's reported vol. On a grid
+    point it is QUOTED and the quote itself; off it, INTERP between the points either side, named; with no surface for
+    the currency, the desk DEFAULT. Beyond the grid the edge is held."""
     from datetime import date
 
     class M:
         def quotes(self, cid):
-            return [{"tenor": "1Yx5Y", "rate": 80.0}, {"tenor": "5Yx5Y", "rate": 95.0}, {"tenor": "7Yx9Y", "rate": 70.0}] if cid == "USD_SWVOL_ATM" else None
+            return [{"tenor": "1Yx5Y", "rate": 80.0}, {"tenor": "5Yx5Y", "rate": 95.0}, {"tenor": "1Yx10Y", "rate": 70.0}, {"tenor": "5Yx10Y", "rate": 90.0}] if cid == "USD_SWVOL_ATM" else None
 
         def snapshot_date(self, cid):
             return date(2026, 11, 18)
     on = O.swaption_vol_point(M(), "USD", 1.0, 5.0)
-    assert on == {"vol_bp": 80.0, "tier": "QUOTED", "point": "1Yx5Y", "asof": "2026-11-18", "source": "USD_SWVOL_ATM nearest point"}
+    assert on == {"vol_bp": 80.0, "tier": "QUOTED", "point": "1Yx5Y", "held": False, "asof": "2026-11-18", "source": "USD_SWVOL_ATM"}
     # a year by the calendar is the one-year point whatever the trade date: 365 days, 366 across a 29 February, 367 or
-    # 368 after a weekend's roll; five years is 1,826 or 1,827 days; a swap of five years is 1,826 / 365.25 as the P&L asks
+    # 368 after a weekend's roll; five years is 1,826 or 1,827 days; a swap of five years is 1,826 / 365 as the P&L asks
     for days in (364, 365, 366, 367, 368):
-        assert O.swaption_vol_point(M(), "USD", days / 365, 5.0)["tier"] == "QUOTED", days
+        got = O.swaption_vol_point(M(), "USD", days / 365, 5.0)
+        assert (got["tier"], got["vol_bp"]) == ("QUOTED", 80.0), days
     assert O.swaption_vol_point(M(), "USD", 1826 / 365, 1826 / 365.25)["tier"] == "QUOTED"
-    assert O.swaption_vol_point(M(), "USD", 11 / 12, 5.0)["tier"] == "NEAREST"                     # a month short is not on it
+    mid = O.swaption_vol_point(M(), "USD", 3.0, 7.5)                                               # the middle of both axes
+    assert (mid["tier"], mid["point"], mid["held"]) == ("INTERP", "1Y-5Yx5Y-10Y", False)
+    assert mid["vol_bp"] == pytest.approx(((0.5 * 75.0 ** 2 * 1.0 + 0.5 * 92.5 ** 2 * 5.0) / 3.0) ** 0.5)
     near = O.swaption_vol_point(M(), "USD", 92 / 365, 5.0)                                         # three months: below the grid
-    assert (near["vol_bp"], near["tier"], near["point"]) == (80.0, "NEAREST", "1Yx5Y")
-    far = O.swaption_vol_point(M(), "USD", 10.0, 10.0)                                             # beyond it
-    assert (far["vol_bp"], far["tier"], far["point"]) == (70.0, "NEAREST", "7Yx9Y")
+    assert (near["vol_bp"], near["tier"], near["point"], near["held"]) == (80.0, "INTERP", "1Yx5Y", True)
+    far = O.swaption_vol_point(M(), "USD", 10.0, 12.0)                                             # beyond it
+    assert (far["vol_bp"], far["tier"], far["point"], far["held"]) == (90.0, "INTERP", "5Yx10Y", True)
     none = O.swaption_vol_point(M(), "EUR", 1.0, 5.0)
-    assert none == {"vol_bp": O.DEFAULT_VOL_BP, "tier": "DEFAULT", "point": None, "asof": None, "source": "desk default (no ATM swaption surface)"}
+    assert none == {"vol_bp": O.DEFAULT_VOL_BP, "tier": "DEFAULT", "point": None, "held": False, "asof": None, "source": "desk default (no ATM swaption surface)"}
     assert O.swaption_vol_point(None, "USD", 1.0, 5.0)["tier"] == "DEFAULT"
     # the pair the engines already read is the same answer
-    assert O.swaption_vol_bp(M(), "USD", 2.0, 5.0) == (80.0, "USD_SWVOL_ATM nearest point")
+    assert O.swaption_vol_bp(M(), "USD", 1.0, 5.0) == (80.0, "USD_SWVOL_ATM")
+
+
+def test_the_vol_of_an_ageing_option_moves_without_a_jump():
+    """Day by day from five years to one the vol moves by no more than the surface's slope; read at the nearest point it
+    stood still for years and then jumped the whole 15 bp in one day."""
+    class M:
+        def quotes(self, cid):
+            return [{"tenor": "1Yx5Y", "rate": 80.0}, {"tenor": "5Yx5Y", "rate": 95.0}]
+    v = [O.swaption_vol_bp(M(), "USD", d / 365, 5.0)[0] for d in range(1825, 364, -1)]
+    assert v[0] == 95.0 and v[-1] == 80.0
+    steps = np.abs(np.diff(v))
+    assert steps.max() < 0.4, "at a quoted point the calendar's five days are one quote, and the step there is the largest"
+
+
+def test_a_caps_reported_vol_lies_between_the_quoted_maturities():
+    rows = [SimpleNamespace(cap_tenor_y=3, flat_vol_bp=90.0), SimpleNamespace(cap_tenor_y=5, flat_vol_bp=100.0)]
+    db = SimpleNamespace(execute=lambda *a, **k: SimpleNamespace(all=lambda: rows))
+    assert O.cap_vol_bp(db, "u", 4.5) == (97.5, "cap vol surface 3Y to 5Y ATM")
+    assert O.cap_vol_bp(db, "u", 5.01) == (100.0, "cap vol surface 5Y ATM") and O.cap_vol_bp(db, "u", 8.0)[0] == 100.0
 
 
 
@@ -202,7 +223,7 @@ def test_a_cap_is_taken_by_the_credit_engine_and_its_discounted_value_is_a_marti
     key = "RATES:USD_SOFR"
     A = account(p, key)
     it = ns.items[0]
-    yrs = lambda d: (d - ASOF).days / 365.25
+    yrs = lambda d: (d - ASOF).days / 365
     for i in (6, 15, 24, 33, 39):
         paid = np.zeros(p.n_paths)
         for (ps, pe, pay, tau) in it["caplets"][0]["periods"]:
@@ -253,10 +274,22 @@ def test_the_models_vol_for_a_cap_is_one_number_the_tickets_pricer_would_take():
     from ccr.valuation import netted_paths
     v0 = float(netted_paths(ns, p, {"USD": 1.0}, {})[0][:, 0].mean())
     p0 = p.p0["RATES:USD_SOFR"]
-    yrs = lambda d: (d - ASOF).days / 365.25
+    yrs = lambda d: (d - ASOF).days / 365
     strip = 0.0
     for (ps, pe, pay, tau) in c["periods"]:
         F = (p0(yrs(ps)) / p0(yrs(pe)) - 1.0) / tau
-        T = ((ps - ASOF).days + 0.5 * (pe - ps).days) / 365.0
+        T = ((ps - ASOF).days + (pe - ps).days / 3.0) / 365.0               # the ticket's option time: the start plus a third of the period
         strip += 10e6 * tau * p0(yrs(pay)) * float(O.bachelier(np.array([F]), 0.04, T, vol / 1e4, True)[0])
     assert strip == pytest.approx(v0, rel=1e-6)
+
+
+def test_two_sets_of_paths_never_share_a_name():
+    """What an option's holder did is kept on the item under its set of paths. Python gives a freed object's id again, so
+    a later run could have read an earlier one's exercises; a set of paths has a number of its own."""
+    from ccr.simulate import Paths
+    seen = set()
+    for _ in range(50):
+        p = Paths(grid=[], t=None, x={}, r={}, s={}, p0={}, calib=None, n_paths=0)
+        assert p.key not in seen
+        seen.add(p.key)
+        del p

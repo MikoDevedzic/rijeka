@@ -550,6 +550,7 @@ def _mirror_option_terms(terms: dict, itype: str) -> dict:
     option gives its holder (terms.is_payer), the same from both sides: it does not turn."""
     out = dict(terms) if itype == "IR_SWAPTION" else _mirror_terms(terms)
     out["side"] = _FLIP.get(str(terms.get("side") or "BUY").upper(), "SELL")
+    out.pop("exercise", None)                # what the booker recorded at its expiry is the booker's word, not a term (settlement/exercise.py)
     return out
 
 

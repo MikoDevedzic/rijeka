@@ -1,0 +1,36 @@
+# The Lean proofs (proofs/): compiled by Lean's kernel whenever they, or this file, change. An error or a `sorry`
+# fails the build. Not one of main's required checks: the proofs change rarely and the engine does not import them.
+name: proofs
+
+on:
+  pull_request:
+    paths: ["proofs/**", ".github/workflows/proofs.yml"]
+  push:
+    branches: [main]
+    paths: ["proofs/**", ".github/workflows/proofs.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  lean:
+    name: lean proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: proofs
+          use-mathlib-cache: true
+      # Lean reports an unfinished proof as a warning, and the build still succeeds. So read what each theorem rests on:
+      # every `#print axioms` line must list Lean's three standard axioms and nothing else (a `sorry` shows as sorryAx).
+      - name: every theorem rests on the standard axioms only
+        working-directory: proofs
+        run: |
+          lake build 2>&1 | tee build.log
+          if grep -Eq "sorryAx|declaration uses .sorry." build.log; then echo "a proof is not finished"; exit 1; fi
+          want=$(grep -c "^#print axioms" Rijeka/Identities.lean)
+          got=$(grep -c "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" build.log)
+          echo "theorems printed: $want, on the standard axioms only: $got"
+          test "$want" -gt 0 && test "$want" = "$got"

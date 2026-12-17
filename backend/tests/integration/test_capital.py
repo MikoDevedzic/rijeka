@@ -63,6 +63,19 @@ def test_capital_for_a_swap(client, auth_a, ids, booked):
     assert any(r["asset_class"] == "IR" and r["hedging_set"] == "USD" for r in rows)
 
 
+def test_a_trade_alone_has_one_margin_whatever_else_the_counterparty_holds(client, auth_a, ids, booked, monkeypatch):
+    """A set that holds a currency trade goes back over the margin period another way than a swap does
+    (ccr/valuation.lagged_set). The swap's stand-alone figure took the set's way until 17 December 2026."""
+    beside = _capital(client, auth_a, ids, B.swap(ids["a"], "IT-CAP-ALONE"))
+    assert "FX" in beside["saccr"]["CASH_GOVT"]["with"]["by_class"], "the booked set holds no currency trade: this test would show nothing"
+    import ccr.report as R
+    monkeypatch.setattr(R, "LIVE", ())
+    by_itself = _capital(client, auth_a, ids, B.swap(ids["a"], "IT-CAP-ALONE"))
+    for rg in PRESETS:
+        a, b = (j["cells"][rg]["BANK·A"]["standalone"] for j in (beside, by_itself))
+        assert {k: a[k] for k in METRICS} == pytest.approx({k: b[k] for k in METRICS}, rel=1e-9), rg
+
+
 def test_capital_for_an_fx_forward(client, auth_a, ids, pairs):
     q = client.post("/api/currency/forward/price", json={"pair": "EURUSD", "shape": "FORWARD", "base_notional": 10_000_000, "direction": "BUY",
                                                           "settlement_date": _settle()}, headers=auth_a).json()

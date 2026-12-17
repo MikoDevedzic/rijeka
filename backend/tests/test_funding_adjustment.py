@@ -8,6 +8,7 @@ import pytest
 
 from pricing.csa import CSA
 from pricing.xva_engine import WaterfallParams, run_waterfall
+from tests.cds_by_hand import hazard
 
 T, DT = 12, 1.0 / 12
 P0 = [math.exp(-0.035 * k * DT) for k in range(T + 2)]
@@ -26,12 +27,12 @@ def _run(paths, **kw):
 def _by_hand(paths, P):
     """FCA and FBA from the profiles alone, written without the engine."""
     ee, ene = np.maximum(paths, 0).mean(axis=0), np.minimum(paths, 0).mean(axis=0)
-    q = lambda bp, lgd, k: math.exp(-(bp / 1e4 / lgd) * k * DT)
+    q = lambda bp, lgd, k: math.exp(-hazard(bp, lgd, P0[T], T * DT) * k * DT)
     fca = fba = 0.0
     for i in range(T):
         alive = 0.5 * (q(P.cp_cds_bp, P.lgd, i) * q(P.own_cds_bp, P.own_lgd, i) + q(P.cp_cds_bp, P.lgd, i + 1) * q(P.own_cds_bp, P.own_lgd, i + 1))
         fca -= P.ftp_bp / 1e4 * ee[i] * alive * DT * P0[i + 1]
-        fba += max(P.ftp_bp - P.own_cds_bp, 0.0) / 1e4 * (-ene[i]) * alive * DT * P0[i + 1]
+        fba += max(P.ftp_bp / 1e4 - P.own_lgd * hazard(P.own_cds_bp, P.own_lgd, P0[T], T * DT), 0.0) * (-ene[i]) * alive * DT * P0[i + 1]
     return fca, fba
 
 
@@ -41,10 +42,12 @@ def test_the_benefit_is_on_the_funding_basis_and_the_cost_on_the_whole_spread():
     fca, fba = _by_hand(paths, P)
     assert wf.fca == pytest.approx(fca, rel=1e-12) and wf.fba == pytest.approx(fba, rel=1e-12)
     assert wf.fca < 0 < wf.fba
-    # a symmetric book: the cost is on 55 bp, the benefit on 13 bp, so the benefit is 13/55 of the cost in size
+    # a symmetric book: the cost is on 55 bp, the benefit on the 12.6 bp above what DVA credits for 42 bp of CDS
+    basis = 55.0 - 1e4 * P.own_lgd * hazard(42.0, P.own_lgd, P0[T], T * DT)
+    assert 12.4 < basis < 12.8
     sym = np.concatenate((paths, -paths))
     P2, w2 = _run(sym, ftp_bp=55.0, own_cds_bp=42.0)
-    assert w2.fba / -w2.fca == pytest.approx(13.0 / 55.0, rel=1e-9)
+    assert w2.fba / -w2.fca == pytest.approx(basis / 55.0, rel=1e-9)
 
 
 def test_a_desk_that_funds_at_its_own_credit_spread_has_no_benefit_beyond_its_dva():
@@ -58,7 +61,8 @@ def test_a_desk_that_funds_at_its_own_credit_spread_has_no_benefit_beyond_its_dv
     # and each basis point of funding spread above the desk's credit adds the same benefit
     _, a = _run(paths, ftp_bp=65.0, own_cds_bp=55.0)
     _, b = _run(paths, ftp_bp=75.0, own_cds_bp=55.0)
-    assert b.fba == pytest.approx(2.0 * a.fba, rel=1e-9)
+    _, c = _run(paths, ftp_bp=85.0, own_cds_bp=55.0)
+    assert c.fba - b.fba == pytest.approx(b.fba - a.fba, rel=1e-9) and a.fba > 0         # each 10 bp more of funding is worth the same
 
 
 def test_funding_stops_when_either_party_has_defaulted():
@@ -97,19 +101,16 @@ def test_a_step_in_which_a_curves_survival_would_rise_defaults_nobody():
     inverted = [{"t": 0.25, "spread_bp": 900.0}, {"t": 0.5, "spread_bp": 100.0}, {"t": 1.0, "spread_bp": 100.0}]
     P = WaterfallParams(notional=1e7, maturity_y=T * DT, dt=DT, theta=0.035, cp_cds_curve=inverted)
     wf = run_waterfall(paths, 0.0, P0, P, CSA.uncollateralised())
-    from pricing.xva_engine import interp_spread
     ee = paths.mean(axis=0)
-    raw = [1.0] + [math.exp(-(interp_spread(inverted, 85.0, (i + 1) * DT) / P.lgd) * (i + 1) * DT) for i in range(T)]
-    assert any(raw[i + 1] > raw[i] for i in range(T)), "the curve does imply a rising survival somewhere"
-    held = [1.0]
-    for i in range(T):
-        held.append(min(raw[i + 1], held[-1]))
+    h = hazard(900.0, P.lgd, P0[T], T * DT)                                             # the first quarter's contract
+    held = [math.exp(-h * min(k * DT, 0.25)) for k in range(T + 1)]                     # and nobody after it
+    assert math.exp(-hazard(100.0, P.lgd, P0[T], T * DT) * 0.5) > held[-1], "the six-month quote alone says more are alive than that"
     by_hand = -P.lgd * sum(ee[i] * (held[i] - held[i + 1]) * P0[i + 1] for i in range(T))
     assert wf.cva_unilateral == pytest.approx(by_hand, rel=1e-12) and wf.cva < 0
-    qo = lambda k: math.exp(-(P.own_cds_bp / 1e4 / P.own_lgd) * k * DT)                # and while we survive (0.50.0)
+    qo = lambda k: math.exp(-hazard(P.own_cds_bp, P.own_lgd, P0[T], T * DT) * k * DT)                # and while we survive (0.50.0)
     ftd = -P.lgd * sum(ee[i] * (held[i] - held[i + 1]) * 0.5 * (qo(i) + qo(i + 1)) * P0[i + 1] for i in range(T))
     assert wf.cva == pytest.approx(ftd, rel=1e-12)
-    assert sum(held[i] - held[i + 1] for i in range(T)) == pytest.approx(1.0 - min(raw), rel=1e-12)
+    assert sum(held[i] - held[i + 1] for i in range(T)) == pytest.approx(1.0 - math.exp(-h * 0.25), rel=1e-12)
 
 
 SLOPED_OWN = [{"t": 1.0, "spread_bp": 38.0}, {"t": 2.0, "spread_bp": 41.0}, {"t": 3.0, "spread_bp": 44.0}, {"t": 5.0, "spread_bp": 48.0}]
@@ -131,11 +132,11 @@ def test_on_sloped_curves_dva_and_the_benefit_together_credit_the_funding_spread
     wf = run_waterfall(paths, 0.0, p0, P, CSA.uncollateralised())
     ene = -paths.mean(axis=0)
     # by hand: the funding spread of each step on what we owe, while we are alive (the counterparty cannot default here)
-    from pricing.xva_engine import interp_spread
-    q = [1.0] + [math.exp(-(interp_spread(SLOPED_OWN, 42.0, (i + 1) * dt) / P.own_lgd) * (i + 1) * dt) for i in range(steps)]
+    from pricing.credit import survival
+    q = [1.0] + survival([(i + 1) * dt for i in range(steps)], 42.0, SLOPED_OWN, P.own_lgd, 0.035)
     once = sum(step_spread(SLOPED_FTP, 55.0, i * dt, (i + 1) * dt) * ene[i] * 0.5 * (q[i] + q[i + 1]) * dt * p0[i + 1] for i in range(steps))
     assert wf.fba > 0 and wf.dva > 0
-    assert wf.dva + wf.fba == pytest.approx(once, rel=2e-3), "the two together are the funding spread, credited once"
+    assert wf.dva + wf.fba == pytest.approx(once, rel=1e-5), "the two together are the funding spread, credited once"
     # the step's own spread is the forward of the term curve: above the spot spread where the curve rises
     assert step_spread(SLOPED_OWN, 42.0, 2.0, 3.0) == pytest.approx((44.0 * 3 - 41.0 * 2) / 1e4, rel=1e-12)
     assert step_spread(None, 55.0, 2.0, 3.0) == 55.0 / 1e4 and step_spread(SLOPED_FTP, 55.0, 0.0, 1.0) == pytest.approx(42.0 / 1e4)
@@ -173,3 +174,24 @@ def test_margin_is_funded_at_the_forward_spread_of_each_step():
     P = WaterfallParams(notional=1e7, maturity_y=steps * dt, dt=dt, theta=0.035, ftp_bp=55.0, im_amount=im)
     flat = run_waterfall(paths, 0.0, p0, P, CSA.on_chain())
     assert flat.mva == pytest.approx(-sum(im * 55.0 / 1e4 * dt * p0[i + 1] for i in range(steps)), rel=1e-12)
+
+
+def test_on_a_steep_own_curve_dva_and_the_benefit_still_credit_the_funding_spread_once():
+    """The model validator, 16 December 2026: with the benefit on the difference of the two quotes while DVA read the fitted
+    contract, the two stood 4.6 % above the funding spread where our own CDS rises 30 to 130 bp. The benefit is on what
+    funding costs above what DVA credits, so the sum is the funding spread wherever that is the larger."""
+    n, steps, dt = 2000, 120, 1.0 / 12
+    paths = np.full((n, steps), -1e6)
+    p0 = [math.exp(-0.035 * k * dt) for k in range(steps + 2)]
+    own = [{"t": float(t), "spread_bp": 20.0 + 11.0 * t} for t in (1, 2, 3, 5, 7, 10)]
+    P = WaterfallParams(notional=1e7, maturity_y=steps * dt, dt=dt, theta=0.035, cp_cds_bp=1e-9, own_cds_curve=own, ftp_bp=400.0)
+    wf = run_waterfall(paths, -1e6, p0, P, CSA.uncollateralised())
+    from pricing.credit import survival
+    q = [1.0] + survival([(i + 1) * dt for i in range(steps)], 0.0, own, P.own_lgd, 0.035)
+    once = sum(0.04 * 1e6 * 0.5 * (q[i] + q[i + 1]) * dt * p0[i + 1] for i in range(steps))
+    assert wf.dva + wf.fba == pytest.approx(once, rel=2e-5)
+
+
+def test_a_run_of_no_steps_charges_nothing():
+    wf = run_waterfall(np.zeros((5, 0)), 0.0, [1.0], WaterfallParams(notional=1e7, maturity_y=0.0, dt=DT, theta=0.035), CSA.uncollateralised())
+    assert wf.cva == 0.0 and wf.dva == 0.0

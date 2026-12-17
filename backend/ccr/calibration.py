@@ -165,6 +165,17 @@ def _correlation(order: list[str], shocks: dict[str, dict[date, float]]) -> np.n
     return c / np.outer(d, d)
 
 
+def mean_reversion(db: Session, user_id: str) -> float:
+    """The desk's Hull-White mean reversion: its latest calibration's, else the desk default."""
+    try:
+        row = db.execute(text("SELECT a FROM xva_calibration WHERE curve_id = 'USD_SWVOL_ATM' AND model = 'HW1F' AND user_id = :u "
+                              "ORDER BY valuation_date DESC, created_at DESC LIMIT 1"), {"u": user_id}).first()
+        return float(row.a) if row and row.a else RN_DEFAULT_A
+    except Exception:          # noqa: BLE001 — no calibration stored
+        db.rollback()
+        return RN_DEFAULT_A
+
+
 def risk_neutral(db: Session, user_id: str, currencies: list[str], pairs: list[str]) -> Calibration:
     factors: dict[str, Factor] = {}
     a, sigma, src = RN_DEFAULT_A, RN_DEFAULT_SIGMA, "desk defaults"

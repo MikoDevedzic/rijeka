@@ -32,7 +32,7 @@ import React, { Fragment, useEffect, useRef } from 'react'
 import LegEmbeddedOptions from './LegEmbeddedOptions'
 import { useFieldLabel } from '../../lib/a11y'
 import { getSessionMaybe } from '../../lib/session'
-import { ROLL_CHOICES, STUB_CHOICES, ACCRUAL_BDCS, scheduleTerms, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, EXPIRY_TENORS, EXPIRY_DATE, TENOR_Y, TENOR_CUSTOM, tenorYears, calendarParts, calendarChoices, CCY_CURVE, addDays, swaptionExpiry, swaptionUnderlying, swaptionVol, volSourceWords, capStrike, capVol } from './product-defaults'
+import { ROLL_CHOICES, STUB_CHOICES, ACCRUAL_BDCS, scheduleTerms, SWAPTION_DEFAULTS, CAPFLOOR_DEFAULTS, EXPIRY_TENORS, EXPIRY_DATE, TENOR_Y, TENOR_CUSTOM, tenorYears, calendarParts, calendarChoices, CCY_CURVE, addDays, swaptionExpiry, swaptionUnderlying, swaptionExerciseDates, swaptionVol, volSourceWords, capStrike, capVol } from './product-defaults'
 import DefaultedInput from './DefaultedInput'
 import { INDEX_CURVE } from './booking'
 
@@ -614,6 +614,7 @@ export function SwaptionTermsBody({ state, update, priced = null }) {
   const vol = swaptionVol(state)
   const locked = !!state.readOnly
   const { start: starts, end: ends } = swaptionUnderlying(state)
+  const exercises = swaptionExerciseDates(state)
   return (
     <>
       <Row cols={5}>
@@ -626,19 +627,18 @@ export function SwaptionTermsBody({ state, update, priced = null }) {
           </select>
         </Field>
         <Field label="EXPIRY DATE">
-          {/* a date typed here is the expiry, whatever tenor it is nearest; a Bermudan's tree takes whole tenors only */}
-          <input type="date" value={ex.date || ''} disabled={locked || bermudan} data-testid="swaption-expiry-date"
+          {/* a date typed here is the expiry, whatever tenor it is nearest */}
+          <input type="date" value={ex.date || ''} disabled={locked} data-testid="swaption-expiry-date"
                  min={state.valDate ? addDays(state.valDate, 1) : undefined}
-                 title={bermudan ? 'A Bermudan is priced on a tree that steps in twelfths of a year: choose a tenor' : undefined}
                  onChange={e => { if (e.target.value) update({ expiry: EXPIRY_DATE, expiryDate: e.target.value }) }} />
           {ex.rolledFrom && <div className="tbw-fx-limit" data-testid="swaption-expiry-rolled">rolled from {ex.rolledFrom} ({ex.rolledWhy})</div>}
           {ex.problem && <div className="tbw-fx-limit is-problem" data-testid="swaption-expiry-problem">not after the valuation date</div>}
         </Field>
         <Field label="NORMAL VOL (bp)">
           {/* the surface's vol for this expiry and tenor until one is typed; the words under it say which point and day.
-              A Bermudan's tree prices at the model's own σ and reads no vol: nothing to type */}
+              A Bermudan has a vol for each of its dates, read off the surface: nothing to type */}
           {bermudan
-            ? <><input className="tbw-mono" disabled value="" placeholder="model σ" data-testid="swaption-vol" /><div className="tbw-fx-limit">the tree prices at the model's σ</div></>
+            ? <><input className="tbw-mono" disabled value="" placeholder="surface" data-testid="swaption-vol" /><div className="tbw-fx-limit">the surface at each exercise date</div></>
             : <DefaultedInput testId="swaption-vol" value={state.volBp ?? ''} onChange={v => update({ volBp: v })}
                               fallback={vol.shown} format={x => String(+Number(x).toFixed(2))} tag={volSourceWords(state.volDefault)} />}
           {vol.problem && !bermudan && <div className="tbw-fx-limit is-problem" data-testid="swaption-vol-problem">not a vol: above zero, at most 5,000 bp</div>}
@@ -658,7 +658,13 @@ export function SwaptionTermsBody({ state, update, priced = null }) {
       {starts && ends && !ex.problem && (
         <div className="tbw-terms-note" data-testid="swaption-underlying">
           Exercise into the swap from <span className="tbw-mono">{starts}</span> to <span className="tbw-mono">{ends}</span>
-          {bermudan ? ' · Bermudan: a tenor only, exercisable yearly to the expiry' : ''}
+        </div>
+      )}
+      {bermudan && !ex.problem && exercises.length > 0 && (
+        <div className="tbw-terms-note" data-testid="swaption-exercise-dates">
+          {exercises.length > 1
+            ? <>Exercise on any one of <span className="tbw-mono">{exercises.length}</span> dates, each into what is then left of that swap: <span className="tbw-mono">{exercises.join(' · ')}</span></>
+            : <>One exercise date, <span className="tbw-mono">{exercises[0]}</span>: {locked ? 'booked with no other' : 'no later anniversary leaves a year of the swap'}</>}
         </div>
       )}
       {/* Legs inherited from SwapTermsBody — swaption has same underlying swap legs */}

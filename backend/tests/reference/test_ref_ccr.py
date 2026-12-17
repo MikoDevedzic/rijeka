@@ -17,8 +17,8 @@ must hold, each checked here on 40,000 paths against Monte Carlo standard errors
    Three things are compared: today's value against the payoff itself simulated on the paths and discounted
    (standard errors), the value at a later date discounted along the path against today's (a martingale), and
    today's value against the continuous-time Hull-White price of the same payoff, whose variance is integrated
-   here by quadrature and put through QuantLib's Black formula. The last differs by what the monthly grid leaves
-   out (the rate's variance inside a step), which is reported and bounded. QuantLib's zero-bond put, the caplet
+   here by quadrature and put through QuantLib's Black formula. The last is the same number since the
+   interest inside a step is drawn with the rate's move (17 December 2026); it stood 0.7 to 3.9 % under before. QuantLib's zero-bond put, the caplet
    on a rate fixed at the period's start, is a lower bound and is shown beside it. (Until 0.60.0 the engine valued
    that forward-looking caplet, at the market's vol before the fixing.)
 
@@ -41,6 +41,7 @@ from ccr.valuation import leg_schedule, value_swap
 from pricing.csa import CSA
 from pricing.xva_engine import WaterfallParams, run_waterfall
 from tests.reference.refmarket import VAL, Row, assert_rows, null_index, qd, replica_handle, rijeka_curve, set_eval
+from tests.cds_by_hand import hazard
 
 KEY = "RATES:USD_SOFR"
 A, SIGMA = 0.03, 0.0085
@@ -124,8 +125,8 @@ def swaption_rows(p=None) -> list[Row]:
                     v0 = float(value_swaption(item, p, 0, FX, None)[0])
                     rows.append(Row("CCR paths", case, "value today (Bachelier at the HW implied vol) vs QuantLib Jamshidian", v0, sw.NPV(),
                                     "bp of notional", 0.5, scale=1e4 / N,
-                                    cause="the paths read P(0,t) from the dated curve at one-day granularity (ccr/simulate.df_fn) and "
-                                          "measure dates in 365.25-day years; QuantLib uses the exact dates"))
+                                    cause="the paths read P(0,t) from the dated curve at one-day granularity (ccr/simulate.df_fn); "
+                                          "QuantLib uses the exact dates"))
                     rows.append(Row("CCR paths", case, "HW implied vol vs the market vol it replaces", item["hw_vol_bp"], item["vol"] * 1e4,
                                     "bp", 40.0, kind="convention", cause="the calibrated (a, σ) against the ATM quote; the gap that used to "
                                                                         "step expected exposure at expiry, now a reported fact"))
@@ -141,7 +142,7 @@ def caplet_rows(p=None) -> list[Row]:
     h = replica_handle(rijeka_curve())
     model = ql.HullWhite(h, A, SIGMA)
     B = lambda u, T: (1.0 - math.exp(-A * (T - u))) / A
-    yrs = lambda d: (d - VAL).days / 365.25
+    yrs = lambda d: (d - VAL).days / 365
     rows = []
     for m_fix, K, kind in ((12, 0.035, "CAP"), (12, 0.040, "CAP"), (36, 0.038, "CAP"), (24, 0.036, "FLOOR")):
         ps, pe = add_months(VAL, m_fix), add_months(VAL, m_fix + 3)
@@ -167,10 +168,7 @@ def caplet_rows(p=None) -> list[Row]:
         typ = ql.Option.Call if kind == "CAP" else ql.Option.Put
         cont = N * ql.blackFormula(typ, X, p0(t_s) / p0(t_e), math.sqrt(var), p0(t_e))
         rows.append(Row("CCR paths", case, "a caplet's value today vs the continuous Hull-White price (QuantLib Black, variance by quadrature)", v0, cont,
-                        "% of value", 6.0, scale=100.0 / cont, kind="convention",
-                        cause="the paths carry the rate's variance at their monthly dates only: inside a step the account grows at the rate "
-                              "seen at the step's start, so a quarterly period has a few percent less variance than the continuous model "
-                              "(3.8 % a year out), and the engine values the caplet at the paths' own variance so that it stays a martingale on them"))
+                        "% of value", 1e-6, scale=100.0 / cont))
         if kind == "CAP":
             t_fix, t_pay = (ps - VAL).days / 365.0, (pe - VAL).days / 365.0
             fwd_looking = N * (1 + K * tau) * model.discountBondOption(ql.Option.Put, 1 / (1 + K * tau), t_fix, t_pay)
@@ -244,7 +242,8 @@ def cva_rows(p=None, on_path: bool = True) -> list[Row]:
     lgd, cp_bp, own_bp = 0.6, 120.0, 60.0
     P = WaterfallParams(notional=N, maturity_y=float(years_), dt=1.0, theta=0.04, lgd=lgd, own_lgd=lgd, cp_cds_bp=cp_bp, own_cds_bp=own_bp)
     wf = run_waterfall(V, 0.0, p0, P, CSA.uncollateralised(), deflator=w)
-    q = lambda bp, k: math.exp(-(bp / 1e4 / lgd) * k)
+    haz = {bp: hazard(bp, lgd, p0[len(idx)], float(len(idx))) for bp in (cp_bp, own_bp)}        # the CDS, fitted
+    q = lambda bp, k: math.exp(-haz[bp] * k)
     cva = dva = 0.0
     for k in range(1, years_):
         when = date(VAL.year + k, VAL.month, VAL.day)
@@ -302,3 +301,10 @@ def test_the_waterfalls_unilateral_cva_and_dva_match_a_strip_of_quantlib_swaptio
     d_cva = old[0].extra["relative"] - rows[0].extra["relative"]
     d_dva = old[1].extra["relative"] - rows[1].extra["relative"]
     assert d_cva < -0.015 and d_dva > 0.015, (round(d_cva, 4), round(d_dva, 4))
+
+
+def test_a_swaptions_value_today_is_quantlibs_to_a_cent():
+    """On the ticket's year of 365 days. On 365.25, which the paths counted until 16 December 2026, it was 0.1 % low."""
+    today = [r for r in swaption_rows() if "value today" in r.metric]
+    assert len(today) == 3
+    assert all(abs(r.rijeka - r.quantlib) < 0.01 for r in today), [(r.case, r.rijeka - r.quantlib) for r in today]

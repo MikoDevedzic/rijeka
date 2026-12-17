@@ -50,6 +50,10 @@ PRODUCTS = [
      "default": "USD 10m · 1y into 5y payer · strike at the forward · ATM normal vol from the surface",
      "formula": "Bachelier: V = A·σ√T·[d·N(d) + n(d)], d = (F − K)/(σ√T); A = Σ τ_i·DF(T_i), F = (DF(T₀) − DF(T_n))/A",
      "replication": "xlsx"},
+    {"id": "bermudan", "name": "Bermudan swaption", "group": "Rates", "section": "7",
+     "default": "USD 10m · payer, 1y into 5y, exercisable at the expiry and on each anniversary while a year or more is left · strike at the forward · σ fitted to the surface at every exercise date",
+     "formula": "Hull–White in its linear Gaussian form: P̃(T) = P(0,T)·exp(−H(T)·x − ½H(T)²ζ), x ~ N(0, ζ); at each date and node max(exercise, wait), wait = the average of the next date's larger value; another measure and another quadrature than the engine's",
+     "replication": "xlsx"},
     {"id": "cap", "name": "Interest rate cap", "group": "Rates", "section": "6",
      "default": "USD 10m · 5y quarterly cap on SOFR · strike at the ATM forward · 85bp normal vol",
      "formula": "Cap = Σ caplets; caplet = N·τ·DF(end)·Bachelier_call(F, K, T_fix, σ)",
@@ -129,7 +133,7 @@ PRODUCTS = [
      "replication": "doc", "doc": "/docs/xva.md"},
     {"id": "cva", "name": "CVA", "group": "Valuation adjustments (XVA)", "section": None,
      "default": "Counterparty CDS 85bp flat or a term curve, LGD 40%, wrong-way multiplier 1",
-     "formula": "CVA = −LGD · Σ EE(t_i) · [Q(t_{i−1}) − Q(t_i)] · ½[Q_own(t_{i−1}) + Q_own(t_i)] · P(0,t_i) · WWR, Q(t) = exp(−s·t/LGD): the counterparty's default while we have not defaulted first",
+     "formula": "CVA = −LGD · Σ EE(t_i) · [Q(t_{i−1}) − Q(t_i)] · ½[Q_own(t_{i−1}) + Q_own(t_i)] · P(0,t_i) · WWR, Q(t) = exp(−h·t) with h the hazard at which the CDS is fair (pricing/credit.py): the counterparty's default while we have not defaulted first",
      "replication": "doc", "doc": "/docs/xva.md"},
     {"id": "dva", "name": "DVA", "group": "Valuation adjustments (XVA)", "section": None,
      "default": "Own CDS 42bp, own LGD 40%",
@@ -478,7 +482,7 @@ def _cap_like_workbook(mkt: Market, kind: str):
         f"(typed, so the replication does not depend on the cap surface).",
         "The periods are those of the leg the ticket books, and the value is the one the ticket shows and the booked trade carries: "
         "accruals between unadjusted dates, each paid two business days after its period ends (modified following, New York).",
-        formula + "T = time from the valuation date to the middle of the accrual period on ACT/365F (SOFR fixes in arrears over the period).",
+        formula + "T = time from the valuation date to the period's start plus a third of the period, on ACT/365F (SOFR compounds through the period, and its volatility is taken to fall in a straight line to the period's end).",
         "Side: the figures are the holder's. Set the yellow Side to −1 for the party that wrote the option: every figure of a written option is the holder's with its sign changed, "
         "which is how the ticket shows a SELL.",
         f"Rijeka NPV: {npv:,.2f} over {n} periods.",
@@ -496,7 +500,7 @@ def _cap_like_workbook(mkt: Market, kind: str):
     ws["G2"] = "PV on that side"; ws["H2"] = "=H1*E1"; ws["H2"].number_format = "#,##0.00"
     if collar:
         ws["G3"] = "Floor strike"; ws["H3"] = strikes["FLOOR"]; ws["H3"].fill = IN; ws["H3"].number_format = "0.000000%"
-    head = ["Start", "End", "Pays", "τ", "T to mid-period (y)", "DF(start)", "DF(end)", "DF(pays)", "Forward", "d"]
+    head = ["Start", "End", "Pays", "τ", "Option time (y)", "DF(start)", "DF(end)", "DF(pays)", "Forward", "d"]
     head += {"CAP": ["Caplet PV", "Rijeka PV"], "FLOOR": ["Floorlet PV", "Rijeka PV"],
              "COLLAR": ["Caplet PV", "Rijeka caplet", "d (floor)", "Floorlet PV", "Rijeka floorlet", "Net (cap less floor)"]}[kind]
     _hdr(ws, 5, head)
@@ -509,7 +513,7 @@ def _cap_like_workbook(mkt: Market, kind: str):
         for col, key in ((1, "start_date"), (2, "end_date"), (3, "payment_date")):
             ws.cell(row=r, column=col, value=_d(cp[key])).number_format = "yyyy-mm-dd"
         ws.cell(row=r, column=4, value=f"=YEARFRAC(A{r},B{r},2)")
-        ws.cell(row=r, column=5, value=f"=MAX((A{r}-ValDate)+(B{r}-A{r})/2,0)/365")
+        ws.cell(row=r, column=5, value=f"=IF(B{r}<=ValDate,0,(MAX(A{r}-ValDate,0)+(B{r}-MAX(A{r},ValDate))^3/(B{r}-A{r})^2/3)/365)")      # start plus a third of the period
         ws.cell(row=r, column=6, value=f"={DF(f'A{r}')}").number_format = "0.000000"
         ws.cell(row=r, column=7, value=f"={DF(f'B{r}')}").number_format = "0.000000"
         ws.cell(row=r, column=8, value=f"={DF(f'C{r}')}").number_format = "0.000000"
@@ -533,7 +537,7 @@ def _cap_like_workbook(mkt: Market, kind: str):
         terms.append(("FLOOR STRIKE", f"{name}!H3", "0.000000%", "typed"))
     W.ticket(wb, "TERMS", terms + [("NORMAL VOL", f"{name}!B3", "0.0", "bp, typed")])
     rows = [("τ", "YEARFRAC(start, end, ACT/360)", f"{name}!D{r0}", "the first period", "0.000000"),
-            ("T", "time to the middle of the accrual period, ACT/365F", f"{name}!E{r0}", "SOFR fixes in arrears over the period", "0.000000"),
+            ("T", "time to the period's start plus a third of the period, ACT/365F", f"{name}!E{r0}", "SOFR fixes in arrears over the period", "0.000000"),
             ("F", "(DF(start)/DF(end) − 1)/τ", f"{name}!I{r0}", "", "0.0000%"), ("d", "(F − K)/(σ√T)", f"{name}!J{r0}", "", "0.000000")]
     if kind == "FLOOR":
         rows += [("floorlet", "N·τ·DF(pays)·[(K − F)·N(−d) + σ√T·n(d)]", f"{name}!K{r0}", "Bachelier put, paid two business days after the period", "#,##0.00"), ("floor", "Σ floorlets", f"{name}!E1", "", "#,##0.00")]
@@ -1105,6 +1109,11 @@ def crypto_option_styles_workbook(mkt: Market):
     return _styles_workbook(mkt, CRYPTO_CASE)
 
 
+def bermudan_workbook(mkt):
+    from methodology.bermudan_workbook import bermudan_workbook as _b
+    return _b(mkt)
+
+
 def xva_rates_workbook(mkt):
     from methodology.xva_workbook import xva_rates_workbook as _b
     return _b(mkt)
@@ -1150,7 +1159,7 @@ def xva_crypto_workbook(mkt):
     return _b(mkt)
 
 
-BUILDERS = {"irs": irs_workbook, "ois": ois_workbook, "swaption": swaption_workbook, "cap": cap_workbook, "floor": floor_workbook, "collar": collar_workbook,
+BUILDERS = {"irs": irs_workbook, "ois": ois_workbook, "swaption": swaption_workbook, "bermudan": bermudan_workbook, "cap": cap_workbook, "floor": floor_workbook, "collar": collar_workbook,
             "xva_rates": xva_rates_workbook, "xva_cap": xva_cap_workbook, "xva_floor": xva_floor_workbook, "xva_collar": xva_collar_workbook,
             "xva_swaption": xva_swaption_workbook,
             "fx_forward": fx_forward_workbook, "fx_option": fx_option_workbook, "fx_option_styles": fx_option_styles_workbook,

@@ -128,6 +128,8 @@ def from_netting_set(ns: NettingSet, mkt, fx_to_usd: dict[str, float], asof: dat
                     E = max(years(asof, it["maturity"]), 0.0)
                     delta = 1.0 if str(it["terms"].get("direction", "BUY")).upper() == "BUY" else -1.0
                     rows.append(SaccrTrade(ac, pair, N, 0.0, E, E, delta, trade_ref=ref))
+                elif it.get("knocked") is True:
+                    notes.append(f"{ref}: touched, as the desk recorded: its payout is fixed, so it has no market risk left and no add-on")
                 else:
                     N = float(it["N"]) * float(spot) * kq
                     T_e = max(years(asof, it["expiry"]), 1.0 / 365.0)

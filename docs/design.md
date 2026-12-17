@@ -470,9 +470,9 @@ option, and the ladder then carries a BARRIER row marking the columns it is true
 amount for the fixing typed; where the fixing alone cannot say (a barrier, a touch), the amount if the level never
 trades and, under it and set as the first is, the amount if it does.
 
-A vol that is one number is shown as one number: a Bermudan swaption's is the Hull-White σ its tree is built on,
-named so in the list, shocked flat, with one sentence under the title where its chart would be (said once, not again in the list). It is not drawn as a curve of one
-point, and the swaption surface is not shown beside it as if it were being moved.
+A vol read at several points of a surface is shown as one number and shocked flat: a Bermudan swaption reads the
+swaption surface at each of its exercise dates (0.69.0), so the list shows the vol at the first, with one sentence under the title where its chart would be (said once, not again in the list). It is not drawn as a curve of one
+point, and no single point of the surface is offered to drag.
 
 Where the two tabs still differ, and why: the currency tab has a forward and a fixing to show, so its tiles are
 FORWARD, NPV, CHANGE and the fixing where the rates tab's are NPV, CHANGE, IR01 and the vol; its shock row is
@@ -480,7 +480,7 @@ FORWARD, NPV, CHANGE and the fixing where the rates tab's are NPV, CHANGE, IR01 
 (in the vol's colour, read from the token) with the 25-delta lines and its own legend; a rate is shown to four
 decimals on a rates curve (a quote) and three on a currency curve (a zero rate). Not yet in the shape: a currency
 option that is not European (its ladder is the engine's; none of its curves is shocked), a package's vol, which
-is shocked flat only, and a Bermudan swaption's vol, which is the model's and is not shocked. The result table's
+is shocked flat only, and a Bermudan swaption's, whose dates are shocked together. The result table's
 figure is one size on both (`RESULT_FIG`, `xva-shared.js`).
 
 ## Risk factors

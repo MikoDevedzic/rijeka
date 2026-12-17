@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { cvaLine, ndf, readNumber } from './worked-math'
 import { healthCells, whenSaid, JOINS, PIECES, STEPS, STORIES } from './architecture-data'
 
+// the hazards of a 150 bp CDS at LGD 60 %, discounting at 4 % and at nothing, as pricing/credit.py flat_hazard gives them
+const H4 = 0.025221284541415652, H0 = 0.025347307041096615
+
 describe('the worked tables', () => {
   it('reads a number as typed, and nothing else', () => {
     expect(readNumber('100,000.00')).toBe(100000)
@@ -28,17 +31,20 @@ describe('the worked tables', () => {
   })
   it('the first line of the waterfall with a flat exposure: LGD·Σ EE·ΔQ·D', () => {
     const r = cvaLine({ ee: 250000, s: 150, lgd: 60, yrs: 2, r: 4 })
-    expect(r.h).toBeCloseTo(0.025, 12)                                       // 150 bp over 60 %
-    expect(r.pd).toBeCloseTo(1 - Math.exp(-0.05), 12)
+    expect(r.h).toBeCloseTo(H4, 9)                                           // the engine's, a little over 150 bp / 60 %
+    expect(r.h / 0.025).toBeGreaterThan(1.005)
+    expect(r.pd).toBeCloseTo(1 - Math.exp(-2 * r.h), 12)
     // with no discounting the sum telescopes: LGD · EE · (1 − Q(T))
-    expect(cvaLine({ ee: 250000, s: 150, lgd: 60, yrs: 2, r: 0 }).cva).toBeCloseTo(0.6 * 250000 * (1 - Math.exp(-0.05)), 6)
-    expect(r.cva).toBeLessThan(0.6 * 250000 * (1 - Math.exp(-0.05)))
-    expect(r.cva).toBeGreaterThan(0.6 * 250000 * (1 - Math.exp(-0.05)) * Math.exp(-0.08))
+    const flat = cvaLine({ ee: 250000, s: 150, lgd: 60, yrs: 2, r: 0 })
+    expect(flat.h).toBeCloseTo(H0, 9)
+    expect(flat.cva).toBeCloseTo(0.6 * 250000 * (1 - Math.exp(-2 * H0)), 4)
+    expect(r.cva).toBeLessThan(0.6 * 250000 * r.pd)
+    expect(r.cva).toBeGreaterThan(0.6 * 250000 * r.pd * Math.exp(-0.08))
     for (const bad of [{ lgd: 101 }, { yrs: 31 }, { s: 0 }, { ee: null }, { yrs: 0.03 }]) expect(cvaLine({ ee: 250000, s: 150, lgd: 60, yrs: 2, r: 4, ...bad })).toBeNull()
     // the chance of default is over the months that were summed, not over the years as typed
     const odd = cvaLine({ ee: 250000, s: 150, lgd: 60, yrs: 2.3, r: 0 })
     expect(odd.months).toBe(28)
-    expect(odd.pd).toBeCloseTo(1 - Math.exp(-0.025 * 28 / 12), 12)
+    expect(odd.pd).toBeCloseTo(1 - Math.exp(-odd.h * 28 / 12), 12)
     expect(odd.cva).toBeCloseTo(0.6 * 250000 * odd.pd, 6)
   })
 })

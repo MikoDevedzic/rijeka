@@ -316,8 +316,8 @@ def _option_lag(inp: OptionXvaInput, vi: np.ndarray, v0: float, x: dict, steps: 
     k_set = _settle_step(t, inp.t_settle)
     spec = inp.spec
     scale = inp.base_notional if spec.style in ("EUROPEAN", "AMERICAN", "BARRIER", "DOUBLE_BARRIER") else 1.0
-    barrier_like = spec.style in ("BARRIER", "DOUBLE_BARRIER", "TOUCH")
-    touched = x["knocked"]                                                     # (paths, steps + 1): knocked_by, the same record the values read
+    barrier_like = spec.style in ("BARRIER", "DOUBLE_BARRIER", "TOUCH", "AMERICAN")      # a style whose paths carry a record
+    touched = x["knocked"]                                                     # (paths, steps + 1): knocked_by's (an American's: exercised), the same record the values read
     out = np.empty_like(m_lag)
     for i in range(steps):
         j = int(j_of[i])                                                       # t_lag in (t_{j−1}, t_j]; grid date t_j is column j − 1
@@ -363,14 +363,39 @@ def exact_lag(legs: list, parts: list, steps: int, dt: float, m: np.ndarray, sv:
     def lag(lag_y: float, rng: np.random.Generator, noise_out: Optional[np.ndarray] = None) -> np.ndarray:
         back = lag_y / dt
         if lag_y <= 0 or back - math.floor(back + 1e-12) < 1e-12:
-            return lagged_values(whole, v0, dt, lag_y, rng, noise_out=noise_out)
+            # the date itself, a whole number of steps back: what had been touched by it is the grid's own record
+            at_grid = np.arange(1, steps + 1) - int(round(back)) + 1
+            return lagged_values(whole, v0, dt, lag_y, rng, noise_out=noise_out) - sum(_paid_at_hit_since(leg, x, steps, at_grid) for leg, (_v, _v0, x) in zip(legs, parts) if _is_option(leg))
         m_lag, t_lag, j_of = _lagged_driver(m, sv, dt, lag_y, rng, noise_out, ck, levels)
         total = np.zeros_like(m)
         for leg, (vi, v0i, x) in zip(legs, parts):
-            total = total + (_option_lag(leg, vi, v0i, x, steps, dt, m_lag, t_lag, j_of) if _is_option(leg)
+            total = total + (_option_lag(leg, vi, v0i, x, steps, dt, m_lag, t_lag, j_of) - _paid_at_hit_since(leg, x, steps, j_of) if _is_option(leg)
                              else _forward_lag(leg, vi, v0i, steps, dt, m_lag, t_lag, j_of))
         return total
     return lag
+
+
+def _paid_at_hit_since(inp: OptionXvaInput, x: dict, steps: int, j_of: np.ndarray):
+    """What a one-touch that pays at the hit has paid over the margin period to each grid date: its payout on the paths
+    touched in it, nothing for any other option. The payout leaves the set when the level is touched, and a payment is
+    not a fall in value: the value a margin period back is read with it taken off, as a swap's is with a coupon paid
+    since (ccr.exposure.paid_by). Until 0.69.0 it was read as a fall, so the buyer's initial margin was the whole
+    option (878,000 on a payout of a million, where the value itself falls by far less) and a touched path stood
+    over-margined for the period.
+
+    An American that is exercised pays in the same way: the exercise value, on the date the holder takes it."""
+    spec = inp.spec
+    if spec.style == "AMERICAN":
+        amount = (1.0 if str(inp.direction).upper() == "BUY" else -1.0) * inp.base_notional * x["hit_amount"][:, None]
+        seen = x["knocked"]
+        now = seen[:, np.minimum(np.arange(steps), int(x["i_exp"])) + 1]
+        return np.where(now & ~seen[:, np.maximum(np.minimum(j_of - 2, int(x["i_exp"])) + 1, 0)], amount, 0.0)
+    if spec.style != "TOUCH" or spec.touch_type not in ("ONE_TOUCH", "DOUBLE_ONE_TOUCH") or not spec.pay_at_hit:
+        return 0.0                                  # a no-touch that is touched pays nothing: that is a fall in value
+    seen, i_exp = x["knocked"], int(x["i_exp"])
+    now = seen[:, np.minimum(np.arange(steps), i_exp) + 1]
+    then = seen[:, np.maximum(np.minimum(j_of - 2, i_exp) + 1, 0)]
+    return np.where(now & ~then, (1.0 if str(inp.direction).upper() == "BUY" else -1.0) * float(spec.payout), 0.0)
 
 
 def simulate_paths(inp: ForwardXvaInput, n_paths: int = 2000, seed: int = 42, noise_out: Optional[dict] = None) -> tuple[np.ndarray, list[float], float]:
@@ -433,8 +458,9 @@ class OptionXvaInput:
     """An FX or digital-asset option, any style. The spot is simulated lognormal at the option's vol; on each
     path the option is valued with the style's closed form (the credit engine's model, ccr/options.value_fx_option):
     before expiry the holder's value with the time left, barriers and touches carrying which paths have already
-    knocked (monitored at the grid points: discrete where the pricer is continuous), an American option as its
-    European (early exercise is not simulated: a lower bound); at and after expiry the payoff fixed at the expiry
+    knocked (monitored at the grid points: discrete where the pricer is continuous), an American with its right to
+    exercise, taken when the path reaches the holder's critical spot, on a grid date or between two: the exercise value is
+    then paid and the option is gone; at and after expiry the payoff fixed at the expiry
     grid point and discounted to settlement. Bought: exposure one-sided and positive; sold: negative."""
     pair: str
     base_notional: float
@@ -534,7 +560,8 @@ def interior_levels(times, steps: int, dt: float, m: np.ndarray, sv, sigma: floa
 def _payoff_at_expiry(spec, S_T: np.ndarray, knocked: np.ndarray) -> np.ndarray:
     from pricing.fx_exotic import ExoticSpec, _expired
     if spec.style in ("EUROPEAN", "AMERICAN", "DIGITAL"):
-        return np.array([_expired(spec, float(x), 1.0) for x in S_T])
+        v = np.array([_expired(spec, float(x), 1.0) for x in S_T])
+        return np.where(knocked, 0.0, v) if spec.style == "AMERICAN" else v       # exercised before its expiry, it has paid
     if spec.style in ("BARRIER", "DOUBLE_BARRIER"):
         van = np.array([_expired(ExoticSpec("EUROPEAN", spec.option_type, strike=spec.strike), float(x), 1.0) for x in S_T])
         alive_pays = str(spec.barrier_type or "").endswith("OUT")
@@ -591,7 +618,7 @@ def _option_values(inp: OptionXvaInput, steps: int, dt: float, m: np.ndarray, sv
     """An option's value from our side on a grid of `steps` × dt driven by M, and V0. On a grid longer than the
     option (a package, simulate_package_paths) it stays to the first grid date at or after its settlement, where it
     is its payoff, and is nothing after: an expiry or a settlement between two grid dates is read at the later one."""
-    from pricing.fx_exotic import value, value_on_paths, value_on_paths_vols
+    from pricing.fx_exotic import critical_on_paths, exercise_in_step, value, value_on_paths, value_on_paths_vols
     from pricing.fx_vol import path_vols
     n_paths = m.shape[0]
     sigma = float(inp.vol)
@@ -627,6 +654,7 @@ def _option_values(inp: OptionXvaInput, steps: int, dt: float, m: np.ndarray, sv
         seen = knocked_by(spec, inp.spot, s_watch, var_watch, i_exp, seed, getattr(inp, "watch_between", True))
     else:
         seen = np.zeros((n_paths, steps + 1), dtype=bool)
+    american, hit_amount = spec.style == "AMERICAN", np.zeros(n_paths)          # an American's record is filled date by date below
     for k in range(k_set + 1):                                                  # nothing after it has settled
         knocked = seen[:, min(k, i_exp) + 1]
         if t[k] < inp.t_expiry - AT_EXPIRY:
@@ -636,6 +664,22 @@ def _option_values(inp: OptionXvaInput, steps: int, dt: float, m: np.ndarray, sv
                 # the forward vol for the remaining life, the smile at each path's moneyness (sticky-delta): the forward to settlement against the strike
                 f_exp = s_t[:, k] * math.exp((r_k - rb_k) * tau)
                 sig_k = path_vols(inp.pillars, float(t[k]), inp.t_expiry, f_exp, spec.strike if spec.style != "TOUCH" else None)
+            else:
+                sig_k = sigma
+            if american:
+                # exercised by this date, or between the last one and it (exercise_in_step), from a generator of its own
+                crit = critical_on_paths(spec, s_t[:, k], r_k, rb_k, sig_k, tau)
+                if k == 0:
+                    s_b = np.full(n_paths, float(inp.spot))
+                    c_b = critical_on_paths(spec, s_b, *rates_to_settlement(r_q, r_b, inp.t_settle, inp.t_expiry), sigma, inp.t_expiry)
+                    u_ex = np.random.default_rng([int(seed), 0x616D6572])
+                done, paid = exercise_in_step(spec, s_b, c_b, s_t[:, k], crit, var[:, k] if var.ndim == 2 else var[k], u_ex.random(n_paths))
+                now = ~knocked & done
+                hit_amount[now] = paid[now]
+                s_b, c_b = s_t[:, k], crit
+                seen[now, k + 1:] = True
+                knocked = seen[:, k + 1]
+            if inp.pillars:
                 V[:, k] = sign * scale * value_on_paths_vols(spec, s_t[:, k], r_k, rb_k, sig_k, tau, knocked, 1.0)
             else:
                 V[:, k] = sign * scale * value_on_paths(spec, s_t[:, k], r_k, rb_k, sigma, tau, knocked, 1.0)
@@ -644,7 +688,7 @@ def _option_values(inp: OptionXvaInput, steps: int, dt: float, m: np.ndarray, sv
     r_0, rb_0 = rates_to_settlement(r_q, r_b, inp.t_settle, max(inp.t_expiry, 1e-9))
     v0 = sign * scale * float(value(spec, inp.spot, r_0, rb_0, sigma, inp.t_expiry, 1.0))       # the ticket's price: forward and discounting to settlement
     return V, v0, {"f_t": f_t, "s_t": s_t, "df_t_T": df_t_T, "p0": p0, "r_b": r_b, "i_exp": i_exp, "knocked": seen,
-                   "f_exp": f_e, "om_exp": om_e, "xi_exp": xi_e}
+                   "f_exp": f_e, "om_exp": om_e, "xi_exp": xi_e, "hit_amount": hit_amount}
 
 
 def simulate_option_paths(inp: OptionXvaInput, n_paths: int = 2000, seed: int = 42, noise_out: Optional[dict] = None) -> tuple[np.ndarray, list[float], float]:
@@ -692,7 +736,7 @@ def option_xva(inp: OptionXvaInput, csa: CSA, *, n_paths: int = 2000, cp_cds_bp:
                      f"(the credit engine's model); payoff fixed at expiry, discounted to settlement"
                      + ("; barriers monitored at the grid points" if spec.style in ("BARRIER", "DOUBLE_BARRIER", "TOUCH") else "")
                      + ("; the spot on the clock of the asset's vol regimes, the option still marked at the surface's vol" if _regimes(inp) else "")
-                     + ("; American valued as European on the paths (a lower bound)" if spec.style == "AMERICAN" else ""),
+                     + ("; an American is exercised when the path reaches its holder's critical spot" if spec.style == "AMERICAN" else ""),
             "vol_regimes": regimes_meta(inp, inp.vol * 100.0), "fees": fee_meta,
             "_paths": paths, "wwr": wwr_meta(wf, cp_hazard_if_halves, own_hazard_if_halves)}
     return wf, meta
@@ -766,7 +810,7 @@ def simulate_package_paths(legs: list, n_paths: int = 2000, seed: int = 42, nois
         # what the lag needs of this leg: its value on its settlement's grid date (one column, not the matrix) and, for
         # an option, its spots on the grid (a matrix per option leg, held until the run's noise_out is dropped)
         parts.append((Vi if keep_leg_paths else _ColumnOnly(Vi[:, k_last].copy(), k_last), v0i,
-                      {k: xi[k] for k in ("r_b", "s_t", "i_exp", "knocked", "f_exp") if k in xi}))
+                      {k: xi[k] for k in ("r_b", "s_t", "i_exp", "knocked", "f_exp", "hit_amount") if k in xi}))
         V = V + Vi
         v0 += v0i
         k_set = _settle_step(t, _horizon(leg))
@@ -900,7 +944,7 @@ def package_xva(legs: list, csa: CSA, *, n_paths: int = 2000, cp_cds_bp: float =
                      "so the legs net path by path; each leg valued as on its own (a forward's mark, an option's style in closed form); "
                      "a leg stays to the first grid date at or after its settlement and is nothing after"
                      + ("; barriers monitored at the grid points" if any(s in ("BARRIER", "DOUBLE_BARRIER", "TOUCH") for s in styles) else "")
-                     + ("; American valued as European on the paths (a lower bound)" if "AMERICAN" in styles else "")
+                     + ("; an American is exercised when the path reaches its holder's critical spot" if "AMERICAN" in styles else "")
                      + ("; the driver on the clock of the asset's vol regimes" if noise_out.get("clock") is not None else ""),
             "vol_regimes": regimes_meta(longest, sigma * 100.0) if noise_out.get("clock") is not None else None, "fees": fee_meta}
     return wf, meta

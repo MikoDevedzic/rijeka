@@ -12,6 +12,7 @@ from pricing import fx_xva
 from pricing.csa import CSA
 from pricing.fx_exotic import ExoticSpec
 from pricing.xva_engine import hazard_beta, path_survival
+from tests.cds_by_hand import hazard
 
 pytestmark = pytest.mark.usefixtures("monthly_steps")     # monthly steps, as these figures were worked (tests/conftest.py)
 
@@ -80,7 +81,7 @@ def _quadrature_cva(sign, n, F, K, r, sigma, T, steps, spread_bp, lgd, beta, ord
     df_T = math.exp(-r * T)
     e1 = np.maximum(sign * n * (F * np.exp(x1) - K) * df_T / math.exp(-r * dt), 0.0)
     e2 = np.maximum(sign * n * (F * np.exp(x2) - K) * df_T / math.exp(-r * 2 * dt), 0.0)
-    Q = [math.exp(-(spread_bp / 1e4 / lgd) * (k + 1) * dt) for k in range(2)]
+    Q = [math.exp(-hazard(spread_bp, lgd, rate=r) * (k + 1) * dt) for k in range(2)]
 
     def solve(prev, wt, target):
         lo, hi = 0.0, 1e4

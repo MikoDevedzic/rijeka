@@ -128,7 +128,7 @@ describe('IR_SWAPTION', () => {
     expect(buildBookingBody({ ...untouched, volBp: '80' }, 'PAY', { ...extras, priced: { vol_bp: 93.1 } }).terms.vol_bp).toBe(80)
     expect(() => buildBookingBody({ ...untouched, volBp: '0' }, 'PAY', extras)).toThrow(/is not a normal vol in basis points/)
   })
-  it('a Bermudan books the σ its tree priced at, whatever stands in the vol field', () => {
+  it('a Bermudan books the vol its price read, whatever stands in the vol field', () => {
     const berm = { ...swaptionState, structure: 'BERMUDAN', expiry: '3Y', volBp: '80' }
     expect(buildBookingBody(berm, 'PAY', { ...extras, priced: { vol_bp: 71.4 } }).terms.vol_bp).toBe(71.4)
     expect(buildBookingBody({ ...berm, volBp: 'abc' }, 'PAY', { ...extras, priced: { vol_bp: 71.4 } }).terms.vol_bp).toBe(71.4)
@@ -181,9 +181,12 @@ describe('IR_SWAPTION', () => {
   })
 
   it('passes a BERMUDAN structure through as structure and exercise_type', () => {
-    const body = buildBookingBody({ ...swaptionState, structure: 'BERMUDAN', expiry: '3Y', exerciseScheduleY: [2, 1, 3] }, 'RECEIVE', extras)
+    const body = buildBookingBody({ ...swaptionState, structure: 'BERMUDAN', expiry: '3Y' }, 'RECEIVE', extras)
     expect(body.structure).toBe('BERMUDAN')
-    expect(body.terms).toMatchObject({ exercise_type: 'BERMUDAN', exercise_schedule_y: [1, 2, 3], is_payer: false, expiry_tenor: '3Y' })
+    expect(body.terms).toMatchObject({ exercise_type: 'BERMUDAN', is_payer: false, expiry_tenor: '3Y' })
+    const y = body.terms.exercise_schedule_y                     // the expiry, then yearly into what is left of five years
+    expect(y).toHaveLength(5)
+    expect(y[0]).toBeCloseTo(3, 1); expect(y[4]).toBeCloseTo(7, 1)
     expect(body.legs[0].effective_date).toBe('2029-11-04')      // + round(3 * 365.25) = 1096 days, one leap day crossed
   })
 

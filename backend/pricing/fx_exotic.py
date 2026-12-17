@@ -253,6 +253,108 @@ def american_tree(S: float, K: float, r: float, b: float, sigma: float, T: float
     return float(V[0])
 
 
+PATH_TREE_STEPS = 200            # american_on_paths: the lattice that values an American at every spot of a date at once
+
+
+def american_on_paths(K: float, r: float, rb: float, sigma: float, T: float, call: bool, S: np.ndarray,
+                      steps: int = PATH_TREE_STEPS) -> tuple[np.ndarray, float]:
+    """(the holder's value per unit of base at every spot of an array, the critical spot) with T left: the holder exercises
+    a call at or above it and a put at or below it; inf and 0 where waiting always pays.
+
+    One binomial lattice in ln S, centred on the strike and wide enough for its edges not to matter, is rolled back
+    once; its last slice is the value at every spot. What is read off it is the early-exercise premium, the American
+    less the European on the same lattice, which is smooth where each of them oscillates: it is put on the closed-form
+    European. The holder exercises beyond the critical spot, where the value leaves the exercise value: the two meet
+    with one slope (smooth pasting), so their difference goes as the square of the distance to it, and the critical spot
+    is found by running the square root of the difference to nothing from the two nodes next to it."""
+    S = np.asarray(S, dtype=float)
+    sign = 1.0 if call else -1.0
+    b = r - rb
+    ex = np.maximum(sign * (S - K), 0.0)
+    if T <= 0:
+        return ex, K
+    from scipy.stats import norm
+    sT = sigma * math.sqrt(T)
+    d1 = (np.log(S / K) + (b + 0.5 * sigma * sigma) * T) / sT
+    eur = sign * (S * math.exp((b - r) * T) * norm.cdf(sign * d1) - K * math.exp(-r * T) * norm.cdf(sign * (d1 - sT)))
+    dt = T / steps
+    h = sigma * math.sqrt(dt)
+    p = min(max((math.exp(b * dt) - math.exp(-h)) / (math.exp(h) - math.exp(-h)), 0.0), 1.0)
+    disc = math.exp(-r * dt)
+    w = int(7.0 * math.sqrt(steps) + abs(b) * T / h) + 4
+    x = np.arange(-w, w + 1) * h
+    nodes = K * np.exp(x)
+    pay = np.maximum(sign * (nodes - K), 0.0)
+    A, E = pay.copy(), pay.copy()
+    for k in range(1, steps + 1):
+        tau = k * dt
+        edge = np.maximum(sign * (nodes[[0, -1]] * math.exp((b - r) * tau) - K * math.exp(-r * tau)), 0.0)
+        A[1:-1] = disc * (p * A[2:] + (1.0 - p) * A[:-2])
+        E[1:-1] = disc * (p * E[2:] + (1.0 - p) * E[:-2])
+        E[[0, -1]] = edge
+        A[[0, -1]] = np.maximum(edge, pay[[0, -1]])
+        np.maximum(A, pay, out=A)
+    held = A - pay                                             # nothing where the holder exercises
+    inner = np.arange(1, len(x) - 1)
+    gone = inner[(pay[inner] > 0.0) & (held[inner] <= 1e-12 * K)]
+    star = math.inf if call else 0.0
+    if len(gone):                                              # the exercise region runs from the boundary to the deep end
+        j = int(gone.min() if call else gone.max())
+        a, c = (j - 1, j - 2) if call else (j + 1, j + 2)      # the two nodes next to it, still held
+        ya, yc = math.sqrt(max(held[a], 0.0)), math.sqrt(max(held[c], 0.0))
+        y = x[a] - ya * (x[a] - x[c]) / (ya - yc) if yc > ya > 0.0 else x[j]
+        star = K * math.exp(min(max(y, x[a]), x[j]) if call else max(min(y, x[a]), x[j]))
+    from scipy.interpolate import CubicSpline
+    prem = np.maximum(CubicSpline(x, A - E)(np.clip(np.log(S / K), x[0], x[-1])), 0.0)
+    v = np.maximum(eur + prem, ex)
+    v = np.where((np.log(S / K) < x[0]) | (np.log(S / K) > x[-1]), np.maximum(eur, ex), v)
+    if S.size and np.ptp(S) == 0.0:                            # every path at one spot, as today: the ticket's own tree
+        v = np.full(S.shape, american_tree(float(S.flat[0]), K, r, b, sigma, T, call))
+    return np.where(S >= star if call else S <= star, ex, v), star
+
+
+def critical_on_paths(spec: ExoticSpec, S: np.ndarray, r: float, rb: float, sigmas, T: float, buckets: int = 8) -> np.ndarray:
+    """The spot each path's holder would exercise an American at now (at or above it a call, at or below it a put; inf and
+    0 where waiting always pays): the same lattice, and the same grouping of paths by their vol, as their value
+    (value_on_paths_vols)."""
+    S = np.asarray(S, dtype=float)
+    sig = np.broadcast_to(np.asarray(sigmas, dtype=float), S.shape)
+    call = spec.option_type == "CALL"
+    if np.ptp(sig) < 1e-6:
+        return np.full(S.shape, american_on_paths(spec.strike, r, rb, float(sig.mean()), T, call, S)[1])
+    idx = np.searchsorted(np.quantile(sig, np.linspace(0, 1, buckets + 1)[1:-1]), sig, side="right")
+    out = np.empty(S.shape)
+    for b in np.unique(idx):
+        m = idx == b
+        out[m] = american_on_paths(spec.strike, r, rb, float(sig[m].mean()), T, call, S[m])[1]
+    return out
+
+
+def exercise_in_step(spec: ExoticSpec, before: np.ndarray, level_before: np.ndarray, now: np.ndarray, level_now: np.ndarray,
+                     var, u: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(which paths are exercised in a step, the exercise value they are paid per unit of base).
+
+    The holder watches every day; a grid looks on its dates. Where the path is beyond the critical spot at the step's end
+    it has been exercised. Where it is short of it at both ends it may have reached it between: the log of the critical
+    spot is taken as a straight line across the step, and a Brownian path short of a line by g0 and g1 at the ends has met
+    it with probability exp(-2·g0·g1 / v), v the step's variance (the Brownian bridge's crossing probability, as a
+    barrier's: pricing.fx_xva.knocked_by). `u` is one uniform a path. A path exercised inside the step is paid at the
+    critical spot, its mean over the step: that is where it met it."""
+    sign = 1.0 if spec.option_type == "CALL" else -1.0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        g0 = sign * (np.log(level_before) - np.log(before))                # how far short of exercise, in logs
+        g1 = sign * (np.log(level_now) - np.log(now))
+        p = np.where((g0 > 0) & (g1 > 0), np.exp(-2.0 * g0 * g1 / np.maximum(var, 1e-18)), np.where(g0 <= 0, 0.0, 1.0))
+        p = np.where(np.isfinite(g0) & np.isfinite(g1), p, 0.0)
+        met = np.sqrt(level_before * level_now)
+        at = np.where(np.isfinite(met) & (met > 0), met, now)
+        # started beyond it (today, before any date has passed): exercised at the first date, if still worth it there
+        beyond = g1 <= 0
+        at = np.where(beyond & (g0 <= 0), now, at)
+    done = beyond | (u < p)
+    return done, np.where(done, np.maximum(sign * (at - spec.strike), 0.0), 0.0)
+
+
 # ── the styles, per unit of base notional (payouts: absolute amounts) ───────
 def value(spec: ExoticSpec, S: float, r: float, rb: float, sigma: float, T: float, df_settle_extra: float = 1.0) -> float:
     """PV in the quote currency, from the holder's side: per unit of base notional for vanilla-type payoffs
@@ -497,8 +599,9 @@ def knocked_so_far(spec: ExoticSpec, S_hist: np.ndarray) -> np.ndarray:
 def value_on_paths(spec: ExoticSpec, S: np.ndarray, r: float, rb: float, sigma: float, T: float, knocked: np.ndarray,
                    df_settle_extra: float = 1.0) -> np.ndarray:
     """Holder's value per path with T years left, given which paths have already knocked. Vanilla-type styles
-    per unit base; payouts absolute. AMERICAN is valued as its European (the early-exercise premium is not
-    simulated: a stated lower bound). Same model as value(); vectorised on an absolute log grid."""
+    per unit base; payouts absolute. An AMERICAN is valued with its right to exercise (american_on_paths); `knocked` is
+    then the paths on which it has been exercised, and nothing is left there. (Until 17 December 2026 it was valued as
+    its European, a lower bound.) Same model as value(); vectorised on an absolute log grid."""
     S = np.asarray(S, dtype=float)
     b = r - rb
     dfT = math.exp(-r * T)
@@ -508,7 +611,9 @@ def value_on_paths(spec: ExoticSpec, S: np.ndarray, r: float, rb: float, sigma: 
     if T <= 0:
         return np.array([_expired(spec, float(s), df_settle_extra) for s in S])
     sT = sigma * math.sqrt(T)
-    if spec.style in ("EUROPEAN", "AMERICAN"):
+    if spec.style == "AMERICAN":
+        return np.where(knocked, 0.0, american_on_paths(K, r, rb, sigma, T, call, S)[0] * df_settle_extra)
+    if spec.style == "EUROPEAN":
         F = S * math.exp(b * T)
         d1 = (np.log(F / K) + 0.5 * sT * sT) / sT; d2 = d1 - sT
         from scipy.stats import norm

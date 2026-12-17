@@ -85,6 +85,18 @@ class SwaptionResult:
     _debug:             Optional[dict]  = None
 
 
+def swap_pay_dates(start: date, end: date, pay_freq_y: float = 1.0) -> list:
+    """Coupon dates of the swap delivered, counted back from its end (end − k periods), so a month-end or 29 February
+    anchor does not drift. pay_freq_y is the period's length in years (1.0 annual, 0.5 semi-annual, 0.25 quarterly)."""
+    from dateutil.relativedelta import relativedelta
+    step = max(1, int(round(12 * pay_freq_y)))
+    out, k = [], 0
+    while end - relativedelta(months=step * k) > start:
+        out.append(end - relativedelta(months=step * k))
+        k += 1
+    return out[::-1]
+
+
 # ── Core: annuity + forward swap rate ────────────────────────────────────────
 
 def _annuity_and_forward(
@@ -108,8 +120,6 @@ def _annuity_and_forward(
     annuity_factor = Σ δᵢ × P(0, Tᵢ)     (dimensionless, no notional)
     forward_rate   = (P(0,T_start) - P(0,T_end)) / annuity_factor
     """
-    from dateutil.relativedelta import relativedelta as _rdelta
-
     vd = valuation_date or date.today()
 
     # ── Determine start / end dates ──────────────────────────────────────────
@@ -122,22 +132,8 @@ def _annuity_and_forward(
         start_date = vd + timedelta(days=int(expiry_y * 365.25))
         end_date   = vd + timedelta(days=int((expiry_y + tenor_y) * 365.25))
 
-    # ── Build annual payment schedule backward from end_date ─────────────────
-    # The market's schedule: coupons at start + 1Y, start + 2Y, ..., end
-    # Counted from end_date (end − k periods), so a month-end or 29 February anchor does not drift.
-    # pay_freq_y is the period length in years (1.0 annual, 0.5 semi-annual, 0.25 quarterly).
-    step_months = max(1, int(round(12 * pay_freq_y)))
-    pay_dates = []
-    k = 0
-    cursor = end_date
-    while cursor > start_date:
-        pay_dates.append(cursor)
-        k += 1
-        cursor = end_date - _rdelta(months=step_months * k)
-    pay_dates.reverse()
-
-    # Ensure we don't have extra dates before start
-    pay_dates = [d for d in pay_dates if d > start_date]
+    # ── The market's schedule, built backward from end_date ──────────────────
+    pay_dates = swap_pay_dates(start_date, end_date, pay_freq_y)
 
     if not pay_dates:
         raise ValueError(

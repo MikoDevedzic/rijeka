@@ -1,7 +1,175 @@
 # Changelog
 
 By date, newest first. The API reports its version and commit on `GET /api/ops/health`; the
-methodology document carries its own version (v1.52). Commits on `main` are the detail.
+methodology document carries its own version (v1.56). Commits on `main` are the detail.
+
+## Not yet released
+
+**What checks each figure, on a page anyone can open: `/evidence`.**
+
+- **The page.** Nine products by eight measures, and every one of the 72 figures has been checked by something: 35
+  against an independent calculation, 35 in a workbook anyone can open, 2 by hand. Press a figure and it says in two
+  plain sentences what was checked and what was not; the tests behind it are one press further. Eight cards each state
+  one claim, the level of its evidence (two are machine-checked proofs in Lean), the run of its check with every
+  measurement, where each tolerance comes from, and what the card does not show.
+- **Open to everyone.** No account, and no API for its content: the page reads one file built from the code and
+  committed with it. It is linked from the methodology. On a phone nothing is pushed sideways.
+- **What the work found** is at the top of the page, seven faults in the engine with their figures as they were and as
+  they are: the Bermudan, the cap's option time, the one-touch's margin, the American, the interest inside a month and the two
+  readings a comparison with ORE showed up (all below).
+- Journeys: `e2e/evidence.spec.js`, signed in and as a visitor with no account at a phone's width.
+
+**Six approximations taken out, 17 December: every XVA of a rates trade, an American option or an expired swaption changes.**
+
+No ticket's price moves but a swaption's, European or Bermudan, where its volatility lies between two points of the surface. Methodology v1.56.
+
+- **The interest inside a month.** The exposure paths move the rate once a month, and a month earned the rate it began
+  with. What it earns is now drawn together with the rate's move (`ccr/simulate.py`). A cap on the paths is worth its continuous
+  Hull-White price to the last digit, where it stood 0.7 to 3.9% under. On two-year trades uncollateralised CVA rises 2.3% for a
+  swap, 2.0% for a cap, 1.5% for a floor, 0.2% for a swaption; on the pinned five-year swap 0.4%.
+- **A swap's margin is taken back by the rate**, as the options' is: within 2% of a simulation in continuous time from
+  the half year to the last quarter, where it was a tenth high. The options' no longer reads low near its end.
+- **An American option is exercised on the paths.** It ran as its European, and this file said that read low. Its value
+  did; its exposure read high, because an exercised option owes nothing more. CVA falls by a third to a half on the
+  cases measured.
+- **An expired swaption is the swap delivered, or nothing.** The desk records whether it was exercised, from the trade's CONFIRM
+  tab; with nothing recorded it is presumed from that day's market, and says so. A sold one had the holder's sign, and one
+  nobody would exercise was still a swap (`settlement/exercise.py`, `POST /api/trade-events/exercise/{id}`).
+- **The desk's word is kept.** Every statement about an exercise or a touched barrier, its correction and its removal stay in a log on the trade,
+  and a booking or an edit of the terms can no longer write such a record or wipe one (`settlement/desk_record.py`).
+- **A swaption's volatility is read between the surface's points**, where the nearest point was taken whole. A booked option's
+  value no longer jumps on the day it comes nearer to the next one.
+- **A settlement is not a loss in a netting set under margin.** In the month a margined currency forward settled, its exposure read
+  82,000 where 32,000 is right; a sold call's 100,000 where 24,000 is. The engine now also reads the desk's record that a
+  barrier was touched.
+- **A trade's stand-alone capital no longer depends on what else the counterparty holds.** It took the way the whole set goes back over a margin
+  period, so a swap's margin changed when a currency trade was booked beside it.
+- **The calibration's year is 365 days**, as everything else's.
+- **The workbooks rebuild it.** The five rates XVA books draw each month's interest, and the swap's has the options' Lag sheet. Every
+  check passes outside Excel; they have not been opened in Excel since.
+- **ORE, on every commit.** Exposure, CVA and DVA of eleven trades against what ORE 1.8.17 printed for them
+  (`tests/reference/test_ref_ore.py`), where the comparison had been run by hand. On the evidence page 42 of 72 figures now have an
+  outside comparison, where 35 had.
+- **Not done.** The credit page watches a barrier on its monthly dates alone, where the ticket watches between them. A set that holds both
+  rates and currency trades still takes the value a margin period back with one spread for every path.
+
+**Two readings corrected after a comparison with ORE 1.8.17: every CVA, DVA and FBA changes.** No ticket's price
+or sensitivity does, nor the P&L of a trade before XVA.
+
+- **Default probabilities are fitted to the CDS contract** (`pricing/credit.py`). The engine read a spread as a yearly
+  chance of default by dividing it by the loss given default. That leaves out that the premium accrues on a 360-day
+  year and, on a curve, that each tenor's quote is an average over its life. CVA and DVA are 0.5 to 1.4 % larger on one
+  spread for every tenor (50 to 600 bp, rates 0 to 4 %); on the spreads a new ticket opens with, CVA is 1.9 % larger at five years and 3.3 % at ten.
+  The fit is QuantLib's to 0.02 % of the default probability on flat spreads and 0.2 % on curves.
+- **The funding benefit is charged on what funding costs above what DVA credits**, so the two together are still the
+  funding spread credited once, now on any curve. With 42 bp of own CDS and 55 bp of funding the basis is 12.6 bp where
+  it was 13, and FBA is 3 % smaller.
+- **On the day this ships** the XVA in the P&L moves once by the change of the level (about 1 % of it): the day's run is
+  set against one stored before. It is the model and not the market.
+- **The exposure paths' year is 365 days**, the ticket's, where it was 365.25. An option on the paths had 0.07 % less
+  time than on its ticket, and a swaption was worth 0.1 % less there. Its value on the paths is now QuantLib's, on the
+  same curve and model, to the last digit printed. Exposure, capital and the margin estimate move by a few hundredths
+  of a per cent.
+- **The workbooks carry both**: each party's default rate is a cell on the Waterfall sheet with its formula.
+- The worked CVA in the methodology reader and the explanations on the XVA tab say the same. Methodology v1.55.
+
+**A Bermudan swaption is a Bermudan: every Bermudan's price, risk and XVA change.**
+
+- **What was wrong.** The ticket's exercise dates ran up to the expiry, and each delivered the same forward swap. A
+  right to one fixed swap is never worth using early, so the price was the European's. Once booked it was valued as
+  a European, and its XVA ran the European and said so.
+- **What it is now.** The exercise dates are the expiry and each anniversary of the swap's start that leaves a year
+  or more of it, each into what is then left. The ticket lists them, sends them and books them, and the paper
+  confirmation prints them. One module values the option on the ticket, in the P&L, on the ladder, in VaR and on the
+  exposure paths (`pricing/bermudan.py`).
+- **The model's vol is fitted to the surface** at those dates, so the surface moves the price and the vega is the
+  surface's. A stored calibration is no longer needed to price one. IR01 and theta are on the ticket for the first time. A
+  Bermudan takes the same typed dates a European does.
+- **On the paths** the holder decides at each date, on each path. An uncollateralised run carries the exposure of the
+  swap after an early exercise.
+- **What moves.** Everything on a Bermudan: one year into five years at the money, on the workbook's market, 238,808
+  on 10,000,000 where the European under the same model is 154,992. A trade booked as a Bermudan before this holds its
+  old list of dates, all before the swap starts: it is worth its European and is valued so.
+- **Its margin is its own.** The engine took the value ten days back with one spread for every path, which suits a swap
+  and not an option. It now values the option in the state rates were in then: the initial margin is within 2% of the
+  lattice's at every year, where it stood 9 to 15% under. The other rates options follow, below.
+- **Evidence.** Sixty comparisons with QuantLib's finite differences (price, its European, vega, IR01, theta); a
+  lattice written apart from the engine for the exposure, the exercises, every charge, capital and margin; a workbook
+  that gets the price by another method (238,812). A stated limit: one volatility for all dates.
+
+**The initial margin of a European swaption, a cap, a floor and a collar no longer reads low.**
+
+- They had the Bermudan's fault: the value ten days back was drawn with one spread for every path, where an option moves
+  far more on some paths than on others. The option is now valued in the state rates were in then. Every margined
+  figure of theirs moves, on the ticket, the credit page and the capital report; a run without collateral does not.
+- **Measured.** A European swaption is within 3% of the lattice, posted and called (it stood 12 to 14% under). A cap, a floor and a collar are
+  within 3.5% of a simulation written apart from the engine, from the first month to the fourth year of five; from the half
+  year on they stood 3 to 25% under, the most for a cap out of the money. A plain swap followed, above.
+- **Their workbooks rebuild it.** `xva_swaption`, `xva_cap`, `xva_floor` and `xva_collar` have a new sheet, Lag: the rate a
+  margin period before each date, the option valued there, and what had been paid by then, in cells. Every check passes
+  under each margin preset, with typed terms, on five valuation dates or six. They have not been opened in Excel itself.
+- **Limits.** A set that also holds a currency or a digital-asset trade is still taken the old way.
+
+**A one-touch that pays at the hit: the payout is a payment, not a loss.**
+
+- The initial margin the engine estimates for its buyer read the payout leaving as a fall in value: 878,000 on a
+  payout of 1,000,000, now 347,000, against 349,000 by a separate daily simulation on QuantLib's prices. A margined
+  run's exposure in the same step, and so its CVA, DVA and funding, move with it. Found by checking the margin of the
+  option styles for the evidence page.
+
+**The other option styles' risk, funding, margin and collateral charges are checked.**
+
+- The change for a 1% move of spot, gamma, vega, both rate sensitivities and theta of nine American, digital, barrier, double barrier and touch options against
+  QuantLib bumped the same way; funding and the carry of collateral against an integral of QuantLib's prices; the
+  initial margin against a daily simulation written apart from the engine. Nothing but the one-touch above moved.
+
+**A cap, a floor and a collar are worth less: a caplet's option time is the period's start plus a third of the
+period, where it was the middle.**
+
+- **What changed.** A caplet on a rate that compounds through its period was valued with option time to the middle
+  of the period, and the code and the methodology called that the market's convention. The treatment published for
+  such a rate lets its volatility fall in a straight line through the period (Lyashenko and Mercurio 2019, section
+  6.3, which QuantLib follows), which is the start plus a third of the period. The engine now uses it, in the one
+  function every caplet is timed by (`pricing/cap_floor.py`, `option_time`); a period under way takes what is left
+  of the same integral.
+- **What moves.** The value and the vega of every cap, floor and collar, on a ticket and booked, and the one
+  volatility the XVA tab shows beside the model's. On the reference cases at one volatility: a two-year cap 53,459
+  to 51,831 (-3.05%), a five-year cap 125,983 to 123,555 (-1.93%), a five-year floor 139,519 to 137,677 (-1.32%), a
+  ten-year cap 257,967 to 256,091 (-0.73%); vega lower by 3.2%, 1.5%, 1.2% and 0.8%. A short option moves most. A
+  booked cap's stored value is the old one until it is priced again. The pinned sample book holds no cap, floor or
+  collar and does not move.
+- **How it was found.** The reference suite compared a cap with QuantLib's pricer by capping each overnight
+  fixing, which is another instrument; it showed the caps higher and the floor lower and bounded the difference at
+  3% of premium without a cause. Against a cap on the period's rate the engine was higher on every case, and all of
+  it was the option time.
+- **Evidence.** The engine against QuantLib's formula at the new time written out in the test, and against
+  QuantLib's own pricer of the compounded rate to 0.001% of premium once the day between a period's end and its
+  last fixing is allowed for (0.02% to 0.07% of premium; `tests/reference/test_ref_options.py`). The option time
+  against the integral it stands for (`tests/test_evidence_cards.py`). The cap, floor and collar workbooks carry
+  the new formula in their cells. Methodology v1.53.
+- **Also mended: a booked cap whose period is under way.** The strip read each period's forward off the curve
+  from the period's start. The curve's discount factor is one for every date up to the valuation date, so a
+  period that had started was given a rate as if nothing had accrued in it: two months into a quarter, about a
+  third of the rate. The caplet is now on the rate the floating leg itself projects for the period, what has
+  fixed compounded with the forward over what is left. On a three-year 3.60% cap on ten million, two months into
+  its first period on a flat 4% curve, the first caplet was worth nothing and is worth 8,958; the cap 155,488
+  and now 164,446. A ticket that starts at spot was not affected; a booked cap, floor or collar was from the
+  day its first period began, and so was a ticket with a start date typed in the past.
+- **And a period that has ended and is not yet paid.** For the days between a period's end and its payment the
+  rate read off the curve was nought, so a 3.60% floorlet on ten million was worth its whole strike, 91,990,
+  whatever had been realised. It is now its payoff on the realised rate: nothing at 4.1%.
+- **A basis point on the curve moves only what has not fixed.** The strip's sensitivity to rates moved a period
+  under way by a whole basis point; a caplet a third from its end was overstated about three times.
+- These three are worked by hand in `tests/test_leverage.py`, near the money, with and without a fixing. No
+  workbook and no QuantLib row covers a period under way: the workbook starts at spot. With no fixing to hand
+  the elapsed part is taken at the rate of what is left, and the exposure engine does not read fixings.
+- **The first pricing after this ships** moves every booked cap, floor and collar by both changes at once, and
+  a day's P&L will show the step: it is this change, not the market.
+- **The methodology's account of cap volatility is corrected.** It said caplet volatilities were stripped and
+  a smile model fitted; the engine prices every caplet of a cap at the cap's one flat volatility, and the text
+  now says so. It also named two modules that do not exist.
+- **Not done.** The straight line is a model of how the volatility falls, not a measurement. The hosted demo's
+  volatilities are made up; a desk's own quote comes with the convention it was quoted in.
 
 ## 0.68.1 · 15 December 2026
 

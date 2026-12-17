@@ -30,6 +30,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter as L
 
+from methodology.xva_workbook import hazard_cells
 from methodology import workbook as W
 from pricing.csa import CSA, BUSINESS_DAYS_PER_YEAR, MPOR_FLOOR_BILATERAL_BD, MPOR_FLOOR_CLEARED_BD
 from pricing.currency_forward import price_currency_forward
@@ -712,9 +713,9 @@ def _waterfall_sheet(wb, case, eng, rs, grid_r0, opt: bool = False):
     dl = "*ABS(SupDelta)" if opt else ""            # an option enters its class at the supervisory delta of its strike (CRE52.40), held along the grid
     ws = wb.create_sheet("Waterfall")
     ws["A1"] = "THE WATERFALL"; ws["A1"].font = W.F_TITLE
-    ws["A2"] = ("Per step: survival from the credit triangle, then CVA and DVA (a party's default in the step, counted while the other survives to the middle of it: first to default), FCA (the funding cost, on the whole funding spread) and FBA (the funding benefit, on the funding basis alone, since DVA already carries our own credit spread; FVA is the two together; both run only while the two parties are alive), the SA-CCR exposure at default and the capital it needs (KVA), the initial margin funded (MVA). "
+    ws["A2"] = ("Per step: survival fitted to the CDS contract (the hazards beside the spreads), then CVA and DVA (a party's default in the step, counted while the other survives to the middle of it: first to default), FCA (the funding cost, on the whole funding spread) and FBA (the funding benefit, on the funding basis alone, since DVA already carries our own credit spread; FVA is the two together; both run only while the two parties are alive), the SA-CCR exposure at default and the capital it needs (KVA), the initial margin funded (MVA). "
                 "Costs negative, benefits positive. Discounting on the engine's P(0,t) = e^(−r_q·t)."); ws["A2"].font = W.F_SUB
-    params = [("Counterparty CDS (bp)", 85.0), ("Own CDS (bp)", 42.0), ("LGD", 0.40), ("Own LGD", 0.40), ("Funding spread ftp (bp)", 55.0), ("Funding basis (bp) = max(funding spread − own CDS, 0): the benefit is charged on this", "=MAX(FTP-CDSown,0)"),
+    params = [("Counterparty CDS (bp)", 85.0), ("Own CDS (bp)", 42.0), ("LGD", 0.40), ("Own LGD", 0.40), ("Funding spread ftp (bp)", 55.0), ("Funding basis (bp) = max(funding spread − what DVA credits: own LGD × own hazard, 0): the benefit is charged on this", "=MAX(FTP-LGDown*Hzown*10000,0)"),
               ("Hurdle rate", 0.12), ("Capital model (SA_CCR / CEM / IMM)", "SA_CCR"), ("Counterparty risk weight", 1.0), ("Wrong-way multiplier", 1.0),
               ("SA-CCR α", ALPHA), (f"Supervisory factor: {case['sf_basis']}", eng["sf"]), ("Capital ratio", CAP_R),
               ("CEM factor (the engine's older branch: 0.5 % of the quote notional × the maturity factor)", SF_IR)]
@@ -731,6 +732,7 @@ def _waterfall_sheet(wb, case, eng, rs, grid_r0, opt: bool = False):
     ws["C18"] = "ENE(0)"
     ws["D18"] = f"=MIN(V0-{c0}+Exposure!N{rs + 1},0)"; ws["D18"].number_format = "#,##0.00"
     _names(wb, {"EE0": "Waterfall!B18", "ENE0": "Waterfall!D18"})
+    hazard_cells(wb, ws, T)
     _names(wb, {"CDScp": "Waterfall!B4", "CDSown": "Waterfall!B5", "LGDcp": "Waterfall!B6", "LGDown": "Waterfall!B7", "FTP": "Waterfall!B8", "FBasis": "Waterfall!B9",
                 "Hurdle": "Waterfall!B10", "CapModel": "Waterfall!B11", "RWcp": "Waterfall!B12", "WWR": "Waterfall!B13", "AlphaSA": "Waterfall!B14", "SFsa": "Waterfall!B15", "CapR": "Waterfall!B16", "SFcem": "Waterfall!B17"})
     r0 = 20
@@ -741,9 +743,9 @@ def _waterfall_sheet(wb, case, eng, rs, grid_r0, opt: bool = False):
         ws.cell(row=r, column=1, value=j)
         ws.cell(row=r, column=2, value=f"=Exposure!B{e}").number_format = "0.000000"
         ws.cell(row=r, column=3, value=f"=Model!D{grid_r0 + j}").number_format = "0.00000000"
-        ws.cell(row=r, column=4, value=f"=EXP(-(CDScp/10000/LGDcp)*B{r})").number_format = "0.000000"
+        ws.cell(row=r, column=4, value=f"=EXP(-Hzcp*B{r})").number_format = "0.000000"
         ws.cell(row=r, column=5, value=(f"=1-D{r}" if j == 1 else f"=D{r - 1}-D{r}")).number_format = "0.000000"
-        ws.cell(row=r, column=6, value=f"=EXP(-(CDSown/10000/LGDown)*B{r})").number_format = "0.000000"
+        ws.cell(row=r, column=6, value=f"=EXP(-Hzown*B{r})").number_format = "0.000000"
         ws.cell(row=r, column=7, value=(f"=1-F{r}" if j == 1 else f"=F{r - 1}-F{r}")).number_format = "0.000000"
         ws.cell(row=r, column=8, value=f"=Exposure!D{e}").number_format = "#,##0.00"
         ws.cell(row=r, column=9, value=f"=Exposure!E{e}").number_format = "#,##0.00"
@@ -960,7 +962,7 @@ def _xva_forward_workbook(mkt, case: dict):
         ("C", "max(V_lag − TH_cp, 0) − max(−V_lag − TH_own, 0), zeroed under the MTA", f"Exposure!B{blocks_exp['C'][0]}", "", "#,##0"),
         ("IM₀", "99th percentile fall of V over the margin period, about its mean", "Exposure!B18", "the first date; not an industry margin model", "#,##0.00"),
         ("EE, ENE, PFE", "mean(max(V−C−IM,0)), mean(min(V−C+IM,0)), 95th percentile of V−C", f"Exposure!D{rs + 1}", "step 1", "#,##0.00"),
-        ("Q(t)", "exp(−s/LGD·t)", f"Waterfall!D{r0}", "the credit triangle", "0.000000"),
+        ("Q(t)", "exp(−h·t), h the hazard that makes the CDS fair", f"Waterfall!D{r0}", "fitted to the CDS contract (pricing/credit.py)", "0.000000"),
         ("CVA", "−LGD·Σ EE·ΔQ·Q_own(mid)·P(0,t)·WWR", f"Waterfall!B{rt}", "", "#,##0.00"), ("DVA", "+LGD_own·Σ |ENE|·ΔQ_own·Q_cp(mid)·P(0,t)", f"Waterfall!B{rt + 1}", "", "#,##0.00"),
         ("FCA, FBA (FVA is their sum)", "−Σ ftp·EE·S·Δ·P, +Σ max(ftp − s_own, 0)·|ENE|·S·Δ·P; S = both parties alive", f"Waterfall!B{rt + 2}", "", "#,##0.00"),
         ("EAD", "α·[RC + multiplier·add-on], add-on = SF·N·F₀·SD(m)·MF", f"Waterfall!U{r0}", "SA-CCR, step 1", "#,##0.00"),
@@ -1047,7 +1049,7 @@ def _xva_option_workbook(mkt, case: dict):
         ("C", "max(V_lag − TH_cp, 0) − max(−V_lag − TH_own, 0), zeroed under the MTA", f"Exposure!B{blocks_exp['C'][0]}", "", "#,##0"),
         ("IM₀", "99th percentile fall of V over the margin period, about its mean", "Exposure!B18", "the first date; not an industry margin model", "#,##0.00"),
         ("EE, ENE, PFE", "mean(max(V−C−IM,0)), mean(min(V−C+IM,0)), 95th percentile of V−C", f"Exposure!D{rs + 1}", "step 1", "#,##0.00"),
-        ("Q(t)", "exp(−s/LGD·t)", f"Waterfall!D{r0}", "the credit triangle", "0.000000"),
+        ("Q(t)", "exp(−h·t), h the hazard that makes the CDS fair", f"Waterfall!D{r0}", "fitted to the CDS contract (pricing/credit.py)", "0.000000"),
         ("CVA", "−LGD·Σ EE·ΔQ·Q_own(mid)·P(0,t)·WWR", f"Waterfall!B{rt}", "", "#,##0.00"), ("DVA", "+LGD_own·Σ |ENE|·ΔQ_own·Q_cp(mid)·P(0,t)", f"Waterfall!B{rt + 1}", "", "#,##0.00"),
         ("FCA, FBA (FVA is their sum)", "−Σ ftp·EE·S·Δ·P, +Σ max(ftp − s_own, 0)·|ENE|·S·Δ·P; S = both parties alive", f"Waterfall!B{rt + 2}", "", "#,##0.00"),
         ("δ_s", "side·cp·N(cp·[ln(S/K) + ½σ_s²T_e]/(σ_s√T_e))", "Model!B33", "the supervisory delta of the strike (CRE52.40), held along the grid", "0.00000000"),

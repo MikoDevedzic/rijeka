@@ -174,7 +174,7 @@ def test_saccr_mapping_of_a_cap_a_floor_and_a_collar_is_of_options_with_their_ow
     assert [round(r.delta, 9) for r in by["K"]] == [round(c_plus, 9), round(f_minus, 9)]     # a bought collar: the cap held, the floor written, both long the rate
     # the standard's delta, by hand: Φ(d), d = (ln(P/K) + σ²T/2)/(σ√T), σ = 50 %, P the strip's forward, T its last period's start
     periods = ns.items[0]["caplets"][0]["periods"]
-    yrs = lambda d: (d - asof).days / 365.25
+    yrs = lambda d: (d - asof).days / 365
     num = sum((df(yrs(ps)) / df(yrs(pe)) - 1.0) * df(yrs(pay)) for (ps, pe, pay, tau) in periods)
     P = num / sum(tau * df(yrs(pay)) for (_ps, _pe, pay, tau) in periods)
     T = yrs(periods[-1][0])
