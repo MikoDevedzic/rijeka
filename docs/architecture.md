@@ -289,8 +289,8 @@ status, and no settlement event is written (the P&L explain shows the amount lea
 that is a separate change because it writes into every account each day.
 
 A swaption ticket's vol (0.57.0) is the desk's market's: `GET /api/price/swaption/vol` (signed-in; a curve id of
-the pricer's own list, an expiry and a tenor in years) answers the nearest point of the currency's `{CCY}_SWVOL_ATM`
-snapshot with its tier, point and date (`ccr/options.py` `swaption_vol_point`, the one lookup the P&L's revaluation
+the pricer's own list, an expiry and a tenor in years) reads the currency's `{CCY}_SWVOL_ATM`
+snapshot between its points and answers with its tier, point and date (`ccr/options.py` `swaption_vol_point`, the one lookup the P&L's revaluation
 and the exposure run also read), and `POST /api/price/swaption` with no `vol_bp` prices at the same number. No new
 table, job or setting.
 

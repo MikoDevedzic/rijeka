@@ -1413,7 +1413,7 @@ def _price_swaption_held(req: SwaptionRequest, db: Session, user: dict) -> dict:
         # SABR vol surface
         "sabr_vol_bp":    result.sabr_vol_bp,
         "is_sabr_vol":    result.is_sabr_vol,
-        # MANUAL: the request's own vol. QUOTED / NEAREST / DEFAULT: read from the desk's market (`vol_source`), unless
+        # MANUAL: the request's own vol. QUOTED / INTERP / DEFAULT: read from the desk's market (`vol_source`), unless
         # the strike is away from the money and the smile gave the vol (the tier price_swaption names).
         "vol_tier":       (surface["tier"] if surface is not None and not getattr(result, "is_sabr_vol", False) else getattr(result, "vol_tier", "MANUAL")),
         "vol_source":     ({k: surface[k] for k in ("tier", "point", "asof", "source")} if surface is not None else None),

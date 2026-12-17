@@ -42,12 +42,12 @@ test('a swaption\'s vol is read from the surface at its expiry and tenor, says s
   await expect.poll(async () => num(await vol.inputValue())).toBeCloseTo(seven.vol_bp, 1)
   await expect(field).toContainText('7Y×5Y')
 
-  // three months is below the grid's first expiry: the nearest point, and it says nearest
+  // three months is below the grid's first expiry: the edge is held, and it says so
   const low = app.waitForResponse(r => /\/api\/price\/swaption\/vol\?/.test(r.url()) && r.ok(), { timeout: 30_000 })
   await win.getByTestId('swaption-expiry-tenor').selectOption('3M')
   const three = await (await low).json()
-  expect(three).toMatchObject({ tier: 'NEAREST', point: '1Yx5Y' })
-  await expect(field).toContainText('nearest point 1Y×5Y')
+  expect(three).toMatchObject({ tier: 'INTERP', held: true, point: '1Yx5Y' })
+  await expect(field).toContainText('held at the edge, 1Y×5Y')
 
   // a vol typed in is the vol: the field is an override, the request carries it, the answer calls it MANUAL
   await win.getByTestId('swaption-expiry-tenor').selectOption('1Y')
