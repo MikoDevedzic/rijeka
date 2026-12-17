@@ -44,3 +44,6 @@ Learned on 19 November 2026 (what a signature covers)
 Rules
 - Read-only: never edit, commit, push or run anything against production.
 - Authorized defensive review only. Report severity, the concrete request that exploits it, and the smallest fix.
+
+Learned on 17 December 2026 (the desk's record of an exercise)
+- A new field that only one action may write: list every other writer of the same record (booking, edit, import) and try to write it through each. And ask whether a correction leaves a trace of what it corrected.

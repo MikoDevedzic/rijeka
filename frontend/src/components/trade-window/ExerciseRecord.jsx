@@ -4,18 +4,19 @@
 // last exercise date. The rule is the API's (backend/settlement/exercise.py); the helpers are in exercise.js.
 import { useEffect, useState } from 'react'
 import { exerciseState } from './booking'
-import { canRecordExercise, exerciseParts } from './exercise'
+import { alreadySaid, canRecordExercise, exerciseParts } from './exercise'
 
 export default function ExerciseRecord({ trade, busy = false, error = '', onSubmit }) {
   const [state, setState] = useState(null)
   const [readErr, setReadErr] = useState('')
   const [on, setOn] = useState('')
   const id = canRecordExercise(trade) && onSubmit ? trade.id : null
+  // 'Not Found' is an API older than this page, which has no exercise record: no line then, as before there was one
   useEffect(() => {
     if (!id) return
     let live = true
     exerciseState(id).then(s => { if (live) { setState(s); setOn(s.exercise?.on || s.come?.at(-1) || '') } })
-      .catch(e => { if (live) setReadErr(e?.message || 'The exercise dates could not be read') })
+      .catch(e => { if (live && e?.message !== 'Not Found') setReadErr(e?.message || 'The exercise dates could not be read') })
     return () => { live = false }
   }, [id])
   if (!id) return null
@@ -37,8 +38,8 @@ export default function ExerciseRecord({ trade, busy = false, error = '', onSubm
             </select>
           </label>
         )}
-        <button className="tbw-btn" data-testid="exercise-exercised" disabled={busy} onClick={() => onSubmit({ outcome: 'EXERCISED', on: on || null })}>EXERCISED</button>
-        {ended && <button className="tbw-btn" data-testid="exercise-lapsed" disabled={busy} onClick={() => onSubmit({ outcome: 'LAPSED' })}>LAPSED</button>}
+        <button className="tbw-btn" data-testid="exercise-exercised" disabled={busy || alreadySaid(state, 'EXERCISED', on)} onClick={() => onSubmit({ outcome: 'EXERCISED', on: on || null })}>EXERCISED</button>
+        {ended && <button className="tbw-btn" data-testid="exercise-lapsed" disabled={busy || alreadySaid(state, 'LAPSED')} onClick={() => onSubmit({ outcome: 'LAPSED' })}>LAPSED</button>}
         {x?.recorded && <button className="tbw-btn" data-testid="exercise-clear" disabled={busy} onClick={() => onSubmit({ outcome: null })}>TAKE THE RECORD OFF</button>}
       </div>
       {error && <div className="tbw-error" data-testid="exercise-error" style={{ marginTop: 8 }}>{error}</div>}

@@ -519,3 +519,6 @@ journey or the owner caught. One line each; the ledger has the day and the case.
   and not only in the detail. And a gate in the browser hides a page; say so, and never call hidden data private.
 - A figure with no check is not a gap in the paperwork: of the eleven that had none, checking them found three faults.
   Say "not yet checked" in plain words on the day it is found, then check it, before building anything on it.
+- A change to a word, a tier name or an equation's number breaks the journeys that quote it: search `frontend/e2e` for
+  the old one before the run, not after. And run nothing heavy beside the journeys: two timed out next to a speed test.
+- Read a test run's whole summary. A filter on the last lines hid a failed file behind "946 passed".

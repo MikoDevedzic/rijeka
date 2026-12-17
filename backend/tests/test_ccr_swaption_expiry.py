@@ -137,7 +137,7 @@ def test_the_cash_flows_are_the_swap_the_paths_deliver():
             # each at its own vol: apart by the convexity of a coupon paid after its period's end, which the price
             # counts and the swap on the paths does not (a few units on ten million; the model validator, 4 to 7)
             assert float(np.abs(vp - vr - swap_at(pay, p, i)).max()) < 1e-6 * 10e6
-        rec["_hw_vol"] = {id(p): O.hw_implied_vol(pay, p)}               # at one vol the identity is exact: N·A·(F − K) is the swap
+        rec["_hw_vol"] = {p.key: O.hw_implied_vol(pay, p)}               # at one vol the identity is exact: N·A·(F − K) is the swap
         for i in (0, 5, 11):
             vp, vr = O.value_swaption(pay, p, i, FX, swap_at), O.value_swaption(rec, p, i, FX, swap_at)
             assert float(np.abs(vp - vr - swap_at(pay, p, i)).max()) < 1e-4

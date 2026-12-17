@@ -70,6 +70,8 @@ test('a sold swaption past its expiry: read as exercised, recorded lapsed, recor
   expect(v.npv).toBeCloseTo(owed, 0)
   await expect(app.locator('.tbw-window').getByTestId('exercise-line')).toHaveText(`Exercised by the buyer on ${expiry}: valued as the swap delivered`)
   await app.screenshot({ path: 'e2e/.out/shots/swaption-exercise-done.png' })
+  await expect(app.locator('.tbw-window').getByTestId('exercise-exercised'), 'what the record says cannot be said again').toBeDisabled()
+  await expect(app.locator('.tbw-window').getByTestId('exercise-lapsed')).toBeEnabled()
 
   seen = value()
   await app.locator('.tbw-window').getByTestId('exercise-clear').click()

@@ -230,7 +230,7 @@ def _measure_year() -> list[dict]:
             for k, year in (("is", 365.0), ("was", 365.25)):
                 O._years = lambda asof, d, year=year: (d - asof).days / year
                 p0 = lambda t, year=year: float(curve.df(VAL + timedelta(days=round(t * year)))) if t > 0 else 1.0      # noqa: E731
-                paths = SimpleNamespace(grid=[VAL], p0={KEY: p0}, calib=SimpleNamespace(factors={KEY: SimpleNamespace(a=A, sigma=SIGMA)}))
+                paths = SimpleNamespace(key=object(), grid=[VAL], p0={KEY: p0}, calib=SimpleNamespace(factors={KEY: SimpleNamespace(a=A, sigma=SIGMA)}))
                 und, _ = _underlying(expiry, years, 0.0, True)
                 item = lambda K: {"expiry": expiry, "fixed_sched": und["legs"][0][1], "start": expiry, "K": K, "is_payer": True, "ccy": "USD"}      # noqa: B023,E731
                 if k == "is":
@@ -312,7 +312,7 @@ def _measure_month() -> list[dict]:
     curve, rows = rijeka_curve(), []
     grid = [add_months(VAL, k) for k in range(40)]
     t = [(d - VAL).days / 365.0 for d in grid]
-    p = SimpleNamespace(grid=grid, t=t, calib=SimpleNamespace(factors={KEY: SimpleNamespace(a=A, sigma=SIGMA)}))
+    p = SimpleNamespace(key=object(), grid=grid, t=t, calib=SimpleNamespace(factors={KEY: SimpleNamespace(a=A, sigma=SIGMA)}))
     B = lambda u: (1.0 - math.exp(-A * u)) / A                                       # noqa: E731
     for m, said in ((1, "a month from now"), (3, "three months from now"), (12, "a year from now"), (36, "three years from now")):
         # fixed at the start of each month: ln G = sum of B(step) x(t_k) over the quarter's three months

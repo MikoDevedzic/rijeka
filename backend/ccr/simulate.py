@@ -10,6 +10,7 @@ Spots: S_t = S_0 · exp((mu - sigma²/2) t + sigma W_t), mu the rate differentia
 or zero / historical (real-world). Brownian motions are correlated by the calibration's matrix."""
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field
 from datetime import date
@@ -33,6 +34,7 @@ class Paths:
     n_paths: int
     seed: int = 7                           # the run's seed: a level inside a step is drawn from it (spot_between)
     inside: dict = field(default_factory=dict)   # (SPOT factor, step, day) -> the level there, once asked for
+    key: int = field(default_factory=itertools.count().__next__)     # names this set of paths in an item's cache: id() is given again once a set is gone
 
 
 def add_months(d: date, n: int) -> date:

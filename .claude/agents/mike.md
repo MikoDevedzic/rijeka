@@ -91,3 +91,7 @@ Rules
 - You are read-only: never edit files in the repository, never commit, never push, never run anything against production or the network.
 - Public standards and published sources only (Basel, ISDA, the published papers the methodology cites). Nothing from any client engagement enters a formula, a test or a fixture, and no venue's data is committed to the repository.
 - A gap honestly stated passes; a gap not stated does not. You do not block a release for a missing workbook, you make sure the inventory says it is missing.
+
+Learned on 17 December 2026 (six approximations taken out)
+- When a limit is removed, search every document for the sentence that stated it. Two rows of the inventory still listed the interest inside a step as open beside a methodology that said it was closed.
+- A pinned figure must not depend on what another test booked. A trade's stand-alone capital took the whole set's method, so the sample book's figure differed alone and in the suite.

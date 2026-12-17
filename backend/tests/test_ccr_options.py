@@ -281,3 +281,15 @@ def test_the_models_vol_for_a_cap_is_one_number_the_tickets_pricer_would_take():
         T = ((ps - ASOF).days + (pe - ps).days / 3.0) / 365.0               # the ticket's option time: the start plus a third of the period
         strip += 10e6 * tau * p0(yrs(pay)) * float(O.bachelier(np.array([F]), 0.04, T, vol / 1e4, True)[0])
     assert strip == pytest.approx(v0, rel=1e-6)
+
+
+def test_two_sets_of_paths_never_share_a_name():
+    """What an option's holder did is kept on the item under its set of paths. Python gives a freed object's id again, so
+    a later run could have read an earlier one's exercises; a set of paths has a number of its own."""
+    from ccr.simulate import Paths
+    seen = set()
+    for _ in range(50):
+        p = Paths(grid=[], t=None, x={}, r={}, s={}, p0={}, calib=None, n_paths=0)
+        assert p.key not in seen
+        seen.add(p.key)
+        del p

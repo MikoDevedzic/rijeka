@@ -461,8 +461,8 @@ def hw_price(item: dict, paths: Paths) -> Optional[dict]:
     a, sigma and the curve the paths reproduce), with today's annuity A0 and forward F0 = floating leg / A0 on the
     same flows. None when there is nothing to price. Cached on the item per path set."""
     cache = item.setdefault("_hw_price", {})
-    if id(paths) in cache:
-        return cache[id(paths)]
+    if paths.key in cache:
+        return cache[paths.key]
     from pricing.bermudan_swaption import price_european_swaption_hw1f_terms
     asof = paths.grid[0]
     key = f"RATES:{CURVE_OF.get(item['ccy'], item['ccy'] + '_OIS')}"
@@ -489,7 +489,7 @@ def hw_price(item: dict, paths: Paths) -> Optional[dict]:
             out["x_star"] = (lnA - math.log(hw1f_bond_price(a, sig, T_exp, T_ref, out["r_star"], p0))) / Bx
         except Exception as e:              # noqa: BLE001 — the caller keeps the market vol and says nothing new
             log.debug("ccr: HW price for %s: %s", item.get("trade", ""), e)
-    cache[id(paths)] = out
+    cache[paths.key] = out
     return out
 
 
@@ -504,8 +504,8 @@ def hw_implied_vol(item: dict, paths: Paths) -> float:
     to 1.5 % above what the exercise on the paths gives (the model validator, 23 November 2026). Cached on the item
     per path set."""
     cache = item.setdefault("_hw_vol", {})
-    if id(paths) in cache:
-        return cache[id(paths)]
+    if paths.key in cache:
+        return cache[paths.key]
     from scipy.optimize import brentq
     vol = item["vol"]
     g = hw_price(item, paths)
@@ -519,7 +519,7 @@ def hw_implied_vol(item: dict, paths: Paths) -> float:
         except Exception as e:              # noqa: BLE001 — keep the market vol and say nothing new
             log.debug("ccr: HW implied vol for %s: %s", item.get("trade", ""), e)
     item["hw_vol_bp"] = vol * 1e4
-    cache[id(paths)] = vol
+    cache[paths.key] = vol
     return vol
 
 
@@ -629,7 +629,7 @@ def exercised(item: dict, paths: Paths, swap_value) -> np.ndarray:
     a later expiry, worth more (2.5 % for one year, 14 % for three months, three days into a step). Kept on the
     item per path set; the cash flows of the exercised swap (valuation.flows_per_step) read the same answer."""
     cache = item.setdefault("_exercised", {})
-    mask = cache.get(id(paths))
+    mask = cache.get(paths.key)
     if mask is None:
         T_exp = _years(paths.grid[0], item["expiry"])
         i_exp = min(j for j in range(len(paths.t)) if float(paths.t[j]) >= T_exp - 1e-9)
@@ -638,7 +638,7 @@ def exercised(item: dict, paths: Paths, swap_value) -> np.ndarray:
         else:
             from ccr.valuation import value_swap
             mask = value_swap(item, paths, i_exp, {}, at=T_exp) > 0.0
-        cache[id(paths)] = mask
+        cache[paths.key] = mask
     return mask
 
 
@@ -674,7 +674,7 @@ def american_exercise(item: dict, paths: Paths, flat_base: dict[str, float]) -> 
     per unit of base). The holder exercises where the path reaches the critical spot, on a grid date or between two
     (pricing.fx_exotic.exercise_in_step). Worked out once per item and path set."""
     cache = item.setdefault("_exercised", {})
-    if id(paths) not in cache:
+    if paths.key not in cache:
         from ccr.simulate import step_vol
         from pricing.fx_exotic import critical_on_paths, exercise_in_step
         T1 = len(paths.t)
@@ -692,8 +692,8 @@ def american_exercise(item: dict, paths: Paths, flat_base: dict[str, float]) -> 
                 now = (when == T1) & done
                 when[now], amount[now] = i, paid[now]
             before = (S, crit)
-        cache[id(paths)] = (when, amount)
-    return cache[id(paths)]
+        cache[paths.key] = (when, amount)
+    return cache[paths.key]
 
 
 def fx_option_knocked(item: dict, paths: Paths, i: int, flat_base: Optional[dict[str, float]] = None) -> np.ndarray:
